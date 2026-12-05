@@ -119,6 +119,7 @@ object CombatEngine {
                 fromPlayer = true,
                 school = spell.school,
                 spellName = spell.name,
+                spellKind = spell.kind,
                 fizzled = true,
                 amount = 0,
                 isHeal = false,
@@ -144,18 +145,20 @@ object CombatEngine {
         )
 
         val nextPhase = if (nextEnemies.none { it.isAlive }) DuelPhase.VICTORY else state.phase
+        val droppedGear = if (nextPhase == DuelPhase.VICTORY) rollGearDrop(state.enemyTemplate) else null
         val updated = state.copy(
             player = nextPlayer,
             enemies = nextEnemies,
             phase = nextPhase,
-            hand = if (spell.isTreasureCard) newHand else newHand,
+            hand = newHand,
             discardPile = if (spell.isTreasureCard) state.discardPile else state.discardPile + spell,
             selectedHandIndex = null,
             lastFx = fx,
             combatLog = (listOf(fx.summaryText) + state.combatLog).take(12),
             xpReward = if (nextPhase == DuelPhase.VICTORY) state.enemyTemplate.xpReward else 0,
             goldReward = if (nextPhase == DuelPhase.VICTORY) state.enemyTemplate.goldReward else 0,
-            tcRewardId = if (nextPhase == DuelPhase.VICTORY) state.enemyTemplate.tcDropId else null
+            tcRewardId = if (nextPhase == DuelPhase.VICTORY) state.enemyTemplate.tcDropId else null,
+            gearDropId = droppedGear
         )
         return updated to fx
     }
@@ -253,7 +256,8 @@ object CombatEngine {
                 phase = DuelPhase.VICTORY,
                 xpReward = state.enemyTemplate.xpReward,
                 goldReward = state.enemyTemplate.goldReward,
-                tcRewardId = state.enemyTemplate.tcDropId
+                tcRewardId = state.enemyTemplate.tcDropId,
+                gearDropId = rollGearDrop(state.enemyTemplate)
             )
         }
 
@@ -519,6 +523,7 @@ object CombatEngine {
             fromPlayer = fromPlayer,
             school = spell.school,
             spellName = spell.name,
+            spellKind = spell.kind,
             fizzled = false,
             amount = amount,
             isHeal = isHeal,
@@ -619,6 +624,7 @@ object CombatEngine {
                 fromPlayer = false,
                 school = spell.school,
                 spellName = spell.name,
+                spellKind = spell.kind,
                 fizzled = false,
                 amount = amount,
                 isHeal = isHeal,
@@ -655,6 +661,7 @@ object CombatEngine {
                 fromPlayer = false,
                 school = enemy.school,
                 spellName = "Pass",
+                spellKind = SpellKind.BLADE,
                 fizzled = false,
                 amount = 0,
                 isHeal = false,
@@ -672,6 +679,7 @@ object CombatEngine {
                 fromPlayer = false,
                 school = chosen.school,
                 spellName = chosen.name,
+                spellKind = chosen.kind,
                 fizzled = true,
                 amount = 0,
                 isHeal = false,
@@ -700,5 +708,16 @@ object CombatEngine {
             combatLog = (listOf(fx.summaryText) + state.combatLog).take(12)
         )
         return updated to fx
+    }
+
+    private fun rollGearDrop(template: EnemyTemplate): String? {
+        if (template.gearDrops.isEmpty()) return null
+        val roll = Random.nextInt(100)
+        var cumulative = 0
+        for (drop in template.gearDrops) {
+            cumulative += drop.chancePercent
+            if (roll < cumulative) return drop.gearId
+        }
+        return null
     }
 }

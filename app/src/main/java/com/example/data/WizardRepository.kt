@@ -92,6 +92,7 @@ class WizardRepository(
                 deckSpellIds = SpellCatalog.starterDeckFor(school),
                 treasureCards = SpellCatalog.starterTreasureCardsFor(school),
                 completedQuestIds = emptyList(),
+                ownedGearIds = listOf("hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp"),
                 skinToneIndex = appearance.skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex).toLong(),
                 hairStyleIndex = appearance.hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex).toLong(),
                 hairColorIndex = appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex).toLong(),

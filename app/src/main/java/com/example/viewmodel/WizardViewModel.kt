@@ -220,8 +220,10 @@ class WizardViewModel(
             petBonusDmg = pet.damageBonus,
             powerPipChance = save.powerPipChance.toInt()
         )
+        worldState.duelEnemyId = enemyTemplate.id
         worldState.duelEnemySchool = enemyTemplate.school
         worldState.duelEnemyIsBoss = enemyTemplate.isBoss
+        worldState.clearDuelAnim()
         worldState.duelMode = true
         _activeDuel.value = duel
     }
@@ -292,12 +294,17 @@ class WizardViewModel(
 
             if (handIndex != null) {
                 val (afterPlayer, pFx) = CombatEngine.resolvePlayerCast(current, handIndex, targetEnemyIndex)
-                if (!pFx.fizzled) {
-                    worldState.triggerSpellProjectile(true, pFx.school)
-                }
+                worldState.triggerDuelCast(
+                    fromPlayer = true,
+                    school = pFx.school,
+                    spellKind = pFx.spellKind,
+                    fizzled = pFx.fizzled,
+                    amount = pFx.amount,
+                    isHeal = pFx.isHeal
+                )
                 current = afterPlayer
                 _activeDuel.value = current
-                delay(700L)
+                delay(if (pFx.fizzled) 900L else 1250L)
             } else {
                 current = current.copy(
                     combatLog = (listOf("${current.player.name} passed to save Pips.") + current.combatLog).take(12)
@@ -312,12 +319,19 @@ class WizardViewModel(
             }
 
             val (afterEnemy, eFx) = CombatEngine.resolveEnemyTurnClean(current)
-            if (eFx != null && !eFx.fizzled) {
-                worldState.triggerSpellProjectile(false, eFx.school)
+            if (eFx != null) {
+                worldState.triggerDuelCast(
+                    fromPlayer = false,
+                    school = eFx.school,
+                    spellKind = eFx.spellKind,
+                    fizzled = eFx.fizzled,
+                    amount = eFx.amount,
+                    isHeal = eFx.isHeal
+                )
             }
             current = afterEnemy
             _activeDuel.value = current
-            delay(700L)
+            delay(if (eFx?.fizzled == true) 900L else 1250L)
 
             if (current.phase == DuelPhase.DEFEAT) {
                 handleDuelDefeat(current)
@@ -343,6 +357,7 @@ class WizardViewModel(
         var newPpChance = save.powerPipChance
         val nextLearned = save.learnedSpellIds.toMutableList()
 
+        val unlockedSpellNames = mutableListOf<String>()
         while (newXp >= newLevel * 180L && newLevel < 100L) {
             newXp -= newLevel * 180L
             newLevel += 1L
@@ -351,7 +366,12 @@ class WizardViewModel(
             if (newPpChance < 75L) newPpChance += 4L
             SpellCatalog.allSpells
                 .filter { !it.isTreasureCard && it.school == save.magicSchool && it.unlockLevel <= newLevel.toInt() }
-                .forEach { if (!nextLearned.contains(it.id) && nextLearned.size < 50) nextLearned.add(it.id) }
+                .forEach {
+                    if (!nextLearned.contains(it.id) && nextLearned.size < 100) {
+                        nextLearned.add(it.id)
+                        unlockedSpellNames.add(it.name)
+                    }
+                }
         }
 
         val nextTreasure = save.treasureCards.toMutableList()
@@ -368,7 +388,42 @@ class WizardViewModel(
                 questBonusGold += q.rewardGold
                 questBonusXp += q.rewardXp
                 if (q.rewardTcId != null && nextTreasure.size < 50) nextTreasure.add(q.rewardTcId)
+                val bonusSpellId = q.rewardSpellId
+                if (bonusSpellId != null && !nextLearned.contains(bonusSpellId) && nextLearned.size < 100) {
+                    nextLearned.add(bonusSpellId)
+                    unlockedSpellNames.add(SpellCatalog.getSpell(bonusSpellId).name)
+                }
             }
+        }
+
+        val nextOwnedGear = (save.ownedGearIds + listOf(
+            save.equippedHatId,
+            save.equippedRobeId,
+            save.equippedWandId,
+            save.equippedPetId,
+            "hat_apprentice",
+            "robe_apprentice",
+            "wand_ember",
+            "pet_imp"
+        )).distinct().toMutableList()
+        val gearDropId = duel.gearDropId
+        val droppedGearName = if (gearDropId != null) {
+            val gear = SpellCatalog.getGear(gearDropId)
+            if (!nextOwnedGear.contains(gearDropId) && nextOwnedGear.size < 80) {
+                nextOwnedGear.add(gearDropId)
+            }
+            gear.name
+        } else null
+
+        val bannerParts = mutableListOf<String>()
+        if (unlockedSpellNames.isNotEmpty()) {
+            bannerParts.add("New spell learned: ${unlockedSpellNames.joinToString(", ")}")
+        }
+        if (droppedGearName != null) {
+            bannerParts.add("Relic drop obtained: $droppedGearName")
+        }
+        if (bannerParts.isNotEmpty()) {
+            _bannerMessage.value = bannerParts.joinToString(" • ") + "!"
         }
 
         val finalHp = (duel.player.hp.toLong().coerceAtLeast(80L)).coerceAtMost(newMaxHp)
@@ -388,7 +443,8 @@ class WizardViewModel(
                 "wins" to (save.wins + 1L),
                 "learnedSpellIds" to nextLearned,
                 "treasureCards" to nextTreasure,
-                "completedQuestIds" to nextQuests
+                "completedQuestIds" to nextQuests,
+                "ownedGearIds" to nextOwnedGear.take(80)
             ),
             publicPatch = mapOf(
                 "level" to newLevel,
@@ -421,6 +477,7 @@ class WizardViewModel(
                 }
             }
         }
+        worldState.clearDuelAnim()
         worldState.duelMode = false
         _activeDuel.value = null
     }
@@ -461,9 +518,83 @@ class WizardViewModel(
         }
     }
 
+    fun learnSpell(spell: com.example.model.SpellDef, addToDeck: Boolean = true) {
+        val save = (wizardState.value as? UiState.Success)?.data ?: return
+        if (spell.isTreasureCard) return
+        if (save.learnedSpellIds.contains(spell.id)) {
+            _bannerMessage.value = "You already know ${spell.name}."
+            return
+        }
+        if (save.level < spell.unlockLevel) {
+            _bannerMessage.value = "Reach Wizard Level ${spell.unlockLevel} to train ${spell.name}!"
+            return
+        }
+        val cost = spellTuitionCost(save, spell)
+        if (save.gold < cost) {
+            _bannerMessage.value = "Need $cost Gold to train ${spell.name}!"
+            return
+        }
+        if (save.learnedSpellIds.size >= 100) {
+            _bannerMessage.value = "Spellbook capacity reached."
+            return
+        }
+
+        val nextLearned = save.learnedSpellIds + spell.id
+        val nextDeck = if (addToDeck && save.deckSpellIds.size < 40 && save.deckSpellIds.count { it == spell.id } < 4) {
+            save.deckSpellIds + spell.id
+        } else {
+            save.deckSpellIds
+        }
+
+        viewModelScope.launch {
+            val res = repository.updateWizardFields(
+                currentUserId,
+                mapOf(
+                    "gold" to (save.gold - cost),
+                    "learnedSpellIds" to nextLearned,
+                    "deckSpellIds" to nextDeck
+                )
+            )
+            res.onSuccess {
+                _bannerMessage.value = "Trained ${spell.name}" +
+                    if (nextDeck.size > save.deckSpellIds.size) " & added to Deck!" else "!"
+            }.onFailure { err ->
+                _bannerMessage.value = err.localizedMessage ?: "Failed to learn spell."
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "WizardVM"
+
+        fun spellTuitionCost(wizard: WizardSave, spell: com.example.model.SpellDef): Int {
+            return if (spell.school == wizard.magicSchool) {
+                (spell.tuitionCost / 2).coerceAtLeast(35)
+            } else {
+                spell.tuitionCost
+            }
+        }
+    }
+
     fun buyAndEquipGear(gear: GearItem) {
         val save = (wizardState.value as? UiState.Success)?.data ?: return
-        if (save.gold < gear.goldCost) {
+        val ownedSet = (save.ownedGearIds + listOf(
+            save.equippedHatId,
+            save.equippedRobeId,
+            save.equippedWandId,
+            save.equippedPetId,
+            "hat_apprentice",
+            "robe_apprentice",
+            "wand_ember",
+            "pet_imp"
+        )).toSet()
+        val alreadyOwned = ownedSet.contains(gear.id)
+        if (gear.isDropOnly && !alreadyOwned) {
+            _bannerMessage.value = gear.dropSourceHint.ifBlank { "Defeat realm enemies to obtain ${gear.name}!" }
+            return
+        }
+        val cost = if (alreadyOwned) 0L else gear.goldCost.toLong()
+        if (save.gold < cost) {
             _bannerMessage.value = "Need ${gear.goldCost} Gold for ${gear.name}!"
             return
         }
@@ -471,6 +602,7 @@ class WizardViewModel(
         val nextRobe = if (gear.slot == GearSlot.ROBE) gear.id else save.equippedRobeId
         val nextWand = if (gear.slot == GearSlot.WAND) gear.id else save.equippedWandId
         val nextPet = if (gear.slot == GearSlot.PET) gear.id else save.equippedPetId
+        val nextOwned = (ownedSet + gear.id).toList().take(80)
 
         val hatItem = SpellCatalog.getGear(nextHat)
         val robeItem = SpellCatalog.getGear(nextRobe)
@@ -487,11 +619,12 @@ class WizardViewModel(
             val res = repository.updateWizardFields(
                 currentUserId,
                 mapOf(
-                    "gold" to (save.gold - gear.goldCost),
+                    "gold" to (save.gold - cost),
                     "equippedHatId" to nextHat,
                     "equippedRobeId" to nextRobe,
                     "equippedWandId" to nextWand,
                     "equippedPetId" to nextPet,
+                    "ownedGearIds" to nextOwned,
                     "maxHp" to computedMaxHp,
                     "currentHp" to computedMaxHp,
                     "maxMana" to computedMaxMana,
@@ -518,9 +651,5 @@ class WizardViewModel(
                 _bannerMessage.value = "Restored full Health & Mana at the Starfall Fountain!"
             }
         }
-    }
-
-    private companion object {
-        const val TAG = "WizardVM"
     }
 }

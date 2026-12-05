@@ -53,10 +53,11 @@ service cloud.firestore {
              data.equippedRobeId is string && data.equippedRobeId.size() >= 1 && data.equippedRobeId.size() <= 64 &&
              data.equippedWandId is string && data.equippedWandId.size() >= 1 && data.equippedWandId.size() <= 64 &&
              data.equippedPetId is string && data.equippedPetId.size() >= 1 && data.equippedPetId.size() <= 64 &&
-             isStringList(data.learnedSpellIds, 1, 50) &&
+             isStringList(data.learnedSpellIds, 1, 100) &&
              isStringList(data.deckSpellIds, 1, 40) &&
              isStringList(data.treasureCards, 0, 50) &&
              isStringList(data.completedQuestIds, 0, 50) &&
+             (!('ownedGearIds' in data) || isStringList(data.ownedGearIds, 0, 80)) &&
              (!('skinToneIndex' in data) || (data.skinToneIndex is int && data.skinToneIndex >= 0 && data.skinToneIndex <= 5)) &&
              (!('hairStyleIndex' in data) || (data.hairStyleIndex is int && data.hairStyleIndex >= 0 && data.hairStyleIndex <= 4)) &&
              (!('hairColorIndex' in data) || (data.hairColorIndex is int && data.hairColorIndex >= 0 && data.hairColorIndex <= 6)) &&
@@ -164,7 +165,7 @@ service cloud.firestore {
                          'userId', 'wizardName', 'school', 'level', 'xp', 'gold',
                          'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
                          'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
-                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds', 'ownedGearIds',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
                          'createdAt', 'updatedAt'
                        ]) &&
@@ -180,7 +181,7 @@ service cloud.firestore {
                          'wizardName', 'school', 'level', 'xp', 'gold',
                          'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
                          'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
-                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds', 'ownedGearIds',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
                          'updatedAt'
                        ]);

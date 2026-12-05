@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -51,6 +54,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -83,9 +87,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.model.EnemyTemplate
 import com.example.model.GearItem
+import com.example.model.GearRarity
+import com.example.model.GearSlot
+import com.example.model.MagicSchool
 import com.example.model.QuestDef
 import com.example.model.SpiralZone
 import com.example.model.SpellCatalog
+import com.example.model.SpellDef
 import com.example.model.WizardAppearance
 import com.example.model.WizardSave
 import com.example.model.WorldData
@@ -94,6 +102,7 @@ import com.example.ui.theme.AstralGold
 import com.example.ui.theme.HealthCrimson
 import com.example.ui.theme.LifeEmerald
 import com.example.ui.theme.ManaCyan
+import com.example.viewmodel.WizardViewModel
 import com.example.world3d.NearbyInteraction
 import com.example.world3d.SpiralWorldRenderer
 import com.example.world3d.WorldGameState
@@ -110,6 +119,7 @@ fun WorldExplorationScreen(
     trackedQuestId: String?,
     onSelectTrackedQuest: (String?) -> Unit,
     onUpdateAppearance: (WizardAppearance) -> Unit,
+    onLearnSpell: (SpellDef) -> Unit,
     onCollectWisp: (Boolean) -> Unit,
     onZoneChanged: (SpiralZone) -> Unit,
     onStartDuel: (EnemyTemplate) -> Unit,
@@ -125,6 +135,9 @@ fun WorldExplorationScreen(
     var showBazaarShop by remember { mutableStateOf(false) }
     var showSpiralDoor by remember { mutableStateOf(false) }
     var showWardrobe by remember { mutableStateOf(false) }
+    var showSpellTrainer by remember { mutableStateOf(false) }
+    var trainerSchool by remember(wizard.magicSchool) { mutableStateOf(wizard.magicSchool) }
+    var shopSlotFilter by remember { mutableStateOf<GearSlot?>(null) }
     var draftAppearance by remember(wizard.appearance) { mutableStateOf(wizard.appearance) }
 
     var questExpanded by remember { mutableStateOf(false) }
@@ -173,8 +186,7 @@ fun WorldExplorationScreen(
                         stepLabel = "Approach ${nearestEnemy.enemy.name}"
                     }
                 } else {
-                    val targetPortal = content.portals.firstOrNull { it.targetZone == q.targetZone }
-                        ?: content.portals.minByOrNull { hypot(it.x - worldState.playerX, it.z - worldState.playerZ) }
+                    val targetPortal = WorldData.nextPortalToward(worldState.zone, q.targetZone)
                     if (targetPortal != null) {
                         targetX = targetPortal.x
                         targetZ = targetPortal.z
@@ -402,7 +414,7 @@ fun WorldExplorationScreen(
                         }
                     }
 
-                    // Quick Action Strip: Heal, Shop, Look
+                    // Quick Action Strip: Heal, Shop, Train, Look
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (currentZone == SpiralZone.WIZARD_COMMONS) {
                             Surface(
@@ -414,16 +426,16 @@ fun WorldExplorationScreen(
                                     .testTag("rest_fountain_button")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.LocalHospital,
                                         contentDescription = "Restore HP and Mana",
                                         tint = ManaCyan,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
                                     Text("Heal", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
@@ -437,17 +449,42 @@ fun WorldExplorationScreen(
                                 .testTag("gear_shop_button")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.ShoppingBag,
                                     contentDescription = "Gear Shop",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Text("Shop", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .clickable {
+                                    trainerSchool = wizard.magicSchool
+                                    showSpellTrainer = true
+                                }
+                                .testTag("spell_trainer_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoFixHigh,
+                                    contentDescription = "Train Spells",
+                                    tint = AstralGold,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("Train", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         Surface(
@@ -462,16 +499,16 @@ fun WorldExplorationScreen(
                                 .testTag("customize_look_button")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Checkroom,
                                     contentDescription = "Customize Wizard Appearance",
                                     tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Text("Look", style = MaterialTheme.typography.labelSmall)
                             }
                         }
@@ -670,30 +707,96 @@ fun WorldExplorationScreen(
                 }
             },
             confirmButton = {
-                if (npc.opensShop) {
-                    Button(onClick = {
-                        activeNpc = null
-                        showBazaarShop = true
-                    }) {
-                        Text("Open Gear Shop")
+                when {
+                    npc.opensShop -> {
+                        Button(onClick = {
+                            activeNpc = null
+                            showBazaarShop = true
+                        }) { Text("Open Gear Shop") }
                     }
-                } else if (npc.opensSocial) {
-                    Button(onClick = {
-                        activeNpc = null
-                        onOpenSocialHub()
-                    }) {
-                        Text("Open Social Hub")
+                    npc.opensSocial -> {
+                        Button(onClick = {
+                            activeNpc = null
+                            onOpenSocialHub()
+                        }) { Text("Open Social Hub") }
                     }
-                } else {
-                    Button(onClick = { activeNpc = null }) {
-                        Text("Farewell")
+                    npc.opensSpellTrainer -> {
+                        Button(onClick = {
+                            trainerSchool = npc.school
+                            activeNpc = null
+                            showSpellTrainer = true
+                        }) { Text("Train Spells") }
+                    }
+                    else -> {
+                        Button(onClick = { activeNpc = null }) { Text("Farewell") }
                     }
                 }
             },
             dismissButton = {
-                if (npc.opensShop || npc.opensSocial) {
+                if (npc.opensShop || npc.opensSocial || npc.opensSpellTrainer) {
                     TextButton(onClick = { activeNpc = null }) { Text("Close") }
                 }
+            }
+        )
+    }
+
+    // Arcane Spell Trainer Dialog (learn primary & cross-school spells)
+    if (showSpellTrainer) {
+        AlertDialog(
+            onDismissRequest = { showSpellTrainer = false },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Arcane Spell Trainer", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = "${wizard.gold} Gold",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = AstralGold
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Your primary school (${wizard.magicSchool.displayName}) trains at 50% Gold. Train any school!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(MagicSchool.entries) { sch ->
+                            FilterChip(
+                                selected = trainerSchool == sch,
+                                onClick = { trainerSchool = sch },
+                                label = { Text(sch.displayName) }
+                            )
+                        }
+                    }
+                    val schoolSpells = SpellCatalog.trainableSpells.filter { it.school == trainerSchool }
+                    LazyColumn(
+                        modifier = Modifier.height(300.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(schoolSpells, key = { it.id }) { spell ->
+                            val isLearned = wizard.learnedSpellIds.contains(spell.id)
+                            val levelMet = wizard.level >= spell.unlockLevel
+                            val cost = WizardViewModel.spellTuitionCost(wizard, spell)
+                            SpellTrainerRowCard(
+                                spell = spell,
+                                isLearned = isLearned,
+                                levelMet = levelMet,
+                                cost = cost,
+                                canAfford = wizard.gold >= cost,
+                                onTrain = { onLearnSpell(spell) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSpellTrainer = false }) { Text("Done") }
             }
         )
     }
@@ -734,14 +837,17 @@ fun WorldExplorationScreen(
         )
     }
 
-    // Astral Gate Zone Teleporter Dialog
+    // Astral Gate Zone Teleporter Dialog (scrollable across all 6 worlds)
     if (showSpiralDoor) {
         AlertDialog(
             onDismissRequest = { showSpiralDoor = false },
             title = { Text("Astral World Gate", style = MaterialTheme.typography.headlineMedium) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SpiralZone.entries.forEach { z ->
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(SpiralZone.entries) { z ->
                         val isHere = z == currentZone
                         Card(
                             shape = RoundedCornerShape(14.dp),
@@ -800,64 +906,149 @@ fun WorldExplorationScreen(
                 }
             },
             text = {
-                LazyColumn(
-                    modifier = Modifier.height(340.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
-                ) {
-                    items(SpellCatalog.gearCatalog) { gear ->
-                        val isEquipped = gear.id in listOf(
-                            wizard.equippedHatId,
-                            wizard.equippedRobeId,
-                            wizard.equippedWandId,
-                            wizard.equippedPetId
-                        )
-                        Card(
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isEquipped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(
+                                selected = shopSlotFilter == null,
+                                onClick = { shopSlotFilter = null },
+                                label = { Text("All") }
                             )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        }
+                        items(GearSlot.entries) { slot ->
+                            FilterChip(
+                                selected = shopSlotFilter == slot,
+                                onClick = { shopSlotFilter = slot },
+                                label = { Text(slot.name) }
+                            )
+                        }
+                    }
+                    val ownedGearIds = (wizard.ownedGearIds + listOf(
+                        wizard.equippedHatId,
+                        wizard.equippedRobeId,
+                        wizard.equippedWandId,
+                        wizard.equippedPetId,
+                        "hat_apprentice",
+                        "robe_apprentice",
+                        "wand_ember",
+                        "pet_imp"
+                    )).toSet()
+                    val filteredGear = SpellCatalog.gearCatalog.filter { shopSlotFilter == null || it.slot == shopSlotFilter }
+                    LazyColumn(
+                        modifier = Modifier.height(310.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp)
+                    ) {
+                        items(filteredGear, key = { it.id }) { gear ->
+                            val isEquipped = gear.id in listOf(
+                                wizard.equippedHatId,
+                                wizard.equippedRobeId,
+                                wizard.equippedWandId,
+                                wizard.equippedPetId
+                            )
+                            val isOwned = gear.id in ownedGearIds
+                            val rarityColor = when (gear.rarity) {
+                                GearRarity.MYTHIC -> AstralGold
+                                GearRarity.EPIC -> gear.school.accentColor
+                                GearRarity.RARE -> LifeEmerald
+                                GearRarity.COMMON -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Card(
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        isEquipped -> MaterialTheme.colorScheme.primary
+                                        gear.rarity == GearRarity.MYTHIC -> AstralGold.copy(alpha = 0.7f)
+                                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                    }
+                                )
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${gear.name} (${gear.slot.name})",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = gear.school.accentColor
-                                    )
-                                    Text(
-                                        text = gear.description,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                if (isEquipped) {
-                                    Text(
-                                        text = "Equipped",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { onBuyGear(gear) },
-                                        enabled = wizard.gold >= gear.goldCost,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.MonetizationOn,
-                                            contentDescription = "Gold cost",
-                                            modifier = Modifier.size(14.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "${gear.name} (${gear.slot.name})",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = gear.school.accentColor
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("${gear.goldCost}")
+                                        if (gear.rarity != GearRarity.COMMON) {
+                                            Text(
+                                                text = gear.rarity.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = rarityColor
+                                            )
+                                        }
+                                        Text(
+                                            text = gear.description,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (gear.isDropOnly && !isOwned && gear.dropSourceHint.isNotBlank()) {
+                                            Text(
+                                                text = gear.dropSourceHint,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = AstralGold
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    when {
+                                        isEquipped -> {
+                                            Text(
+                                                text = "Equipped",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = LifeEmerald
+                                            )
+                                        }
+                                        isOwned -> {
+                                            Button(
+                                                onClick = { onBuyGear(gear) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("Equip")
+                                            }
+                                        }
+                                        gear.isDropOnly -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.surface
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Lock,
+                                                        contentDescription = "Drop only",
+                                                        tint = AstralGold,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(3.dp))
+                                                    Text("Drop", style = MaterialTheme.typography.labelSmall, color = AstralGold)
+                                                }
+                                            }
+                                        }
+                                        else -> {
+                                            OutlinedButton(
+                                                onClick = { onBuyGear(gear) },
+                                                enabled = wizard.gold >= gear.goldCost,
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.MonetizationOn,
+                                                    contentDescription = "Gold cost",
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("${gear.goldCost}")
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -983,8 +1174,9 @@ private fun QuestTrackerHudCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                val spellBonus = activeQuest.rewardSpellId?.let { " • +Spell: ${SpellCatalog.getSpell(it).name}" } ?: ""
                 Text(
-                    text = "Rewards: +${activeQuest.rewardXp} XP • +${activeQuest.rewardGold} Gold",
+                    text = "Rewards: +${activeQuest.rewardXp} XP • +${activeQuest.rewardGold} Gold$spellBonus",
                     style = MaterialTheme.typography.labelSmall,
                     color = AstralGold
                 )
@@ -1002,11 +1194,12 @@ private fun QuestTrackerHudCard(
                 }
 
                 if (incompleteQuests.size > 1) {
-                    Row(
+                    LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        incompleteQuests.forEachIndexed { idx, q ->
+                        items(incompleteQuests.size) { idx ->
+                            val q = incompleteQuests[idx]
                             val selected = q.id == activeQuest.id
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -1015,15 +1208,13 @@ private fun QuestTrackerHudCard(
                                     1.dp,
                                     if (selected) AstralGold else MaterialTheme.colorScheme.outline
                                 ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { onSelectQuest(q.id) }
+                                modifier = Modifier.clickable { onSelectQuest(q.id) }
                             ) {
                                 Text(
                                     text = "Q${idx + 1}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (selected) AstralGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }

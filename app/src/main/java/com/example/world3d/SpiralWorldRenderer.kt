@@ -5,6 +5,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.model.MagicSchool
 import com.example.model.SpiralZone
+import com.example.model.SpellKind
 import com.example.model.WizardAppearance
 import com.example.model.WorldData
 import java.nio.ByteBuffer
@@ -48,6 +49,7 @@ class SpiralWorldRenderer(
     private lateinit var diamondMesh: MeshData
 
     private var startTimeNs = System.nanoTime()
+    private var lastFrameNs = System.nanoTime()
 
     private class MeshData(val buffer: FloatBuffer, val vertexCount: Int)
 
@@ -138,7 +140,11 @@ class SpiralWorldRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val elapsedSec = (System.nanoTime() - startTimeNs) / 1_000_000_000f
+        val nowNs = System.nanoTime()
+        val elapsedSec = (nowNs - startTimeNs) / 1_000_000_000f
+        val dtSec = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+        lastFrameNs = nowNs
+
         val zone = gameState.zone
         val sky = zone.skyBottom
 
@@ -155,7 +161,7 @@ class SpiralWorldRenderer(
         if (isPreviewWidget) {
             renderCharacterPreview(elapsedSec)
         } else if (gameState.duelMode) {
-            renderDuelArena(elapsedSec)
+            renderDuelArena(elapsedSec, dtSec)
         } else {
             renderWorldExploration(elapsedSec)
         }
@@ -354,6 +360,7 @@ class SpiralWorldRenderer(
                 x = patrolX, z = patrolZ,
                 yaw = t * 28f,
                 bob = abs(sin(t * 3f)) * 0.10f,
+                enemyId = e.enemy.id,
                 school = e.enemy.school,
                 isBoss = e.enemy.isBoss,
                 scale = if (e.enemy.isBoss) 1.38f else 1.0f,
@@ -402,16 +409,48 @@ class SpiralWorldRenderer(
         )
     }
 
-    private fun renderDuelArena(t: Float) {
+    private fun renderDuelArena(t: Float, dtSec: Float) {
         GLES20.glClearColor(0.07f, 0.05f, 0.19f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        GLES20.glUniform3f(uCameraPosLoc, 0f, 3.6f, 8.2f)
+
+        // Advance duel animation timeline smoothly with dtSec
+        if (gameState.duelAnimActive && gameState.duelAnimProgress >= 0f) {
+            val duration = if (gameState.duelAnimFizzled) 0.85f else 1.18f
+            val next = gameState.duelAnimProgress + (dtSec / duration)
+            if (next >= 1f) {
+                gameState.clearDuelAnim()
+            } else {
+                gameState.duelAnimProgress = next
+            }
+        }
+
+        val animActive = gameState.duelAnimActive && gameState.duelAnimProgress in 0f..1f
+        val p = gameState.duelAnimProgress
+        val fromPlayer = gameState.duelAnimFromPlayer
+        val kind = gameState.duelAnimKind
+        val fizzled = gameState.duelAnimFizzled
+        val isOffensive = kind == SpellKind.DAMAGE ||
+            kind == SpellKind.AOE_DAMAGE ||
+            kind == SpellKind.DOT ||
+            kind == SpellKind.DRAIN ||
+            kind == SpellKind.TRAP ||
+            kind == SpellKind.WEAKNESS
+
+        // Camera impact shake on heavy impacts (p in 0.66..0.85)
+        val isHeavyHit = animActive && !fizzled && isOffensive && p in 0.66f..0.85f &&
+            (gameState.duelAnimAmount >= 180 || kind == SpellKind.AOE_DAMAGE)
+        val shakeMag = if (isHeavyHit) sin((p - 0.66f) * 85f) * 0.14f else 0f
+
+        val camX = shakeMag
+        val camY = 3.6f + abs(shakeMag) * 0.4f
+        val camZ = 8.2f
+        GLES20.glUniform3f(uCameraPosLoc, camX, camY, camZ)
         GLES20.glUniform3f(uFogColorLoc, 0.07f, 0.05f, 0.19f)
 
         Matrix.setLookAtM(
             viewMatrix, 0,
-            0f, 3.6f, 8.2f,
-            0f, 1.1f, 0f,
+            camX, camY, camZ,
+            shakeMag * 0.5f, 1.1f, 0f,
             0f, 1f, 0f
         )
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
@@ -446,49 +485,376 @@ class SpiralWorldRenderer(
             r = 0.35f, g = 0.78f, b = 0.98f, a = 0.85f, emissive = 0.4f
         )
 
+        // Compute caster pose & hit recoil curves
+        val castBell = if (animActive && p <= 0.40f) sin((p / 0.40f) * PI.toFloat()) else 0f
+        val hitBell = if (animActive && !fizzled && isOffensive && p >= 0.66f) {
+            sin(((p - 0.66f) / 0.34f) * PI.toFloat())
+        } else 0f
+
+        val playerCastPose = if (fromPlayer) castBell else 0f
+        val enemyCastPose = if (!fromPlayer) castBell else 0f
+        val playerHitRecoil = if (!fromPlayer) hitBell else 0f
+        val enemyHitRecoil = if (fromPlayer) hitBell else 0f
+
+        val playerX = -2.4f - playerHitRecoil * 0.42f
+        val playerZ = 0.4f
+        val enemyX = 2.4f + enemyHitRecoil * 0.42f
+        val enemyZ = -0.3f
+
         // Player Human Wizard on Left Sigil
         drawHumanWizard(
-            x = -2.4f, z = 0.4f, yaw = 90f,
+            x = playerX, z = playerZ, yaw = 90f,
             walkPhase = 0f,
             idleBob = sin(t * 2.5f) * 0.04f,
             school = gameState.playerSchool,
             appearance = gameState.playerAppearance,
             scale = 1.12f,
-            timeSec = t
+            timeSec = t,
+            castPose = playerCastPose,
+            hitRecoil = playerHitRecoil
         )
 
         // Enemy on Right Sigil
         drawEnemyCreature(
-            x = 2.4f, z = -0.3f, yaw = -90f,
+            x = enemyX, z = enemyZ, yaw = -90f,
             bob = sin(t * 3.0f) * 0.08f,
+            enemyId = gameState.duelEnemyId,
             school = gameState.duelEnemySchool,
             isBoss = gameState.duelEnemyIsBoss,
             scale = if (gameState.duelEnemyIsBoss) 1.48f else 1.18f,
-            t = t
+            t = t,
+            castPose = enemyCastPose,
+            hitRecoil = enemyHitRecoil
         )
 
-        // Spell Projectile Animation across Duel Circle
-        val p = gameState.projectileProgress
-        if (p in 0f..1f) {
-            val startX = if (gameState.projectileFromPlayer) -2.1f else 2.1f
-            val endX = if (gameState.projectileFromPlayer) 2.1f else -2.1f
-            val currX = startX + (endX - startX) * p
-            val arcY = 1.4f + sin(p * PI.toFloat()) * 1.35f
-            val sc = gameState.projectileSchool
+        // 3-Phase Spell Cast, Travel, Aura & Impact VFX
+        if (animActive) {
+            drawDuelSpellEffects(
+                p = p,
+                t = t,
+                fromPlayer = fromPlayer,
+                playerX = playerX,
+                playerZ = playerZ,
+                enemyX = enemyX,
+                enemyZ = enemyZ,
+                school = gameState.duelAnimSchool,
+                kind = kind,
+                fizzled = fizzled
+            )
+        }
+    }
+
+    private fun drawDuelSpellEffects(
+        p: Float,
+        t: Float,
+        fromPlayer: Boolean,
+        playerX: Float,
+        playerZ: Float,
+        enemyX: Float,
+        enemyZ: Float,
+        school: MagicSchool,
+        kind: SpellKind,
+        fizzled: Boolean
+    ) {
+        val casterX = if (fromPlayer) playerX else enemyX
+        val casterZ = if (fromPlayer) playerZ else enemyZ
+        val targetX = if (fromPlayer) enemyX else playerX
+        val targetZ = if (fromPlayer) enemyZ else playerZ
+        val sr = school.r
+        val sg = school.g
+        val sb = school.b
+
+        // Phase 1: School Magic Sigil & Rising Sparkles beneath Caster (0.0 .. 0.40)
+        if (p <= 0.42f) {
+            val sigilP = (p / 0.42f).coerceIn(0f, 1f)
+            val sigilAlpha = sin(sigilP * PI.toFloat())
+            val sigilScale = 1.35f + sigilP * 0.65f
             drawMesh(
-                sphereMesh,
-                x = currX, y = arcY, z = 0f,
-                sx = 0.36f, sy = 0.36f, sz = 0.36f,
-                r = sc.r, g = sc.g, b = sc.b, emissive = 0.85f
+                ringMesh,
+                x = casterX, y = 0.08f, z = casterZ,
+                sx = sigilScale, sy = 1f, sz = sigilScale,
+                rotY = t * 180f,
+                r = sr, g = sg, b = sb, a = sigilAlpha * 0.92f, emissive = 0.85f
             )
             drawMesh(
                 ringMesh,
-                x = currX, y = arcY, z = 0f,
-                sx = 0.65f, sy = 1f, sz = 0.65f,
-                rotY = t * 240f,
-                r = 1f, g = 0.9f, b = 0.4f, a = 0.85f, emissive = 0.7f
+                x = casterX, y = 0.14f + sigilP * 1.4f, z = casterZ,
+                sx = sigilScale * 0.72f, sy = 1f, sz = sigilScale * 0.72f,
+                rotY = -t * 220f,
+                r = 1f, g = 0.90f, b = 0.45f, a = sigilAlpha * 0.8f, emissive = 0.8f
             )
-            gameState.projectileProgress = if (p + 0.035f > 1f) -1f else p + 0.035f
+            for (i in 0 until 4) {
+                val ang = t * 6f + i * 1.57f
+                val mx = casterX + cos(ang) * 0.85f
+                val mz = casterZ + sin(ang) * 0.85f
+                val my = 0.35f + ((sigilP + i * 0.2f) % 1f) * 1.9f
+                drawMesh(
+                    diamondMesh,
+                    x = mx, y = my, z = mz,
+                    sx = 0.12f, sy = 0.20f, sz = 0.12f,
+                    rotY = t * 240f,
+                    r = sr, g = sg, b = sb, a = sigilAlpha, emissive = 0.9f
+                )
+            }
+        }
+
+        // FIZZLE: Sputtering gray smoke clouds & misfire sparks above caster
+        if (fizzled) {
+            if (p >= 0.20f) {
+                val fp = ((p - 0.20f) / 0.80f).coerceIn(0f, 1f)
+                val fade = (1f - fp).coerceIn(0f, 1f)
+                for (i in 0 until 5) {
+                    val ang = i * 1.25f + fp * 4f
+                    val ox = cos(ang) * (0.3f + fp * 0.85f)
+                    val oz = sin(ang) * (0.3f + fp * 0.85f)
+                    val oy = 1.9f + fp * 1.25f + (i % 2) * 0.22f
+                    drawMesh(
+                        sphereMesh,
+                        x = casterX + ox, y = oy, z = casterZ + oz,
+                        sx = 0.22f * (1f - fp * 0.35f), sy = 0.18f, sz = 0.22f * (1f - fp * 0.35f),
+                        r = 0.42f, g = 0.40f, b = 0.46f, a = fade * 0.85f, emissive = 0.15f
+                    )
+                }
+                drawMesh(
+                    diamondMesh,
+                    x = casterX, y = 2.4f + fp * 0.6f, z = casterZ,
+                    sx = 0.24f, sy = 0.24f, sz = 0.24f,
+                    rotY = t * 300f,
+                    r = 1.0f, g = 0.25f, b = 0.20f, a = fade, emissive = 0.85f
+                )
+            }
+            return
+        }
+
+        // Self-Buffs & Heals: BLADE, SHIELD, HEAL, HOT manifest visibly on the caster
+        if (kind == SpellKind.BLADE || kind == SpellKind.SHIELD || kind == SpellKind.HEAL || kind == SpellKind.HOT) {
+            if (p >= 0.20f) {
+                val bp = ((p - 0.20f) / 0.80f).coerceIn(0f, 1f)
+                val fade = sin(bp * PI.toFloat()).coerceIn(0f, 1f)
+                when (kind) {
+                    SpellKind.BLADE -> {
+                        // Orbiting glowing school blades rising around caster
+                        for (i in 0 until 3) {
+                            val ang = t * 7.5f + i * 2.094f
+                            val bx = casterX + cos(ang) * 0.95f
+                            val bz = casterZ + sin(ang) * 0.95f
+                            val by = 1.0f + bp * 1.35f
+                            drawMesh(
+                                diamondMesh,
+                                x = bx, y = by, z = bz,
+                                sx = 0.16f, sy = 0.42f, sz = 0.10f,
+                                rotY = -ang * 57f,
+                                r = sr, g = sg, b = sb, a = fade, emissive = 0.95f
+                            )
+                        }
+                    }
+                    SpellKind.SHIELD -> {
+                        // Protective translucent dome & rotating shield panels
+                        drawMesh(
+                            sphereMesh,
+                            x = casterX, y = 1.15f, z = casterZ,
+                            sx = 1.15f, sy = 1.35f, sz = 1.15f,
+                            r = sr, g = sg, b = sb, a = fade * 0.34f, emissive = 0.65f
+                        )
+                        drawMesh(
+                            ringMesh,
+                            x = casterX, y = 1.15f, z = casterZ,
+                            sx = 1.45f, sy = 1f, sz = 1.45f,
+                            rotY = t * 180f,
+                            r = 0.65f, g = 0.92f, b = 1.0f, a = fade * 0.9f, emissive = 0.85f
+                        )
+                    }
+                    else -> {
+                        // HEAL / HOT: Emerald-gold healing light column & rising orbs
+                        drawMesh(
+                            cylinderMesh,
+                            x = casterX, y = 1.25f, z = casterZ,
+                            sx = 0.92f, sy = 2.5f, sz = 0.92f,
+                            r = 0.25f, g = 0.96f, b = 0.56f, a = fade * 0.35f, emissive = 0.9f
+                        )
+                        for (i in 0 until 6) {
+                            val ang = t * 5f + i * 1.05f
+                            val hx = casterX + cos(ang) * 0.72f
+                            val hz = casterZ + sin(ang) * 0.72f
+                            val hy = 0.3f + ((bp * 1.5f + i * 0.18f) % 1f) * 2.4f
+                            drawMesh(
+                                sphereMesh,
+                                x = hx, y = hy, z = hz,
+                                sx = 0.14f, sy = 0.14f, sz = 0.14f,
+                                r = 0.45f, g = 1.0f, b = 0.65f, a = fade, emissive = 0.95f
+                            )
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // Phase 2: Offensive / Curse Spell Projectile Travel (0.26 .. 0.68)
+        if (p in 0.24f..0.68f) {
+            val tp = ((p - 0.24f) / 0.44f).coerceIn(0f, 1f)
+            if (kind == SpellKind.AOE_DAMAGE) {
+                // Sky-drop meteor / storm / blizzard descent onto target area
+                val dropX = targetX
+                val dropZ = targetZ
+                val dropY = 5.4f - tp * 4.15f
+                drawSchoolConstruct(dropX, dropY, dropZ, school, kind, t, scale = 1.55f)
+                // Secondary descending shards around target
+                for (i in 0 until 3) {
+                    val ang = i * 2.09f + t * 3f
+                    drawMesh(
+                        coneMesh,
+                        x = dropX + cos(ang) * 0.85f,
+                        y = dropY + 0.6f + i * 0.35f,
+                        z = dropZ + sin(ang) * 0.85f,
+                        sx = 0.22f, sy = 0.65f, sz = 0.22f,
+                        rotX = 180f,
+                        r = sr, g = sg, b = sb, emissive = 0.9f
+                    )
+                }
+                // Ground target warning ring
+                drawMesh(
+                    ringMesh,
+                    x = targetX, y = 0.08f, z = targetZ,
+                    sx = 1.85f * (1.25f - tp * 0.3f), sy = 1f, sz = 1.85f * (1.25f - tp * 0.3f),
+                    rotY = t * 180f,
+                    r = sr, g = sg, b = sb, a = 0.85f, emissive = 0.85f
+                )
+            } else {
+                // Horizontal arcing 3D projectile + glowing trail orbs
+                val currX = casterX + (targetX - casterX) * tp
+                val currZ = casterZ + (targetZ - casterZ) * tp
+                val currY = 1.35f + sin(tp * PI.toFloat()) * 1.15f
+                drawSchoolConstruct(currX, currY, currZ, school, kind, t, scale = 1.15f)
+                for (trail in 1..3) {
+                    val tBack = (tp - trail * 0.075f).coerceAtLeast(0f)
+                    val tx = casterX + (targetX - casterX) * tBack
+                    val tz = casterZ + (targetZ - casterZ) * tBack
+                    val ty = 1.35f + sin(tBack * PI.toFloat()) * 1.15f
+                    val ts = (0.24f - trail * 0.05f).coerceAtLeast(0.06f)
+                    drawMesh(
+                        sphereMesh,
+                        x = tx, y = ty, z = tz,
+                        sx = ts, sy = ts, sz = ts,
+                        r = sr, g = sg, b = sb, a = 0.72f - trail * 0.16f, emissive = 0.9f
+                    )
+                }
+            }
+        }
+
+        // Phase 3: VISIBLE IMPACT BURST AT TARGET (0.66 .. 1.0)
+        if (p >= 0.66f) {
+            val hitP = ((p - 0.66f) / 0.34f).coerceIn(0f, 1f)
+            val fade = (1f - hitP).coerceIn(0f, 1f)
+
+            // Expanding ground shockwave ring
+            val shockScale = 0.65f + hitP * 2.65f
+            drawMesh(
+                ringMesh,
+                x = targetX, y = 0.10f, z = targetZ,
+                sx = shockScale, sy = 1f, sz = shockScale,
+                rotY = t * 210f,
+                r = sr, g = sg, b = sb, a = fade * 0.95f, emissive = 0.95f
+            )
+            // Secondary torso-level impact ring
+            drawMesh(
+                ringMesh,
+                x = targetX, y = 1.25f, z = targetZ,
+                sx = 0.55f + hitP * 2.1f, sy = 1f, sz = 0.55f + hitP * 2.1f,
+                rotY = -t * 250f, rotX = 35f,
+                r = 1f, g = 0.92f, b = 0.52f, a = fade * 0.90f, emissive = 0.95f
+            )
+            // Bright central hit flash sphere
+            val coreScale = (1f - hitP) * 0.92f + 0.18f
+            drawMesh(
+                sphereMesh,
+                x = targetX, y = 1.25f, z = targetZ,
+                sx = coreScale, sy = coreScale, sz = coreScale,
+                r = 1.0f, g = 0.92f, b = 0.72f, a = fade * 0.85f, emissive = 1.0f
+            )
+            // 8 radiating 3D impact sparks exploding outward
+            for (i in 0 until 8) {
+                val ang = i * 0.7854f + 0.3f
+                val dist = 0.25f + hitP * 1.85f
+                val sx = targetX + cos(ang) * dist
+                val sz = targetZ + sin(ang) * dist
+                val sy = 1.25f + sin(hitP * PI.toFloat()) * (if (i % 2 == 0) 0.85f else -0.35f)
+                drawMesh(
+                    diamondMesh,
+                    x = sx, y = sy, z = sz,
+                    sx = 0.16f * fade + 0.04f, sy = 0.26f * fade + 0.05f, sz = 0.16f * fade + 0.04f,
+                    rotY = t * 320f + i * 45f,
+                    r = sr, g = sg, b = sb, a = fade, emissive = 0.95f
+                )
+            }
+
+            // DRAIN spells visibly siphon soul-essence BACK from the target to the caster!
+            if (kind == SpellKind.DRAIN) {
+                val dp = hitP
+                val drainX = targetX + (casterX - targetX) * dp
+                val drainZ = targetZ + (casterZ - targetZ) * dp
+                val drainY = 1.25f + sin(dp * PI.toFloat()) * 0.85f
+                drawMesh(
+                    sphereMesh,
+                    x = drainX, y = drainY, z = drainZ,
+                    sx = 0.28f, sy = 0.28f, sz = 0.28f,
+                    r = 0.30f, g = 0.96f, b = 0.58f, a = 0.92f, emissive = 0.95f
+                )
+                drawMesh(
+                    ringMesh,
+                    x = drainX, y = drainY, z = drainZ,
+                    sx = 0.52f, sy = 1f, sz = 0.52f,
+                    rotY = t * 280f,
+                    r = 0.85f, g = 0.35f, b = 0.98f, a = 0.85f, emissive = 0.9f
+                )
+            }
+        }
+    }
+
+    private fun drawSchoolConstruct(
+        x: Float,
+        y: Float,
+        z: Float,
+        school: MagicSchool,
+        kind: SpellKind,
+        t: Float,
+        scale: Float
+    ) {
+        val sr = school.r
+        val sg = school.g
+        val sb = school.b
+        when (school) {
+            MagicSchool.FIRE -> {
+                drawMesh(sphereMesh, x, y, z, 0.34f * scale, 0.34f * scale, 0.34f * scale, r = 1.0f, g = 0.45f, b = 0.10f, emissive = 0.95f)
+                drawMesh(coneMesh, x, y + 0.22f * scale, z, 0.38f * scale, 0.52f * scale, 0.38f * scale, rotY = t * 320f, r = 1.0f, g = 0.78f, b = 0.18f, emissive = 0.9f)
+            }
+            MagicSchool.ICE -> {
+                drawMesh(diamondMesh, x, y, z, 0.32f * scale, 0.56f * scale, 0.32f * scale, rotY = t * 240f, rotX = 65f, r = 0.45f, g = 0.92f, b = 1.0f, emissive = 0.9f)
+                drawMesh(ringMesh, x, y, z, 0.58f * scale, 1f, 0.58f * scale, rotY = -t * 200f, r = 0.85f, g = 0.98f, b = 1.0f, emissive = 0.8f)
+            }
+            MagicSchool.STORM -> {
+                drawMesh(diamondMesh, x, y, z, 0.38f * scale, 0.58f * scale, 0.22f * scale, rotY = t * 360f, rotX = 45f, r = 0.75f, g = 0.42f, b = 1.0f, emissive = 0.95f)
+                drawMesh(ringMesh, x, y, z, 0.68f * scale, 1f, 0.68f * scale, rotY = t * 300f, r = 1.0f, g = 0.90f, b = 0.22f, emissive = 0.9f)
+            }
+            MagicSchool.MYTH -> {
+                drawMesh(boxMesh, x, y, z, 0.42f * scale, 0.42f * scale, 0.42f * scale, rotY = t * 220f, rotX = t * 140f, r = 0.96f, g = 0.78f, b = 0.22f, emissive = 0.85f)
+                drawMesh(ringMesh, x, y, z, 0.66f * scale, 1f, 0.66f * scale, rotY = -t * 260f, r = 0.40f, g = 0.76f, b = 1.0f, emissive = 0.8f)
+            }
+            MagicSchool.LIFE -> {
+                drawMesh(sphereMesh, x, y, z, 0.32f * scale, 0.32f * scale, 0.32f * scale, r = 0.28f, g = 0.92f, b = 0.48f, emissive = 0.9f)
+                drawMesh(ringMesh, x, y, z, 0.62f * scale, 1f, 0.62f * scale, rotY = t * 220f, r = 0.98f, g = 0.86f, b = 0.35f, emissive = 0.85f)
+            }
+            MagicSchool.DEATH -> {
+                drawMesh(sphereMesh, x, y, z, 0.32f * scale, 0.34f * scale, 0.32f * scale, r = 0.22f, g = 0.14f, b = 0.32f, emissive = 0.5f)
+                drawMesh(ringMesh, x, y, z, 0.64f * scale, 1f, 0.64f * scale, rotY = t * 260f, r = 0.72f, g = 0.32f, b = 0.96f, emissive = 0.9f)
+            }
+            MagicSchool.BALANCE -> {
+                drawMesh(sphereMesh, x, y, z, 0.34f * scale, 0.34f * scale, 0.34f * scale, r = sr, g = sg, b = sb, emissive = 0.9f)
+                drawMesh(ringMesh, x, y, z, 0.68f * scale, 1f, 0.68f * scale, rotY = t * 260f, rotX = 30f, r = 1.0f, g = 0.86f, b = 0.28f, emissive = 0.9f)
+            }
+        }
+        if (kind == SpellKind.TRAP || kind == SpellKind.WEAKNESS) {
+            drawMesh(ringMesh, x, y, z, 0.75f * scale, 1f, 0.75f * scale, rotY = -t * 300f, r = 1.0f, g = 0.28f, b = 0.35f, emissive = 0.9f)
         }
     }
 
@@ -501,7 +867,9 @@ class SpiralWorldRenderer(
         school: MagicSchool,
         appearance: WizardAppearance,
         scale: Float,
-        timeSec: Float
+        timeSec: Float,
+        castPose: Float = 0f,
+        hitRecoil: Float = 0f
     ) {
         val yawRad = Math.toRadians(yaw.toDouble())
         val fwdX = sin(yawRad).toFloat()
@@ -514,10 +882,11 @@ class SpiralWorldRenderer(
         val skin = appearance.skinTone
         val hairCol = appearance.hairColor
         val trim = appearance.robeTrimColor
+        val hitGlow = hitRecoil * 0.65f
 
         // Helper transforms a local offset (lx = right, ly = up, lz = forward) to world
-        fun localX(lx: Float, lz: Float) = x + (rightX * lx + fwdX * lz) * scale
-        fun localZ(lx: Float, lz: Float) = z + (rightZ * lx + fwdZ * lz) * scale
+        fun localX(lx: Float, lz: Float) = x + (rightX * lx + fwdX * (lz - hitRecoil * 0.14f)) * scale
+        fun localZ(lx: Float, lz: Float) = z + (rightZ * lx + fwdZ * (lz - hitRecoil * 0.14f)) * scale
         fun localY(ly: Float) = (ly + bob) * scale
 
         // 1. Boots & Articulated Legs (swing opposite during walk)
@@ -618,11 +987,13 @@ class SpiralWorldRenderer(
             r = trim.r * 0.88f, g = trim.g * 0.88f, b = trim.b * 0.88f
         )
 
-        // 5. Shoulders, Articulated Arms, Hands & Wizard Staff
+        // 5. Shoulders, Articulated Arms, Hands & Wizard Staff (raises during castPose)
         for (side in listOf(-1f, 1f)) {
-            val armAngle = if (side < 0f) -swing else swing * 0.75f - 10f
+            val baseArmAngle = if (side < 0f) -swing else swing * 0.75f - 10f
+            val armAngle = baseArmAngle - castPose * (if (side > 0f) 78f else 32f) + hitRecoil * 38f
             val armRad = Math.toRadians(armAngle.toDouble())
-            val handFwd = sin(armRad).toFloat() * 0.24f
+            val handFwd = -sin(armRad).toFloat() * 0.28f
+            val handLift = castPose * (if (side > 0f) 0.42f else 0.18f)
 
             // Shoulder pauldron sphere
             drawMesh(
@@ -631,26 +1002,26 @@ class SpiralWorldRenderer(
                 y = localY(1.30f),
                 z = localZ(side * 0.27f, 0f),
                 sx = 0.11f * scale, sy = 0.11f * scale, sz = 0.11f * scale,
-                r = trim.r, g = trim.g, b = trim.b
+                r = trim.r, g = trim.g, b = trim.b, emissive = hitGlow
             )
             // Arm + Sleeve
             drawMesh(
                 cylinderMesh,
                 x = localX(side * 0.29f, handFwd * 0.5f),
-                y = localY(1.06f),
+                y = localY(1.06f + handLift * 0.5f),
                 z = localZ(side * 0.29f, handFwd * 0.5f),
                 sx = 0.075f * scale, sy = 0.44f * scale, sz = 0.075f * scale,
                 rotY = yaw, rotX = armAngle,
-                r = school.r, g = school.g, b = school.b
+                r = school.r, g = school.g, b = school.b, emissive = hitGlow
             )
             // Human Hand
             drawMesh(
                 sphereMesh,
                 x = localX(side * 0.29f, handFwd),
-                y = localY(0.83f),
+                y = localY(0.83f + handLift),
                 z = localZ(side * 0.29f, handFwd),
                 sx = 0.075f * scale, sy = 0.075f * scale, sz = 0.075f * scale,
-                r = skin.r, g = skin.g, b = skin.b
+                r = skin.r, g = skin.g, b = skin.b, emissive = hitGlow
             )
             // Staff in Right Hand (side > 0)
             if (side > 0f) {
@@ -659,21 +1030,22 @@ class SpiralWorldRenderer(
                 drawMesh(
                     cylinderMesh,
                     x = staffX,
-                    y = localY(1.08f),
+                    y = localY(1.08f + handLift),
                     z = staffZ,
                     sx = 0.032f * scale, sy = 1.48f * scale, sz = 0.032f * scale,
-                    rotY = yaw, rotX = 12f,
+                    rotY = yaw, rotX = 12f + castPose * 24f,
                     r = 0.42f, g = 0.26f, b = 0.14f
                 )
+                val gemScale = 1f + castPose * 0.75f
                 drawMesh(
                     diamondMesh,
-                    x = localX(0.32f, handFwd + 0.27f),
-                    y = localY(1.86f),
-                    z = localZ(0.32f, handFwd + 0.27f),
-                    sx = 0.10f * scale, sy = 0.17f * scale, sz = 0.10f * scale,
-                    rotY = timeSec * 120f,
+                    x = localX(0.32f, handFwd + 0.27f + castPose * 0.14f),
+                    y = localY(1.86f + handLift * 1.15f),
+                    z = localZ(0.32f, handFwd + 0.27f + castPose * 0.14f),
+                    sx = 0.10f * scale * gemScale, sy = 0.17f * scale * gemScale, sz = 0.10f * scale * gemScale,
+                    rotY = timeSec * (120f + castPose * 240f),
                     r = school.accentColor.red, g = school.accentColor.green, b = school.accentColor.blue,
-                    emissive = 0.75f
+                    emissive = 0.75f + castPose * 0.25f
                 )
             }
         }
@@ -943,6 +1315,32 @@ class SpiralWorldRenderer(
                 drawMesh(coneMesh, px - 0.09f, bob + 0.12f, pz, 0.06f, 0.18f, 0.06f, r = 0.95f, g = 0.82f, b = 0.32f)
                 drawMesh(coneMesh, px + 0.09f, bob + 0.12f, pz, 0.06f, 0.18f, 0.06f, r = 0.95f, g = 0.82f, b = 0.32f)
             }
+            "pet_phoenix" -> {
+                drawMesh(sphereMesh, px, bob + 0.12f, pz, 0.20f, 0.22f, 0.24f, r = 0.98f, g = 0.46f, b = 0.12f, emissive = 0.55f)
+                drawMesh(coneMesh, px - 0.18f, bob + 0.15f, pz, 0.10f, 0.26f, 0.08f, rotX = 65f, r = 1.0f, g = 0.78f, b = 0.20f, emissive = 0.5f)
+                drawMesh(coneMesh, px + 0.18f, bob + 0.15f, pz, 0.10f, 0.26f, 0.08f, rotX = 65f, r = 1.0f, g = 0.78f, b = 0.20f, emissive = 0.5f)
+            }
+            "pet_yeti" -> {
+                drawMesh(sphereMesh, px, bob - 0.10f, pz, 0.26f, 0.24f, 0.26f, r = 0.82f, g = 0.92f, b = 1.0f)
+                drawMesh(sphereMesh, px, bob + 0.14f, pz, 0.18f, 0.16f, 0.18f, r = 0.92f, g = 0.97f, b = 1.0f)
+                drawMesh(diamondMesh, px, bob + 0.34f, pz, 0.10f, 0.14f, 0.10f, rotY = t * 90f, r = 0.28f, g = 0.84f, b = 1.0f, emissive = 0.65f)
+            }
+            "pet_wyrm" -> {
+                drawMesh(sphereMesh, px, bob + 0.10f, pz, 0.18f, 0.18f, 0.34f, rotY = playerYaw, r = 0.28f, g = 0.20f, b = 0.58f, emissive = 0.35f)
+                drawMesh(ringMesh, px, bob + 0.10f, pz, 0.42f, 1f, 0.42f, rotY = -t * 120f, r = 0.98f, g = 0.80f, b = 0.25f, emissive = 0.75f)
+                drawMesh(diamondMesh, px, bob + 0.34f, pz, 0.10f, 0.18f, 0.10f, rotY = t * 140f, r = 0.65f, g = 0.42f, b = 1.0f, emissive = 0.85f)
+            }
+            "pet_frost_spirit" -> {
+                drawMesh(diamondMesh, px, bob + 0.14f, pz, 0.18f, 0.30f, 0.18f, rotY = t * 90f, r = 0.48f, g = 0.92f, b = 1.0f, emissive = 0.75f)
+                drawMesh(ringMesh, px, bob + 0.14f, pz, 0.40f, 1f, 0.40f, rotY = -t * 140f, r = 0.85f, g = 0.98f, b = 1.0f, emissive = 0.65f)
+            }
+            "pet_star_dragon" -> {
+                val wingFlap = sin(t * 9f) * 28f
+                drawMesh(sphereMesh, px, bob + 0.16f, pz, 0.18f, 0.16f, 0.32f, rotY = playerYaw, r = 0.95f, g = 0.78f, b = 0.22f, emissive = 0.45f)
+                drawMesh(boxMesh, px - rightX * 0.26f, bob + 0.24f, pz - rightZ * 0.26f, 0.32f, 0.04f, 0.16f, rotY = playerYaw, rotX = wingFlap, r = 0.65f, g = 0.42f, b = 1.0f, emissive = 0.55f)
+                drawMesh(boxMesh, px + rightX * 0.26f, bob + 0.24f, pz + rightZ * 0.26f, 0.32f, 0.04f, 0.16f, rotY = playerYaw, rotX = -wingFlap, r = 0.65f, g = 0.42f, b = 1.0f, emissive = 0.55f)
+                drawMesh(diamondMesh, px + fwdX * 0.24f, bob + 0.26f, pz + fwdZ * 0.24f, 0.08f, 0.12f, 0.12f, rotY = playerYaw, r = 1.0f, g = 0.90f, b = 0.40f, emissive = 0.85f)
+            }
             else -> {
                 // Emberling Familiar
                 drawMesh(sphereMesh, px, bob, pz, 0.20f, 0.24f, 0.20f, r = 0.95f, g = 0.36f, b = 0.18f, emissive = 0.35f)
@@ -957,75 +1355,266 @@ class SpiralWorldRenderer(
         z: Float,
         yaw: Float,
         bob: Float,
+        enemyId: String,
         school: MagicSchool,
         isBoss: Boolean,
         scale: Float,
-        t: Float
+        t: Float,
+        castPose: Float = 0f,
+        hitRecoil: Float = 0f
     ) {
-        // Shadowy lower cloak
-        drawMesh(
-            skirtMesh,
-            x = x, y = (0.55f + bob) * scale, z = z,
-            sx = 0.42f * scale, sy = 0.95f * scale, sz = 0.38f * scale,
-            rotY = yaw,
-            r = school.r * 0.55f, g = school.g * 0.55f, b = school.b * 0.55f
-        )
-        // Armored upper torso
-        drawMesh(
-            sphereMesh,
-            x = x, y = (1.18f + bob) * scale, z = z,
-            sx = 0.36f * scale, sy = 0.32f * scale, sz = 0.28f * scale,
-            r = school.r * 0.82f, g = school.g * 0.82f, b = school.b * 0.82f
-        )
-        // Shoulder Spikes / Pauldrons
         val rad = Math.toRadians(yaw.toDouble())
         val rightX = cos(rad).toFloat()
         val rightZ = -sin(rad).toFloat()
         val fwdX = sin(rad).toFloat()
         val fwdZ = cos(rad).toFloat()
-        for (s in listOf(-1f, 1f)) {
-            drawMesh(
-                coneMesh,
-                x = x + rightX * s * 0.40f * scale,
-                y = (1.36f + bob) * scale,
-                z = z + rightZ * s * 0.40f * scale,
-                sx = 0.16f * scale, sy = 0.32f * scale, sz = 0.16f * scale,
-                rotY = yaw,
-                r = 0.22f, g = 0.18f, b = 0.30f
-            )
+
+        val castLift = castPose * 0.24f
+        val hitEm = hitRecoil * 0.75f
+        fun ex(lx: Float, lz: Float) = x + (rightX * lx + fwdX * (lz + castPose * 0.15f - hitRecoil * 0.18f)) * scale
+        fun ez(lx: Float, lz: Float) = z + (rightZ * lx + fwdZ * (lz + castPose * 0.15f - hitRecoil * 0.18f)) * scale
+        fun ey(ly: Float) = (ly + bob + castLift) * scale
+
+        when (enemyId) {
+            "lost_soul" -> {
+                // Wandering Shade: Hovering ghostly wisp with tattered swaying shroud tail
+                val sway = sin(t * 3.5f) * 0.12f
+                drawMesh(coneMesh, ex(sway * 0.5f, -0.05f), ey(0.65f), ez(sway * 0.5f, -0.05f), 0.34f * scale, 0.95f * scale, 0.34f * scale, rotY = yaw, rotX = 180f, r = 0.35f, g = 0.26f, b = 0.56f, a = 0.85f, emissive = 0.3f + hitEm)
+                drawMesh(sphereMesh, ex(0f, 0f), ey(1.22f), ez(0f, 0f), 0.28f * scale, 0.34f * scale, 0.26f * scale, r = 0.52f, g = 0.42f, b = 0.80f, a = 0.9f, emissive = 0.35f + hitEm)
+                // Hollow ghostly skull & cyan eyes
+                drawMesh(sphereMesh, ex(0f, 0.04f), ey(1.62f), ez(0f, 0.04f), 0.22f * scale, 0.25f * scale, 0.22f * scale, r = 0.82f, g = 0.86f, b = 0.96f, emissive = 0.25f + hitEm)
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(sphereMesh, ex(s * 0.08f, 0.23f), ey(1.64f), ez(s * 0.08f, 0.23f), 0.05f * scale, 0.05f * scale, 0.03f * scale, r = 0.25f, g = 0.95f, b = 1.0f, emissive = 0.95f)
+                    drawMesh(diamondMesh, ex(s * 0.36f, 0.18f + castPose * 0.2f), ey(1.18f + sin(t * 4f + s) * 0.08f), ez(s * 0.36f, 0.18f + castPose * 0.2f), 0.09f * scale, 0.16f * scale, 0.09f * scale, rotY = t * 90f, r = 0.68f, g = 0.55f, b = 1.0f, emissive = 0.7f)
+                }
+            }
+
+            "dark_fairy" -> {
+                // Gloom Pixie: Slender agile fae with 4 rapidly fluttering moth wings + star wand
+                val hover = sin(t * 5.2f) * 0.14f
+                val wingFlap = sin(t * 16f) * 32f
+                drawMesh(skirtMesh, ex(0f, 0f), ey(0.75f + hover), ez(0f, 0f), 0.24f * scale, 0.62f * scale, 0.22f * scale, rotY = yaw, r = 0.32f, g = 0.14f, b = 0.45f, emissive = hitEm)
+                drawMesh(cylinderMesh, ex(0f, 0f), ey(1.16f + hover), ez(0f, 0f), 0.15f * scale, 0.36f * scale, 0.13f * scale, rotY = yaw, r = 0.52f, g = 0.20f, b = 0.68f, emissive = hitEm)
+                drawMesh(sphereMesh, ex(0f, 0f), ey(1.48f + hover), ez(0f, 0f), 0.19f * scale, 0.21f * scale, 0.19f * scale, r = 0.85f, g = 0.76f, b = 0.95f, emissive = hitEm)
+                for (s in listOf(-1f, 1f)) {
+                    // Upper & Lower Butterfly Wings
+                    drawMesh(diamondMesh, ex(s * 0.36f, -0.18f), ey(1.30f + hover), ez(s * 0.36f, -0.18f), 0.34f * scale, 0.18f * scale, 0.05f * scale, rotY = yaw + s * (25f + wingFlap), r = 0.86f, g = 0.32f, b = 0.94f, a = 0.88f, emissive = 0.65f)
+                    drawMesh(diamondMesh, ex(s * 0.28f, -0.16f), ey(1.06f + hover), ez(s * 0.28f, -0.16f), 0.24f * scale, 0.14f * scale, 0.05f * scale, rotY = yaw + s * (20f + wingFlap * 0.8f), r = 0.45f, g = 0.18f, b = 0.75f, a = 0.85f, emissive = 0.55f)
+                    drawMesh(sphereMesh, ex(s * 0.07f, 0.17f), ey(1.50f + hover), ez(s * 0.07f, 0.17f), 0.04f * scale, 0.04f * scale, 0.025f * scale, r = 1.0f, g = 0.35f, b = 0.85f, emissive = 0.95f)
+                }
+                // Pointed pixie crown + wand orb
+                drawMesh(coneMesh, ex(0f, -0.02f), ey(1.74f + hover), ez(0f, -0.02f), 0.18f * scale, 0.30f * scale, 0.18f * scale, rotY = yaw, r = 0.92f, g = 0.34f, b = 0.75f)
+                drawMesh(sphereMesh, ex(0.28f, 0.34f), ey(1.22f + hover + castPose * 0.3f), ez(0.28f, 0.34f), 0.10f * scale, 0.10f * scale, 0.10f * scale, r = 1.0f, g = 0.55f, b = 0.95f, emissive = 0.95f)
+            }
+
+            "rotting_fodder" -> {
+                // Blighted Husk: Hunched shambling wrapped mummy/zombie with toxic green eyes & raised claw
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(cylinderMesh, ex(s * 0.15f, s * 0.06f), ey(0.32f), ez(s * 0.15f, s * 0.06f), 0.10f * scale, 0.58f * scale, 0.10f * scale, r = 0.34f, g = 0.38f, b = 0.28f, emissive = hitEm)
+                }
+                // Bandaged hunched torso
+                drawMesh(boxMesh, ex(0f, 0.04f), ey(0.95f), ez(0f, 0.04f), 0.44f * scale, 0.72f * scale, 0.30f * scale, rotY = yaw, rotX = 14f, r = 0.46f, g = 0.48f, b = 0.36f, emissive = hitEm)
+                drawMesh(boxMesh, ex(0f, 0.05f), ey(0.96f), ez(0f, 0.05f), 0.46f * scale, 0.14f * scale, 0.32f * scale, rotY = yaw + 10f, r = 0.65f, g = 0.64f, b = 0.52f)
+                // Outstretched zombie arms
+                drawMesh(cylinderMesh, ex(-0.30f, 0.32f), ey(1.08f + castPose * 0.22f), ez(-0.30f, 0.32f), 0.09f * scale, 0.52f * scale, 0.09f * scale, rotY = yaw, rotX = 72f, r = 0.42f, g = 0.46f, b = 0.34f)
+                drawMesh(cylinderMesh, ex(0.30f, 0.38f), ey(1.16f + castPose * 0.30f), ez(0.30f, 0.38f), 0.09f * scale, 0.55f * scale, 0.09f * scale, rotY = yaw, rotX = 82f, r = 0.42f, g = 0.46f, b = 0.34f)
+                // Tilted mummy skull head + glowing green eyes
+                drawMesh(sphereMesh, ex(0.04f, 0.16f), ey(1.48f), ez(0.04f, 0.16f), 0.23f * scale, 0.25f * scale, 0.23f * scale, r = 0.56f, g = 0.58f, b = 0.44f, emissive = hitEm)
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(sphereMesh, ex(0.04f + s * 0.08f, 0.37f), ey(1.50f), ez(0.04f + s * 0.08f, 0.37f), 0.048f * scale, 0.048f * scale, 0.025f * scale, r = 0.42f, g = 1.0f, b = 0.32f, emissive = 0.95f)
+                }
+            }
+
+            "skeletal_pirate" -> {
+                // Barnacle Wraith: Bone-white skeleton with pirate coat, tricorn hat & glowing storm cutlass
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(cylinderMesh, ex(s * 0.14f, 0f), ey(0.34f), ez(s * 0.14f, 0f), 0.065f * scale, 0.62f * scale, 0.065f * scale, r = 0.85f, g = 0.84f, b = 0.78f, emissive = hitEm)
+                }
+                // Pirate vest & bone ribcage
+                drawMesh(boxMesh, ex(0f, 0f), ey(1.00f), ez(0f, 0f), 0.40f * scale, 0.64f * scale, 0.24f * scale, rotY = yaw, r = 0.18f, g = 0.22f, b = 0.45f, emissive = hitEm)
+                drawMesh(boxMesh, ex(0f, 0.11f), ey(1.04f), ez(0f, 0.11f), 0.22f * scale, 0.42f * scale, 0.06f * scale, rotY = yaw, r = 0.88f, g = 0.86f, b = 0.78f)
+                // Skeleton arms + Storm Cutlass in right hand
+                drawMesh(cylinderMesh, ex(-0.28f, 0.08f), ey(1.02f), ez(-0.28f, 0.08f), 0.055f * scale, 0.50f * scale, 0.055f * scale, rotY = yaw, rotX = 18f, r = 0.86f, g = 0.84f, b = 0.76f)
+                drawMesh(cylinderMesh, ex(0.28f, 0.20f), ey(1.06f + castPose * 0.35f), ez(0.28f, 0.20f), 0.055f * scale, 0.50f * scale, 0.055f * scale, rotY = yaw, rotX = 48f - castPose * 45f, r = 0.86f, g = 0.84f, b = 0.76f)
+                // Glowing Storm Cutlass
+                drawMesh(boxMesh, ex(0.30f, 0.46f), ey(1.36f + castPose * 0.4f), ez(0.30f, 0.46f), 0.05f * scale, 0.78f * scale, 0.12f * scale, rotY = yaw, rotX = 28f - castPose * 30f, r = 0.52f, g = 0.88f, b = 1.0f, emissive = 0.7f)
+                // Skull head + purple storm eyes + Tricorn Pirate Hat
+                drawMesh(sphereMesh, ex(0f, 0f), ey(1.56f), ez(0f, 0f), 0.22f * scale, 0.24f * scale, 0.22f * scale, r = 0.90f, g = 0.88f, b = 0.80f, emissive = hitEm)
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(sphereMesh, ex(s * 0.08f, 0.20f), ey(1.58f), ez(s * 0.08f, 0.20f), 0.048f * scale, 0.048f * scale, 0.025f * scale, r = 0.72f, g = 0.32f, b = 1.0f, emissive = 0.95f)
+                }
+                drawMesh(cylinderMesh, ex(0f, 0f), ey(1.78f), ez(0f, 0f), 0.46f * scale, 0.07f * scale, 0.42f * scale, rotY = yaw, r = 0.14f, g = 0.14f, b = 0.22f)
+                drawMesh(coneMesh, ex(0f, 0f), ey(1.94f), ez(0f, 0f), 0.26f * scale, 0.28f * scale, 0.26f * scale, rotY = yaw, r = 0.28f, g = 0.18f, b = 0.48f)
+            }
+
+            "kraken_cultist" -> {
+                // Abyssal Tidecaller (Boss): Tentacled Kraken Priest with 4 writhing tentacles & Storm Trident
+                drawMesh(skirtMesh, ex(0f, 0f), ey(0.58f), ez(0f, 0f), 0.48f * scale, 1.0f * scale, 0.44f * scale, rotY = yaw, r = 0.22f, g = 0.12f, b = 0.42f, emissive = hitEm)
+                // 4 Writhing Kraken Tentacles around base
+                for (i in 0 until 4) {
+                    val ang = i * 1.57f + 0.78f
+                    val sway = sin(t * 3.5f + i) * 14f
+                    drawMesh(coneMesh, ex(cos(ang) * 0.44f, sin(ang) * 0.44f), ey(0.52f), ez(cos(ang) * 0.44f, sin(ang) * 0.44f), 0.13f * scale, 0.85f * scale, 0.13f * scale, rotY = yaw + i * 90f, rotX = 38f + sway, r = 0.46f, g = 0.22f, b = 0.74f, emissive = 0.2f + hitEm)
+                }
+                drawMesh(sphereMesh, ex(0f, 0f), ey(1.22f), ez(0f, 0f), 0.36f * scale, 0.36f * scale, 0.30f * scale, r = 0.36f, g = 0.18f, b = 0.62f, emissive = hitEm)
+                // Kraken Hood + Glowing Eyes
+                drawMesh(coneMesh, ex(0f, -0.04f), ey(1.82f), ez(0f, -0.04f), 0.30f * scale, 0.56f * scale, 0.32f * scale, rotY = yaw, rotX = -15f, r = 0.48f, g = 0.24f, b = 0.78f)
+                drawMesh(sphereMesh, ex(0f, 0.04f), ey(1.62f), ez(0f, 0.04f), 0.24f * scale, 0.24f * scale, 0.24f * scale, r = 0.14f, g = 0.12f, b = 0.25f)
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(sphereMesh, ex(s * 0.08f, 0.25f), ey(1.64f), ez(s * 0.08f, 0.25f), 0.055f * scale, 0.045f * scale, 0.03f * scale, r = 1.0f, g = 0.85f, b = 0.20f, emissive = 0.95f)
+                }
+                // Storm Trident in right hand
+                drawMesh(cylinderMesh, ex(0.42f, 0.22f), ey(1.22f + castPose * 0.3f), ez(0.42f, 0.22f), 0.04f * scale, 1.75f * scale, 0.04f * scale, rotY = yaw, rotX = 12f, r = 0.85f, g = 0.72f, b = 0.24f)
+                for (prong in listOf(-0.10f, 0f, 0.10f)) {
+                    drawMesh(coneMesh, ex(0.42f + prong, 0.40f), ey(2.15f + castPose * 0.3f), ez(0.42f + prong, 0.40f), 0.04f * scale, 0.32f * scale, 0.04f * scale, r = 0.42f, g = 0.92f, b = 1.0f, emissive = 0.85f)
+                }
+            }
+
+            "cinder_hound" -> {
+                // Cinder Hound: True Quadruped Volcanic Wolf on 4 legs + Flame Mane & Molten Tail!
+                val trot = sin(t * 7f) * 20f
+                // Horizontal muscular hound body
+                drawMesh(boxMesh, ex(0f, 0f), ey(0.72f), ez(0f, 0f), 0.42f * scale, 0.36f * scale, 0.98f * scale, rotY = yaw, r = 0.24f, g = 0.12f, b = 0.10f, emissive = hitEm)
+                // Molten rib glow
+                drawMesh(boxMesh, ex(0f, 0.05f), ey(0.73f), ez(0f, 0.05f), 0.44f * scale, 0.16f * scale, 0.62f * scale, rotY = yaw, r = 0.96f, g = 0.36f, b = 0.10f, emissive = 0.65f)
+                // 4 Hound Legs
+                for (lx in listOf(-0.18f, 0.18f)) {
+                    for (lz in listOf(-0.34f, 0.34f)) {
+                        val legRot = if (lx * lz > 0f) trot else -trot
+                        drawMesh(cylinderMesh, ex(lx, lz), ey(0.32f), ez(lx, lz), 0.08f * scale, 0.56f * scale, 0.08f * scale, rotY = yaw, rotX = legRot, r = 0.20f, g = 0.10f, b = 0.08f)
+                    }
+                }
+                // Hound Head & Extended Wolf Snout
+                drawMesh(boxMesh, ex(0f, 0.56f), ey(0.98f + castPose * 0.15f), ez(0f, 0.56f), 0.32f * scale, 0.28f * scale, 0.34f * scale, rotY = yaw, r = 0.28f, g = 0.12f, b = 0.10f, emissive = hitEm)
+                drawMesh(boxMesh, ex(0f, 0.80f), ey(0.92f + castPose * 0.15f), ez(0f, 0.80f), 0.18f * scale, 0.16f * scale, 0.28f * scale, rotY = yaw, r = 0.22f, g = 0.10f, b = 0.08f)
+                // Pointed Flame Ears + Blazing Mane Spikes + Molten Tail
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(coneMesh, ex(s * 0.12f, 0.48f), ey(1.22f + castPose * 0.15f), ez(s * 0.12f, 0.48f), 0.08f * scale, 0.22f * scale, 0.08f * scale, rotY = yaw, r = 0.98f, g = 0.42f, b = 0.10f, emissive = 0.8f)
+                    drawMesh(sphereMesh, ex(s * 0.10f, 0.72f), ey(1.04f + castPose * 0.15f), ez(s * 0.10f, 0.72f), 0.045f * scale, 0.04f * scale, 0.03f * scale, r = 1.0f, g = 0.84f, b = 0.18f, emissive = 0.95f)
+                }
+                drawMesh(coneMesh, ex(0f, -0.58f), ey(0.92f), ez(0f, -0.58f), 0.09f * scale, 0.42f * scale, 0.09f * scale, rotY = yaw, rotX = -48f, r = 1.0f, g = 0.45f, b = 0.12f, emissive = 0.85f)
+            }
+
+            "obsidian_knight" -> {
+                // Obsidian Colossus (Boss): Massive armored volcanic knight with molten chest core, greatsword & tower shield
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(boxMesh, ex(s * 0.20f, 0f), ey(0.38f), ez(s * 0.20f, 0f), 0.22f * scale, 0.74f * scale, 0.24f * scale, rotY = yaw, r = 0.16f, g = 0.14f, b = 0.16f, emissive = hitEm)
+                }
+                // Broad Obsidian Chestplate + Glowing Molten Core
+                drawMesh(boxMesh, ex(0f, 0f), ey(1.12f), ez(0f, 0f), 0.76f * scale, 0.82f * scale, 0.44f * scale, rotY = yaw, r = 0.18f, g = 0.15f, b = 0.18f, emissive = hitEm)
+                drawMesh(diamondMesh, ex(0f, 0.23f), ey(1.16f), ez(0f, 0.23f), 0.22f * scale, 0.28f * scale, 0.08f * scale, rotY = yaw, r = 1.0f, g = 0.42f, b = 0.10f, emissive = 0.95f)
+                // Horned Knight Visor Helm
+                drawMesh(boxMesh, ex(0f, 0.02f), ey(1.74f), ez(0f, 0.02f), 0.34f * scale, 0.38f * scale, 0.34f * scale, rotY = yaw, r = 0.20f, g = 0.16f, b = 0.18f, emissive = hitEm)
+                drawMesh(boxMesh, ex(0f, 0.20f), ey(1.74f), ez(0f, 0.20f), 0.26f * scale, 0.06f * scale, 0.04f * scale, rotY = yaw, r = 1.0f, g = 0.48f, b = 0.12f, emissive = 0.95f)
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(coneMesh, ex(s * 0.22f, 0.02f), ey(1.98f), ez(s * 0.22f, 0.02f), 0.08f * scale, 0.34f * scale, 0.08f * scale, rotY = yaw, r = 0.92f, g = 0.36f, b = 0.12f, emissive = 0.65f)
+                }
+                // Left Tower Shield + Right Molten Greatsword
+                drawMesh(boxMesh, ex(-0.54f, 0.18f), ey(1.06f), ez(-0.54f, 0.18f), 0.12f * scale, 0.88f * scale, 0.52f * scale, rotY = yaw, r = 0.24f, g = 0.16f, b = 0.14f)
+                drawMesh(boxMesh, ex(0.54f, 0.28f), ey(1.36f + castPose * 0.35f), ez(0.54f, 0.28f), 0.08f * scale, 1.25f * scale, 0.16f * scale, rotY = yaw, rotX = 24f - castPose * 35f, r = 1.0f, g = 0.45f, b = 0.12f, emissive = 0.85f)
+            }
+
+            "glacier_yeti" -> {
+                // Rime Stalker: Hulking shaggy frost beast with huge wide shoulders & heavy swinging arms
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(cylinderMesh, ex(s * 0.22f, 0f), ey(0.32f), ez(s * 0.22f, 0f), 0.15f * scale, 0.60f * scale, 0.15f * scale, r = 0.72f, g = 0.86f, b = 0.98f, emissive = hitEm)
+                }
+                drawMesh(sphereMesh, ex(0f, 0f), ey(1.05f), ez(0f, 0f), 0.56f * scale, 0.56f * scale, 0.44f * scale, r = 0.82f, g = 0.92f, b = 1.0f, emissive = hitEm)
+                // Heavy ape-like arms & ice fists
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(cylinderMesh, ex(s * 0.56f, 0.12f), ey(0.95f + castPose * 0.25f), ez(s * 0.56f, 0.12f), 0.14f * scale, 0.72f * scale, 0.14f * scale, rotY = yaw, rotX = 22f - castPose * 55f, r = 0.74f, g = 0.88f, b = 0.98f)
+                    drawMesh(sphereMesh, ex(s * 0.58f, 0.26f), ey(0.58f + castPose * 0.45f), ez(s * 0.58f, 0.26f), 0.16f * scale, 0.16f * scale, 0.16f * scale, r = 0.42f, g = 0.84f, b = 1.0f, emissive = 0.35f)
+                    // Curved Yeti Horns
+                    drawMesh(coneMesh, ex(s * 0.20f, 0.08f), ey(1.78f), ez(s * 0.20f, 0.08f), 0.08f * scale, 0.28f * scale, 0.08f * scale, rotY = yaw, r = 0.36f, g = 0.82f, b = 1.0f, emissive = 0.45f)
+                }
+                drawMesh(sphereMesh, ex(0f, 0.12f), ey(1.56f), ez(0f, 0.12f), 0.28f * scale, 0.26f * scale, 0.28f * scale, r = 0.52f, g = 0.72f, b = 0.92f, emissive = hitEm)
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(sphereMesh, ex(s * 0.09f, 0.38f), ey(1.58f), ez(s * 0.09f, 0.38f), 0.05f * scale, 0.045f * scale, 0.03f * scale, r = 0.35f, g = 0.95f, b = 1.0f, emissive = 0.95f)
+                }
+            }
+
+            "frost_monarch" -> {
+                // Boreal Archon (Boss): Tall hovering ice sovereign with crystal wings, orbiting frost shards & scepter
+                drawMesh(skirtMesh, ex(0f, 0f), ey(0.68f), ez(0f, 0f), 0.44f * scale, 1.15f * scale, 0.40f * scale, rotY = yaw, r = 0.22f, g = 0.58f, b = 0.92f, emissive = 0.2f + hitEm)
+                drawMesh(cylinderMesh, ex(0f, 0f), ey(1.36f), ez(0f, 0f), 0.28f * scale, 0.55f * scale, 0.22f * scale, rotY = yaw, r = 0.35f, g = 0.76f, b = 1.0f, emissive = 0.25f + hitEm)
+                // Twin Crystal Wing Blades on Back
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(diamondMesh, ex(s * 0.52f, -0.22f), ey(1.48f), ez(s * 0.52f, -0.22f), 0.42f * scale, 0.78f * scale, 0.08f * scale, rotY = yaw + s * 28f, r = 0.58f, g = 0.94f, b = 1.0f, a = 0.9f, emissive = 0.65f)
+                }
+                // Crystalline Ice Crown & Orbiting Shards
+                drawMesh(sphereMesh, ex(0f, 0f), ey(1.82f), ez(0f, 0f), 0.24f * scale, 0.26f * scale, 0.24f * scale, r = 0.78f, g = 0.94f, b = 1.0f, emissive = 0.3f + hitEm)
+                for (i in 0 until 4) {
+                    val ang = t * 2.5f + i * 1.57f
+                    drawMesh(diamondMesh, ex(cos(ang) * 0.65f, sin(ang) * 0.65f), ey(1.40f + sin(t * 3f + i) * 0.12f), ez(cos(ang) * 0.65f, sin(ang) * 0.65f), 0.10f * scale, 0.24f * scale, 0.10f * scale, rotY = t * 140f, r = 0.45f, g = 0.92f, b = 1.0f, emissive = 0.85f)
+                }
+                drawMesh(coneMesh, ex(0f, 0f), ey(2.14f), ez(0f, 0f), 0.22f * scale, 0.36f * scale, 0.22f * scale, rotY = yaw, r = 0.85f, g = 0.96f, b = 1.0f, emissive = 0.7f)
+            }
+
+            "astral_construct" -> {
+                // Starforged Sentinel: Floating golden-indigo astrolabe automaton with counter-spinning rings & shields
+                val floatY = sin(t * 2.8f) * 0.14f
+                drawMesh(diamondMesh, ex(0f, 0f), ey(1.12f + floatY), ez(0f, 0f), 0.34f * scale, 0.54f * scale, 0.34f * scale, rotY = t * 50f, r = 0.94f, g = 0.76f, b = 0.24f, emissive = 0.55f + hitEm)
+                // Counter-rotating Gyroscopic Rings
+                drawMesh(ringMesh, ex(0f, 0f), ey(1.12f + floatY), ez(0f, 0f), 0.68f * scale, 1f, 0.68f * scale, rotY = t * 90f, rotX = 48f, r = 0.45f, g = 0.76f, b = 1.0f, emissive = 0.75f)
+                drawMesh(ringMesh, ex(0f, 0f), ey(1.12f + floatY), ez(0f, 0f), 0.68f * scale, 1f, 0.68f * scale, rotY = -t * 110f, rotX = -48f, r = 0.98f, g = 0.82f, b = 0.28f, emissive = 0.75f)
+                // Floating Cyclops Head Diamond
+                drawMesh(diamondMesh, ex(0f, 0f), ey(1.86f + floatY), ez(0f, 0f), 0.22f * scale, 0.28f * scale, 0.22f * scale, rotY = yaw, r = 0.28f, g = 0.24f, b = 0.56f, emissive = hitEm)
+                drawMesh(sphereMesh, ex(0f, 0.20f), ey(1.86f + floatY), ez(0f, 0.20f), 0.08f * scale, 0.08f * scale, 0.05f * scale, r = 1.0f, g = 0.90f, b = 0.25f, emissive = 0.95f)
+                // Orbiting Runic Shield Plates
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(boxMesh, ex(s * 0.66f, 0.14f + castPose * 0.25f), ey(1.15f + floatY), ez(s * 0.66f, 0.14f + castPose * 0.25f), 0.14f * scale, 0.52f * scale, 0.34f * scale, rotY = yaw + s * 20f, r = 0.36f, g = 0.32f, b = 0.68f, emissive = 0.45f)
+                }
+            }
+
+            "void_dragon" -> {
+                // Eclipse Wyrm (Final Boss): Full 3D Winged Dragon with horned snout, serpentine tail & flapping wings!
+                val wingFlap = sin(t * 4.5f) * 24f + castPose * 26f
+                // Muscular Dragon Torso + Eclipse Core Chest
+                drawMesh(sphereMesh, ex(0f, -0.05f), ey(1.05f), ez(0f, -0.05f), 0.46f * scale, 0.44f * scale, 0.74f * scale, rotY = yaw, r = 0.18f, g = 0.14f, b = 0.34f, emissive = hitEm)
+                drawMesh(boxMesh, ex(0f, 0.22f), ey(1.00f), ez(0f, 0.22f), 0.28f * scale, 0.32f * scale, 0.22f * scale, rotY = yaw, r = 0.94f, g = 0.74f, b = 0.22f, emissive = 0.65f)
+                // Claws & Hind Legs
+                for (s in listOf(-1f, 1f)) {
+                    drawMesh(cylinderMesh, ex(s * 0.32f, -0.18f), ey(0.38f), ez(s * 0.32f, -0.18f), 0.15f * scale, 0.74f * scale, 0.18f * scale, rotY = yaw, r = 0.22f, g = 0.16f, b = 0.40f)
+                }
+                // Sweeping Serpentine Tail + Spike
+                drawMesh(coneMesh, ex(sin(t * 2.5f) * 0.14f, -0.82f), ey(0.76f), ez(sin(t * 2.5f) * 0.14f, -0.82f), 0.18f * scale, 0.88f * scale, 0.18f * scale, rotY = yaw, rotX = -65f, r = 0.26f, g = 0.18f, b = 0.46f)
+                // Long Neck & Horned Dragon Snout Head
+                drawMesh(cylinderMesh, ex(0f, 0.38f), ey(1.56f + castPose * 0.18f), ez(0f, 0.38f), 0.17f * scale, 0.66f * scale, 0.19f * scale, rotY = yaw, rotX = 24f, r = 0.22f, g = 0.16f, b = 0.42f, emissive = hitEm)
+                drawMesh(boxMesh, ex(0f, 0.56f), ey(1.94f + castPose * 0.22f), ez(0f, 0.56f), 0.30f * scale, 0.26f * scale, 0.42f * scale, rotY = yaw, r = 0.20f, g = 0.14f, b = 0.38f, emissive = hitEm)
+                drawMesh(boxMesh, ex(0f, 0.84f), ey(1.88f + castPose * 0.22f), ez(0f, 0.84f), 0.20f * scale, 0.16f * scale, 0.32f * scale, rotY = yaw, r = 0.26f, g = 0.18f, b = 0.44f)
+                for (s in listOf(-1f, 1f)) {
+                    // Dragon Horns + Glowing Violet Eyes
+                    drawMesh(coneMesh, ex(s * 0.14f, 0.42f), ey(2.22f + castPose * 0.22f), ez(s * 0.14f, 0.42f), 0.07f * scale, 0.38f * scale, 0.07f * scale, rotY = yaw, rotX = -25f, r = 0.96f, g = 0.78f, b = 0.24f, emissive = 0.65f)
+                    drawMesh(sphereMesh, ex(s * 0.12f, 0.74f), ey(1.98f + castPose * 0.22f), ez(s * 0.12f, 0.74f), 0.055f * scale, 0.045f * scale, 0.03f * scale, r = 0.85f, g = 0.40f, b = 1.0f, emissive = 0.98f)
+                    // HUGE Dragon Wings
+                    drawMesh(boxMesh, ex(s * 0.76f, -0.14f), ey(1.42f + wingFlap * 0.01f), ez(s * 0.76f, -0.14f), 0.96f * scale, 0.06f * scale, 0.52f * scale, rotY = yaw + s * 16f, rotX = s * wingFlap, r = 0.28f, g = 0.18f, b = 0.54f, emissive = 0.25f)
+                    drawMesh(diamondMesh, ex(s * 1.18f, -0.18f), ey(1.48f + wingFlap * 0.015f), ez(s * 1.18f, -0.18f), 0.36f * scale, 0.08f * scale, 0.42f * scale, rotY = yaw + s * 22f, r = 0.78f, g = 0.44f, b = 1.0f, emissive = 0.65f)
+                }
+            }
+
+            else -> {
+                // Fallback stylized caster
+                drawMesh(skirtMesh, ex(0f, 0f), ey(0.55f), ez(0f, 0f), 0.42f * scale, 0.95f * scale, 0.38f * scale, rotY = yaw, r = school.r * 0.55f, g = school.g * 0.55f, b = school.b * 0.55f, emissive = hitEm)
+                drawMesh(sphereMesh, ex(0f, 0f), ey(1.18f), ez(0f, 0f), 0.36f * scale, 0.32f * scale, 0.28f * scale, r = school.r * 0.82f, g = school.g * 0.82f, b = school.b * 0.82f, emissive = hitEm)
+                drawMesh(sphereMesh, ex(0f, 0f), ey(1.66f), ez(0f, 0f), 0.26f * scale, 0.28f * scale, 0.26f * scale, r = 0.16f, g = 0.15f, b = 0.25f, emissive = hitEm)
+            }
         }
-        // Spectral Head & Glowing Eyes
-        drawMesh(
-            sphereMesh,
-            x = x, y = (1.66f + bob) * scale, z = z,
-            sx = 0.26f * scale, sy = 0.28f * scale, sz = 0.26f * scale,
-            r = 0.16f, g = 0.15f, b = 0.25f
-        )
-        for (s in listOf(-1f, 1f)) {
-            drawMesh(
-                sphereMesh,
-                x = x + (rightX * s * 0.09f + fwdX * 0.22f) * scale,
-                y = (1.68f + bob) * scale,
-                z = z + (rightZ * s * 0.09f + fwdZ * 0.22f) * scale,
-                sx = 0.055f * scale, sy = 0.045f * scale, sz = 0.03f * scale,
-                r = 1.0f, g = 0.25f, b = 0.32f, emissive = 0.9f
-            )
-        }
+
         // Boss Crown & Swirling Aura
         if (isBoss) {
             drawMesh(
                 ringMesh,
-                x = x, y = (1.98f + bob) * scale, z = z,
-                sx = 0.42f * scale, sy = 1f, sz = 0.42f * scale,
+                x = ex(0f, 0f), y = ey(if (enemyId == "void_dragon") 2.52f else 2.08f), z = ez(0f, 0f),
+                sx = 0.52f * scale, sy = 1f, sz = 0.52f * scale,
                 rotY = t * 90f,
-                r = 0.98f, g = 0.78f, b = 0.20f, emissive = 0.7f
+                r = 0.98f, g = 0.78f, b = 0.20f, emissive = 0.75f
             )
             drawMesh(
                 diamondMesh,
-                x = x, y = (2.25f + bob) * scale, z = z,
+                x = ex(0f, 0f), y = ey(if (enemyId == "void_dragon") 2.82f else 2.36f), z = ez(0f, 0f),
                 sx = 0.18f * scale, sy = 0.28f * scale, sz = 0.18f * scale,
                 rotY = -t * 110f,
-                r = school.accentColor.red, g = school.accentColor.green, b = school.accentColor.blue, emissive = 0.8f
+                r = school.accentColor.red, g = school.accentColor.green, b = school.accentColor.blue, emissive = 0.85f
             )
         }
     }
@@ -1128,27 +1717,50 @@ class SpiralWorldRenderer(
             SpiralZone.WIZARD_COMMONS -> listOf(-8f to -5f, 8f to -5f, -15f to -3f, 15f to -6f, -9f to 13f, 9f to 13f)
             SpiralZone.UNICORN_WAY -> listOf(-10f to -3f, 10f to -3f, -11f to 8f, 11f to 9f, -6f to -14f, 6f to -14f)
             SpiralZone.TRITON_AVENUE -> listOf(-11f to -6f, 11f to -6f, -12f to 10f, 11f to 12f)
+            SpiralZone.EMBER_FORGE -> listOf(-10f to -5f, 10f to -5f, -9f to 11f, 9f to 8f)
+            SpiralZone.GLACIER_SPIRE -> listOf(-10f to -4f, 10f to -4f, -11f to 7f, 11f to 7f, -6f to -14f, 6f to -14f)
+            SpiralZone.SUNKEN_SANCTUM -> listOf(-10f to -5f, 10f to -5f, -10f to 7f, 10f to 7f)
         }
         val leafColor = when (zone) {
             SpiralZone.WIZARD_COMMONS -> Triple(0.18f, 0.56f, 0.28f)
             SpiralZone.UNICORN_WAY -> Triple(0.22f, 0.66f, 0.34f)
             SpiralZone.TRITON_AVENUE -> Triple(0.18f, 0.34f, 0.52f)
+            SpiralZone.EMBER_FORGE -> Triple(0.92f, 0.32f, 0.12f)
+            SpiralZone.GLACIER_SPIRE -> Triple(0.58f, 0.86f, 0.98f)
+            SpiralZone.SUNKEN_SANCTUM -> Triple(0.55f, 0.35f, 0.88f)
         }
+        val isCrystalWorld = zone == SpiralZone.EMBER_FORGE || zone == SpiralZone.SUNKEN_SANCTUM
         for ((tx, tz) in treePositions) {
-            drawMesh(cylinderMesh, tx, 1.05f, tz, 0.28f, 2.1f, 0.28f, r = 0.42f, g = 0.26f, b = 0.14f)
-            drawMesh(coneMesh, tx, 2.35f, tz, 1.35f, 1.8f, 1.35f, r = leafColor.first, g = leafColor.second, b = leafColor.third)
-            drawMesh(coneMesh, tx, 3.25f, tz, 0.98f, 1.4f, 0.98f, r = leafColor.first * 1.15f, g = leafColor.second * 1.15f, b = leafColor.third * 1.15f)
+            if (isCrystalWorld) {
+                // Glowing volcanic basalt / astral crystal spires
+                drawMesh(cylinderMesh, tx, 0.45f, tz, 0.65f, 0.9f, 0.65f, r = 0.22f, g = 0.18f, b = 0.26f)
+                drawMesh(
+                    diamondMesh, tx, 2.0f + sin(t * 2f + tx) * 0.08f, tz,
+                    0.58f, 1.35f, 0.58f, rotY = t * 18f,
+                    r = leafColor.first, g = leafColor.second, b = leafColor.third, emissive = 0.55f
+                )
+            } else {
+                drawMesh(cylinderMesh, tx, 1.05f, tz, 0.28f, 2.1f, 0.28f, r = 0.42f, g = 0.26f, b = 0.14f)
+                drawMesh(coneMesh, tx, 2.35f, tz, 1.35f, 1.8f, 1.35f, r = leafColor.first, g = leafColor.second, b = leafColor.third)
+                drawMesh(coneMesh, tx, 3.25f, tz, 0.98f, 1.4f, 0.98f, r = leafColor.first * 1.15f, g = leafColor.second * 1.15f, b = leafColor.third * 1.15f)
+            }
         }
 
         // Arcane Lamp Posts along crossroads
         val lampSpots = listOf(-2.6f to 6.5f, 2.6f to 6.5f, -2.6f to -6.5f, 2.6f to -6.5f)
+        val lampColor = when (zone) {
+            SpiralZone.EMBER_FORGE -> Triple(1.0f, 0.42f, 0.16f)
+            SpiralZone.GLACIER_SPIRE -> Triple(0.38f, 0.88f, 1.0f)
+            SpiralZone.SUNKEN_SANCTUM -> Triple(0.75f, 0.48f, 1.0f)
+            else -> Triple(1.0f, 0.86f, 0.42f)
+        }
         for ((lx, lz) in lampSpots) {
             drawMesh(cylinderMesh, lx, 1.25f, lz, 0.08f, 2.5f, 0.08f, r = 0.18f, g = 0.18f, b = 0.24f)
             drawMesh(
                 sphereMesh,
                 lx, 2.58f, lz,
                 0.22f, 0.24f, 0.22f,
-                r = 1.0f, g = 0.86f + sin(t * 2f + lx) * 0.06f, b = 0.42f,
+                r = lampColor.first, g = (lampColor.second + sin(t * 2f + lx) * 0.06f).coerceIn(0f, 1f), b = lampColor.third,
                 emissive = 0.9f
             )
         }

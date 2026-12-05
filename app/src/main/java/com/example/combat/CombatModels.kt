@@ -3,6 +3,7 @@ package com.example.combat
 import com.example.model.EnemyTemplate
 import com.example.model.MagicSchool
 import com.example.model.SpellDef
+import com.example.model.SpellKind
 
 data class BladeEffect(
     val id: String,
@@ -80,6 +81,7 @@ data class CastFxEvent(
     val fromPlayer: Boolean,
     val school: MagicSchool,
     val spellName: String,
+    val spellKind: SpellKind = SpellKind.DAMAGE,
     val fizzled: Boolean,
     val amount: Int,
     val isHeal: Boolean,
@@ -102,5 +104,6 @@ data class DuelState(
     val lastFx: CastFxEvent? = null,
     val xpReward: Int = 0,
     val goldReward: Int = 0,
-    val tcRewardId: String? = null
+    val tcRewardId: String? = null,
+    val gearDropId: String? = null
 )

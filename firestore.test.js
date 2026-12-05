@@ -41,6 +41,7 @@ function validWizardSave(uid, overrides = {}) {
     deckSpellIds: ["fire_cat", "fire_blade", "sunbird"],
     treasureCards: ["tc_feint", "tc_meteor"],
     completedQuestIds: ["quest_commons_welcome"],
+    ownedGearIds: ["hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp"],
     skinToneIndex: 1,
     hairStyleIndex: 2,
     hairColorIndex: 4,

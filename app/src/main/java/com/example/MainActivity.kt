@@ -290,6 +290,7 @@ private fun AuthenticatedGameHost(
                             onToggleDiscard = { wizardViewModel.toggleDiscardMode() },
                             onDrawTreasureCard = { wizardViewModel.drawTreasureCardInDuel() },
                             onPassTurn = { wizardViewModel.passDuelTurn() },
+                            onEquipGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
                             onExitDuel = { fled -> wizardViewModel.exitDuel(fled) }
                         )
                     } else {
@@ -300,6 +301,7 @@ private fun AuthenticatedGameHost(
                                 trackedQuestId = trackedQuestId,
                                 onSelectTrackedQuest = { qId -> wizardViewModel.selectTrackedQuest(qId) },
                                 onUpdateAppearance = { app -> wizardViewModel.updateAppearance(app) },
+                                onLearnSpell = { spell -> wizardViewModel.learnSpell(spell) },
                                 onCollectWisp = { isHp -> wizardViewModel.onWispCollected(isHp) },
                                 onZoneChanged = { zone -> wizardViewModel.onZoneChanged(zone) },
                                 onStartDuel = { enemy -> wizardViewModel.startDuel(enemy) },
@@ -316,6 +318,7 @@ private fun AuthenticatedGameHost(
                                 onSelectTrackedQuest = { qId -> wizardViewModel.selectTrackedQuest(qId) },
                                 onAddSpellCopy = { id -> wizardViewModel.toggleSpellInDeck(id) },
                                 onRemoveSpellCopy = { id -> wizardViewModel.removeOneSpellCopyFromDeck(id) },
+                                onLearnSpell = { spell -> wizardViewModel.learnSpell(spell) },
                                 onBuyOrEquipGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
                                 onBackToWorld = { currentTab = GameTab.WORLD },
                                 onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB }

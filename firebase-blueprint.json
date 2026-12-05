@@ -30,6 +30,7 @@
         "deckSpellIds": { "type": "array", "description": "Active combat deck spell IDs." },
         "treasureCards": { "type": "array", "description": "Owned tradable treasure card IDs." },
         "completedQuestIds": { "type": "array", "description": "Completed quest IDs." },
+        "ownedGearIds": { "type": "array", "description": "Owned hat, robe, wand, and pet item IDs including enemy drops." },
         "skinToneIndex": { "type": "integer", "description": "Selected human skin tone index (0-5)." },
         "hairStyleIndex": { "type": "integer", "description": "Selected 3D hairstyle index (0-4)." },
         "hairColorIndex": { "type": "integer", "description": "Selected hair color index (0-6)." },

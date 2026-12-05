@@ -45,11 +45,17 @@ class WorldGameState {
 
     // Duel Arena animation state
     @Volatile var duelMode: Boolean = false
+    @Volatile var duelEnemyId: String = "lost_soul"
     @Volatile var duelEnemySchool: MagicSchool = MagicSchool.DEATH
     @Volatile var duelEnemyIsBoss: Boolean = false
-    @Volatile var projectileProgress: Float = -1f
-    @Volatile var projectileFromPlayer: Boolean = true
-    @Volatile var projectileSchool: MagicSchool = MagicSchool.FIRE
+    @Volatile var duelAnimActive: Boolean = false
+    @Volatile var duelAnimProgress: Float = -1f
+    @Volatile var duelAnimFromPlayer: Boolean = true
+    @Volatile var duelAnimSchool: MagicSchool = MagicSchool.FIRE
+    @Volatile var duelAnimKind: com.example.model.SpellKind = com.example.model.SpellKind.DAMAGE
+    @Volatile var duelAnimFizzled: Boolean = false
+    @Volatile var duelAnimAmount: Int = 0
+    @Volatile var duelAnimIsHeal: Boolean = false
 
     private val collectedWisps = mutableMapOf<String, Long>()
 
@@ -137,9 +143,26 @@ class WorldGameState {
         collectedWisps.clear()
     }
 
-    fun triggerSpellProjectile(fromPlayer: Boolean, school: MagicSchool) {
-        projectileFromPlayer = fromPlayer
-        projectileSchool = school
-        projectileProgress = 0f
+    fun triggerDuelCast(
+        fromPlayer: Boolean,
+        school: MagicSchool,
+        spellKind: com.example.model.SpellKind,
+        fizzled: Boolean,
+        amount: Int,
+        isHeal: Boolean
+    ) {
+        duelAnimFromPlayer = fromPlayer
+        duelAnimSchool = school
+        duelAnimKind = spellKind
+        duelAnimFizzled = fizzled
+        duelAnimAmount = amount
+        duelAnimIsHeal = isHeal
+        duelAnimProgress = 0f
+        duelAnimActive = true
+    }
+
+    fun clearDuelAnim() {
+        duelAnimActive = false
+        duelAnimProgress = -1f
     }
 }

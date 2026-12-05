@@ -3,8 +3,11 @@ package com.example.ui
 import android.opengl.GLSurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +50,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,6 +69,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.combat.CombatantState
 import com.example.combat.DuelPhase
 import com.example.combat.DuelState
+import com.example.model.GearItem
+import com.example.model.GearRarity
 import com.example.model.SpellCatalog
 import com.example.model.SpellDef
 import com.example.model.SpellKind
@@ -69,6 +79,7 @@ import com.example.ui.theme.HealthCrimson
 import com.example.ui.theme.LifeEmerald
 import com.example.world3d.SpiralWorldRenderer
 import com.example.world3d.WorldGameState
+import kotlinx.coroutines.delay
 
 @Composable
 fun DuelCombatScreen(
@@ -79,11 +90,46 @@ fun DuelCombatScreen(
     onToggleDiscard: () -> Unit,
     onDrawTreasureCard: () -> Unit,
     onPassTurn: () -> Unit,
+    onEquipGear: (GearItem) -> Unit,
     onExitDuel: (Boolean) -> Unit
 ) {
     BackHandler {
         onExitDuel(duel.phase != DuelPhase.VICTORY)
     }
+
+    var impactVisible by remember { mutableStateOf(false) }
+    val latestFx = duel.lastFx
+    LaunchedEffect(latestFx?.eventId) {
+        impactVisible = false
+        val fx = latestFx ?: return@LaunchedEffect
+        val isProjectedStrike = !fx.fizzled && fx.spellKind in listOf(
+            SpellKind.DAMAGE,
+            SpellKind.AOE_DAMAGE,
+            SpellKind.DOT,
+            SpellKind.DRAIN,
+            SpellKind.TRAP,
+            SpellKind.WEAKNESS
+        )
+        delay(if (isProjectedStrike) 640L else 180L)
+        impactVisible = true
+        delay(680L)
+        impactVisible = false
+    }
+
+    val enemyTargetImpact = impactVisible && latestFx != null && (
+        (!latestFx.fizzled && latestFx.fromPlayer && latestFx.spellKind in listOf(
+            SpellKind.DAMAGE, SpellKind.AOE_DAMAGE, SpellKind.DOT, SpellKind.DRAIN, SpellKind.TRAP, SpellKind.WEAKNESS
+        )) || (!latestFx.fromPlayer && !latestFx.fizzled && latestFx.spellKind in listOf(
+            SpellKind.HEAL, SpellKind.HOT, SpellKind.BLADE, SpellKind.SHIELD
+        ))
+    )
+    val playerTargetImpact = impactVisible && latestFx != null && (
+        (!latestFx.fizzled && !latestFx.fromPlayer && latestFx.spellKind in listOf(
+            SpellKind.DAMAGE, SpellKind.AOE_DAMAGE, SpellKind.DOT, SpellKind.DRAIN, SpellKind.TRAP, SpellKind.WEAKNESS
+        )) || (latestFx.fromPlayer && !latestFx.fizzled && latestFx.spellKind in listOf(
+            SpellKind.HEAL, SpellKind.HOT, SpellKind.BLADE, SpellKind.SHIELD
+        ))
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Live 3D Duel Circle Stage
@@ -162,23 +208,24 @@ fun DuelCombatScreen(
                     CombatantPlate(
                         combatant = enemy,
                         isTargetedHighlight = targetHighlight,
+                        isHitFlashing = enemyTargetImpact && latestFx != null && latestFx.fromPlayer && !latestFx.isHeal,
                         onClick = { if (targetHighlight) onTargetEnemy(idx) },
                         modifier = Modifier.testTag("enemy_plate_$idx")
                     )
                 }
             }
 
-            // CENTER: Animated Spell Banner & Recent Log
+            // CENTER: Animated Spell Banner, Synced Hit Impact Callout & Recent Log
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val fx = duel.lastFx
                 AnimatedVisibility(
                     visible = fx != null,
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(180))
                 ) {
                     if (fx != null) {
                         Surface(
@@ -202,6 +249,43 @@ fun DuelCombatScreen(
                                     color = Color.White
                                 )
                             }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = impactVisible && fx != null,
+                    enter = scaleIn(initialScale = 0.55f, animationSpec = tween(160)) + fadeIn(tween(120)),
+                    exit = scaleOut(targetScale = 1.15f, animationSpec = tween(200)) + fadeOut(tween(200))
+                ) {
+                    if (fx != null) {
+                        val badgeLabel = when {
+                            fx.fizzled -> "FIZZLE!"
+                            fx.isHeal -> "+${fx.amount} HP!"
+                            fx.amount > 0 -> "-${fx.amount} HP!"
+                            fx.spellKind == SpellKind.BLADE -> "CHARM ACTIVE!"
+                            fx.spellKind == SpellKind.SHIELD -> "WARD RAISED!"
+                            fx.spellKind == SpellKind.TRAP -> "TRAP SET!"
+                            else -> "HEXED!"
+                        }
+                        val badgeColor = when {
+                            fx.fizzled -> MaterialTheme.colorScheme.error
+                            fx.isHeal -> LifeEmerald
+                            fx.amount > 0 -> HealthCrimson
+                            else -> AstralGold
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = badgeColor.copy(alpha = 0.96f),
+                            border = BorderStroke(2.dp, Color.White)
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                            )
                         }
                     }
                 }
@@ -235,6 +319,7 @@ fun DuelCombatScreen(
                 CombatantPlate(
                     combatant = duel.player,
                     isTargetedHighlight = false,
+                    isHitFlashing = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal,
                     onClick = {
                         if (duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING) {
                             onTargetEnemy(0)
@@ -355,6 +440,10 @@ fun DuelCombatScreen(
                             style = MaterialTheme.typography.bodyLarge
                         )
 
+                        val droppedGear = if (duel.phase == DuelPhase.VICTORY) {
+                            duel.gearDropId?.let { SpellCatalog.getGear(it) }
+                        } else null
+
                         if (duel.phase == DuelPhase.VICTORY) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -372,7 +461,60 @@ fun DuelCombatScreen(
                                         val tc = SpellCatalog.getSpell(tcId)
                                         Text("+1 Treasure Card: ${tc.name}", style = MaterialTheme.typography.bodyLarge, color = tc.school.accentColor)
                                     }
+                                    if (droppedGear != null) {
+                                        val rarityColor = when (droppedGear.rarity) {
+                                            GearRarity.MYTHIC -> AstralGold
+                                            GearRarity.EPIC -> droppedGear.school.accentColor
+                                            GearRarity.RARE -> LifeEmerald
+                                            GearRarity.COMMON -> MaterialTheme.colorScheme.primary
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = rarityColor.copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, rarityColor.copy(alpha = 0.75f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 4.dp)
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${droppedGear.rarity.label.uppercase()}! ${droppedGear.name} (${droppedGear.slot.name})",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = rarityColor,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = droppedGear.description,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
+                            }
+                        }
+
+                        if (droppedGear != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onEquipGear(droppedGear)
+                                    onExitDuel(false)
+                                },
+                                border = BorderStroke(1.5.dp, AstralGold),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("equip_drop_return_button")
+                            ) {
+                                Text(
+                                    text = "Equip ${droppedGear.name} & Return",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AstralGold
+                                )
                             }
                         }
 
@@ -400,15 +542,20 @@ fun DuelCombatScreen(
 private fun CombatantPlate(
     combatant: CombatantState,
     isTargetedHighlight: Boolean,
+    isHitFlashing: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        color = if (isHitFlashing) HealthCrimson.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
         border = BorderStroke(
-            width = if (isTargetedHighlight) 2.5.dp else 1.dp,
-            color = if (isTargetedHighlight) AstralGold else combatant.school.accentColor.copy(alpha = 0.7f)
+            width = if (isHitFlashing || isTargetedHighlight) 2.5.dp else 1.dp,
+            color = when {
+                isHitFlashing -> HealthCrimson
+                isTargetedHighlight -> AstralGold
+                else -> combatant.school.accentColor.copy(alpha = 0.7f)
+            }
         ),
         modifier = modifier
             .fillMaxWidth()
