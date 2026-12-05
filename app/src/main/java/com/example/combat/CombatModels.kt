@@ -50,6 +50,8 @@ data class CombatantState(
     val powerPips: Int = 0,
     val accuracyBonus: Int = 0,
     val damageBonusPercent: Int = 0,
+    val masterySchool: MagicSchool? = null,
+    val schoolDamageBonuses: Map<MagicSchool, Int> = emptyMap(),
     val isPlayer: Boolean = false,
     val isBoss: Boolean = false,
     val blades: List<BladeEffect> = emptyList(),
@@ -61,8 +63,12 @@ data class CombatantState(
     val isAlive: Boolean get() = hp > 0
 
     fun availablePipsFor(spellSchool: MagicSchool): Int {
-        val ppValue = if (spellSchool == school) 2 else 1
+        val ppValue = if (spellSchool == school || spellSchool == masterySchool) 2 else 1
         return regularPips + (powerPips * ppValue)
+    }
+
+    fun effectiveDamageBonus(spellSchool: MagicSchool): Int {
+        return damageBonusPercent + (schoolDamageBonuses[spellSchool] ?: 0)
     }
 
     val displayPipTotal: Int get() = regularPips + (powerPips * 2)
@@ -105,5 +111,7 @@ data class DuelState(
     val xpReward: Int = 0,
     val goldReward: Int = 0,
     val tcRewardId: String? = null,
-    val gearDropId: String? = null
+    val gearDropId: String? = null,
+    val furnitureDropId: String? = null,
+    val castleDropId: String? = null
 )

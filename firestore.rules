@@ -35,6 +35,17 @@ service cloud.firestore {
     }
 
     // --- ENTITY VALIDATION HELPERS ---
+    function isValidAccountSettings(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.requiresDeletionCode is bool &&
+             data.deletionCodeHash is string && data.deletionCodeHash.size() <= 128 &&
+             data.activeWizardId is string && data.activeWizardId.size() <= 64 &&
+             (!('deletionRequestedAtMs' in data) || data.deletionRequestedAtMs == null || (data.deletionRequestedAtMs is int && data.deletionRequestedAtMs >= 0)) &&
+             (!('deletionScheduledForMs' in data) || data.deletionScheduledForMs == null || (data.deletionScheduledForMs is int && data.deletionScheduledForMs >= 0)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isValidWizardSave(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.wizardName is string && data.wizardName.size() >= 2 && data.wizardName.size() <= 24 &&
@@ -53,11 +64,16 @@ service cloud.firestore {
              data.equippedRobeId is string && data.equippedRobeId.size() >= 1 && data.equippedRobeId.size() <= 64 &&
              data.equippedWandId is string && data.equippedWandId.size() >= 1 && data.equippedWandId.size() <= 64 &&
              data.equippedPetId is string && data.equippedPetId.size() >= 1 && data.equippedPetId.size() <= 64 &&
-             isStringList(data.learnedSpellIds, 1, 100) &&
+             (!('equippedPinId' in data) || (data.equippedPinId is string && data.equippedPinId.size() >= 1 && data.equippedPinId.size() <= 64)) &&
+             (!('equippedCastleId' in data) || (data.equippedCastleId is string && data.equippedCastleId.size() >= 1 && data.equippedCastleId.size() <= 64)) &&
+             isStringList(data.learnedSpellIds, 1, 150) &&
              isStringList(data.deckSpellIds, 1, 40) &&
              isStringList(data.treasureCards, 0, 50) &&
              isStringList(data.completedQuestIds, 0, 50) &&
-             (!('ownedGearIds' in data) || isStringList(data.ownedGearIds, 0, 80)) &&
+             (!('ownedGearIds' in data) || isStringList(data.ownedGearIds, 0, 150)) &&
+             (!('ownedCastleIds' in data) || isStringList(data.ownedCastleIds, 0, 20)) &&
+             (!('ownedFurnitureIds' in data) || isStringList(data.ownedFurnitureIds, 0, 60)) &&
+             (!('placedFurnitureIds' in data) || isStringList(data.placedFurnitureIds, 0, 20)) &&
              (!('skinToneIndex' in data) || (data.skinToneIndex is int && data.skinToneIndex >= 0 && data.skinToneIndex <= 5)) &&
              (!('hairStyleIndex' in data) || (data.hairStyleIndex is int && data.hairStyleIndex >= 0 && data.hairStyleIndex <= 4)) &&
              (!('hairColorIndex' in data) || (data.hairColorIndex is int && data.hairColorIndex >= 0 && data.hairColorIndex <= 6)) &&
@@ -145,7 +161,7 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    // --- 1. PRIVATE WIZARD SAVE ---
+    // --- 1. LEGACY ROOT WIZARD DOC + MULTI-WIZARD SLOTS & ACCOUNT SETTINGS ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       allow list: if isSignedIn() && request.auth.uid == userId && resource.data.userId == request.auth.uid;
@@ -165,7 +181,9 @@ service cloud.firestore {
                          'userId', 'wizardName', 'school', 'level', 'xp', 'gold',
                          'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
                          'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
-                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds', 'ownedGearIds',
+                         'equippedPinId', 'equippedCastleId',
+                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                         'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
                          'createdAt', 'updatedAt'
                        ]) &&
@@ -181,12 +199,99 @@ service cloud.firestore {
                          'wizardName', 'school', 'level', 'xp', 'gold',
                          'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
                          'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
-                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds', 'ownedGearIds',
+                         'equippedPinId', 'equippedCastleId',
+                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                         'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
                          'updatedAt'
                        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /account/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && docId == 'settings' && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         docId == 'settings' &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'requiresDeletionCode', 'deletionCodeHash', 'activeWizardId',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'requiresDeletionCode', 'deletionCodeHash',
+                           'deletionRequestedAtMs', 'deletionScheduledForMs', 'activeWizardId',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAccountSettings(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         docId == 'settings' &&
+                         request.auth.uid == userId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidAccountSettings(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'requiresDeletionCode', 'deletionCodeHash',
+                           'deletionRequestedAtMs', 'deletionScheduledForMs',
+                           'activeWizardId', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      }
+
+      match /wizards/{wizardId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(wizardId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(wizardId) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'wizardName', 'school', 'level', 'xp', 'gold',
+                           'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
+                           'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                           'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'wizardName', 'school', 'level', 'xp', 'gold',
+                           'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
+                           'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                           'equippedPinId', 'equippedCastleId',
+                           'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                           'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                           'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidWizardSave(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(wizardId) &&
+                         isValidWizardSave(incoming()) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'wizardName', 'school', 'level', 'xp', 'gold',
+                           'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
+                           'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                           'equippedPinId', 'equippedCastleId',
+                           'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                           'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                           'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(wizardId) && request.auth.uid == userId;
+      }
     }
 
     // --- 2. PUBLIC SOCIAL HUB WIZARD DIRECTORY (No PII) ---
@@ -358,18 +463,15 @@ service cloud.firestore {
                        incoming().participantIds == existing().participantIds &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Cancel by either participant
                          ((request.auth.uid in existing().participantIds) &&
                           incoming().status == 'cancelled' &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
-                         // Initiator modifies offer or accepts
                          (request.auth.uid == existing().initiatorId &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'initiatorCards', 'initiatorGold', 'initiatorAccepted', 'partnerAccepted', 'status', 'updatedAt'
                           ]) &&
                           (incoming().status == 'open' ||
                            (incoming().status == 'completed' && incoming().initiatorAccepted == true && existing().partnerAccepted == true))) ||
-                         // Partner modifies offer or accepts
                          (request.auth.uid == existing().partnerId &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'partnerCards', 'partnerGold', 'partnerAccepted', 'initiatorAccepted', 'status', 'updatedAt'

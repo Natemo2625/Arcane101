@@ -1,8 +1,24 @@
 {
   "entities": {
+    "AccountSettings": {
+      "title": "AccountSettings",
+      "description": "Account-level security code state, active wizard slot pointer, and 24-hour scheduled full data deletion metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "requiresDeletionCode": { "type": "boolean", "description": "False for pre-update accounts; true for accounts enrolled with a Deletion Security Code." },
+        "deletionCodeHash": { "type": "string", "description": "SHA-256 hex digest of the user's Account Deletion Security Code." },
+        "deletionRequestedAtMs": { "type": "integer", "description": "UTC epoch ms when deletion was requested, or null." },
+        "deletionScheduledForMs": { "type": "integer", "description": "UTC epoch ms (+24h) when full deletion executes, or null." },
+        "activeWizardId": { "type": "string", "description": "Currently selected wizard slot ID." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "requiresDeletionCode", "deletionCodeHash", "activeWizardId", "createdAt", "updatedAt"]
+    },
     "WizardSave": {
       "title": "WizardSave",
-      "description": "Private character save state including stats, equipped gear, spell deck, learned spells, treasure cards, and quest progress.",
+      "description": "Private character save state including stats, equipped gear, mastery pin, dorm/castle estate, furniture, spell deck, learned spells, treasure cards, and quest progress.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
@@ -26,18 +42,23 @@
         "equippedRobeId": { "type": "string", "description": "Equipped robe item ID." },
         "equippedWandId": { "type": "string", "description": "Equipped wand item ID." },
         "equippedPetId": { "type": "string", "description": "Equipped pet companion ID." },
+        "equippedPinId": { "type": "string", "description": "Equipped cross-training school Mastery Pin ID." },
+        "equippedCastleId": { "type": "string", "description": "Active Dorm or Castle ID." },
         "learnedSpellIds": { "type": "array", "description": "List of learned spell IDs." },
         "deckSpellIds": { "type": "array", "description": "Active combat deck spell IDs." },
         "treasureCards": { "type": "array", "description": "Owned tradable treasure card IDs." },
         "completedQuestIds": { "type": "array", "description": "Completed quest IDs." },
-        "ownedGearIds": { "type": "array", "description": "Owned hat, robe, wand, and pet item IDs including enemy drops." },
+        "ownedGearIds": { "type": "array", "description": "Owned hat, robe, wand, pet, and pin IDs." },
+        "ownedCastleIds": { "type": "array", "description": "Owned dorm and castle estate IDs." },
+        "ownedFurnitureIds": { "type": "array", "description": "Owned furniture piece IDs." },
+        "placedFurnitureIds": { "type": "array", "description": "Furniture IDs placed inside the estate." },
         "skinToneIndex": { "type": "integer", "description": "Selected human skin tone index (0-5)." },
         "hairStyleIndex": { "type": "integer", "description": "Selected 3D hairstyle index (0-4)." },
         "hairColorIndex": { "type": "integer", "description": "Selected hair color index (0-6)." },
         "hatStyleIndex": { "type": "integer", "description": "Selected headgear style index (0-3)." },
         "robeTrimColorIndex": { "type": "integer", "description": "Selected robe trim color index (0-5)." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId", "wizardName", "school", "level", "xp", "gold",
@@ -52,21 +73,17 @@
       "description": "Public Social Hub wizard card with non-PII character display stats and online zone status.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
-        "wizardName": { "type": "string", "description": "Character display name (2-24 chars)." },
-        "school": {
-          "type": "string",
-          "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"],
-          "description": "Primary School of Magic."
-        },
-        "level": { "type": "integer", "description": "Wizard level." },
-        "wins": { "type": "integer", "description": "Duels won." },
-        "statusText": { "type": "string", "description": "Wizard status message." },
-        "currentZone": { "type": "string", "description": "Current 3D Spiral zone name." },
-        "lookingForSocial": { "type": "boolean", "description": "Whether listed in the public Social Hub directory." },
-        "featuredTcCount": { "type": "integer", "description": "Count of treasure cards available to trade." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+        "userId": { "type": "string" },
+        "wizardName": { "type": "string" },
+        "school": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "level": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "statusText": { "type": "string" },
+        "currentZone": { "type": "string" },
+        "lookingForSocial": { "type": "boolean" },
+        "featuredTcCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId", "wizardName", "school", "level", "wins",
@@ -76,21 +93,17 @@
     },
     "CommonsMessage": {
       "title": "CommonsMessage",
-      "description": "Wizard Commons public chat message.",
+      "description": "Starfall Plaza public chat message.",
       "type": "object",
       "properties": {
-        "authorId": { "type": "string", "description": "Author Firebase Auth UID." },
-        "wizardName": { "type": "string", "description": "Author wizard name." },
-        "school": {
-          "type": "string",
-          "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"],
-          "description": "Author School of Magic."
-        },
-        "level": { "type": "integer", "description": "Author wizard level." },
-        "channel": { "type": "string", "enum": ["commons"], "description": "Chat channel identifier." },
-        "text": { "type": "string", "description": "Message body (1-240 chars)." },
-        "emoteTag": { "type": "string", "description": "Optional quick-emote tag." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+        "authorId": { "type": "string" },
+        "wizardName": { "type": "string" },
+        "school": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "level": { "type": "integer" },
+        "channel": { "type": "string", "enum": ["commons"] },
+        "text": { "type": "string" },
+        "emoteTag": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["authorId", "wizardName", "school", "level", "channel", "text", "createdAt"]
     },
@@ -99,16 +112,16 @@
       "description": "Friend request or accepted wizard friendship between two players.",
       "type": "object",
       "properties": {
-        "requesterId": { "type": "string", "description": "Requester UID." },
-        "requesterName": { "type": "string", "description": "Requester wizard name." },
+        "requesterId": { "type": "string" },
+        "requesterName": { "type": "string" },
         "requesterSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
-        "recipientId": { "type": "string", "description": "Recipient UID." },
-        "recipientName": { "type": "string", "description": "Recipient wizard name." },
+        "recipientId": { "type": "string" },
+        "recipientName": { "type": "string" },
         "recipientSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
-        "participantIds": { "type": "array", "description": "Two-element list [requesterId, recipientId]." },
+        "participantIds": { "type": "array" },
         "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "requesterId", "requesterName", "requesterSchool",
@@ -118,21 +131,21 @@
     },
     "BazaarOffer": {
       "title": "BazaarOffer",
-      "description": "Asynchronous Bazaar Treasure Card trade listing.",
+      "description": "Asynchronous Grand Exchange Treasure Card trade listing.",
       "type": "object",
       "properties": {
-        "sellerId": { "type": "string", "description": "Seller UID." },
-        "sellerName": { "type": "string", "description": "Seller wizard name." },
+        "sellerId": { "type": "string" },
+        "sellerName": { "type": "string" },
         "sellerSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
-        "offeredCardId": { "type": "string", "description": "Offered Treasure Card ID." },
-        "offeredCardName": { "type": "string", "description": "Offered Treasure Card display name." },
+        "offeredCardId": { "type": "string" },
+        "offeredCardName": { "type": "string" },
         "offeredCardSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
-        "requestedCardId": { "type": "string", "description": "Requested Treasure Card ID or empty if gold-only." },
-        "goldPrice": { "type": "integer", "description": "Requested gold price (0-50000)." },
+        "requestedCardId": { "type": "string" },
+        "goldPrice": { "type": "integer" },
         "status": { "type": "string", "enum": ["active", "claimed", "cancelled"] },
-        "buyerId": { "type": "string", "description": "UID of claiming wizard once claimed." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+        "buyerId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "sellerId", "sellerName", "sellerSchool",
@@ -145,22 +158,22 @@
       "description": "Direct two-player Treasure Card and Gold trade window.",
       "type": "object",
       "properties": {
-        "initiatorId": { "type": "string", "description": "Initiator UID." },
-        "initiatorName": { "type": "string", "description": "Initiator wizard name." },
+        "initiatorId": { "type": "string" },
+        "initiatorName": { "type": "string" },
         "initiatorSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
-        "partnerId": { "type": "string", "description": "Partner UID." },
-        "partnerName": { "type": "string", "description": "Partner wizard name." },
+        "partnerId": { "type": "string" },
+        "partnerName": { "type": "string" },
         "partnerSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
-        "participantIds": { "type": "array", "description": "Two-element list [initiatorId, partnerId]." },
-        "initiatorCards": { "type": "array", "description": "Up to 4 Treasure Card IDs offered by initiator." },
-        "partnerCards": { "type": "array", "description": "Up to 4 Treasure Card IDs offered by partner." },
-        "initiatorGold": { "type": "integer", "description": "Gold offered by initiator (0-50000)." },
-        "partnerGold": { "type": "integer", "description": "Gold offered by partner (0-50000)." },
-        "initiatorAccepted": { "type": "boolean", "description": "Initiator acceptance lock." },
-        "partnerAccepted": { "type": "boolean", "description": "Partner acceptance lock." },
+        "participantIds": { "type": "array" },
+        "initiatorCards": { "type": "array" },
+        "partnerCards": { "type": "array" },
+        "initiatorGold": { "type": "integer" },
+        "partnerGold": { "type": "integer" },
+        "initiatorAccepted": { "type": "boolean" },
+        "partnerAccepted": { "type": "boolean" },
         "status": { "type": "string", "enum": ["open", "completed", "cancelled"] },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "initiatorId", "initiatorName", "initiatorSchool",
@@ -174,7 +187,15 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/WizardSave" },
-      "description": "Owner-isolated wizard save state, stats, deck, and treasure cards."
+      "description": "Legacy pre-update single wizard document migrated automatically on login."
+    },
+    "/users/{userId}/account/{docId}": {
+      "schema": { "$ref": "#/entities/AccountSettings" },
+      "description": "Account settings including deletion security code hash and 24-hour deletion schedule."
+    },
+    "/users/{userId}/wizards/{wizardId}": {
+      "schema": { "$ref": "#/entities/WizardSave" },
+      "description": "Up to 7 owner-isolated wizard character slots per user."
     },
     "/public_wizards/{userId}": {
       "schema": { "$ref": "#/entities/PublicWizard" },
@@ -182,7 +203,7 @@
     },
     "/commons_messages/{messageId}": {
       "schema": { "$ref": "#/entities/CommonsMessage" },
-      "description": "Real-time Wizard Commons social plaza chat."
+      "description": "Real-time Starfall Plaza social chat."
     },
     "/friendships/{friendshipId}": {
       "schema": { "$ref": "#/entities/Friendship" },
@@ -190,7 +211,7 @@
     },
     "/bazaar_offers/{offerId}": {
       "schema": { "$ref": "#/entities/BazaarOffer" },
-      "description": "Bazaar Treasure Card trade offers."
+      "description": "Grand Exchange Treasure Card trade offers."
     },
     "/trades/{tradeId}": {
       "schema": { "$ref": "#/entities/TradeSession" },

@@ -1,6 +1,9 @@
 package com.example.combat
 
+import com.example.model.EnemyBonusDrop
 import com.example.model.EnemyTemplate
+import com.example.model.GearItem
+import com.example.model.GearSlot
 import com.example.model.MagicSchool
 import com.example.model.SpellCatalog
 import com.example.model.SpellDef
@@ -14,13 +17,30 @@ object CombatEngine {
     fun startDuel(
         wizard: WizardSave,
         enemyTemplate: EnemyTemplate,
-        hatBonusDmg: Int,
-        robeBonusDmg: Int,
-        wandBonusDmg: Int,
-        petBonusDmg: Int,
+        hat: GearItem,
+        robe: GearItem,
+        wand: GearItem,
+        pet: GearItem,
+        pin: GearItem,
         powerPipChance: Int
     ): DuelState {
-        val totalDmgBonus = hatBonusDmg + robeBonusDmg + wandBonusDmg + petBonusDmg
+        val equipped = listOf(hat, robe, wand, pet, pin)
+        val universalDmgBonus = equipped
+            .filter { !it.isSchoolExclusive && it.slot != GearSlot.PIN }
+            .sumOf { it.damageBonus }
+
+        val schoolBonuses = mutableMapOf<MagicSchool, Int>()
+        equipped.filter { it.isSchoolExclusive }.forEach { item ->
+            schoolBonuses[item.school] = (schoolBonuses[item.school] ?: 0) + item.damageBonus
+        }
+
+        val masterySchool = pin.masterySchool
+        if (masterySchool != null) {
+            val primarySchoolBonus = schoolBonuses[wizard.magicSchool] ?: 0
+            val channeledBonus = if (masterySchool != wizard.magicSchool) primarySchoolBonus else 0
+            schoolBonuses[masterySchool] = (schoolBonuses[masterySchool] ?: 0) + pin.damageBonus + channeledBonus
+        }
+
         val deck = wizard.deckSpellIds.map { SpellCatalog.getSpell(it) }.shuffled()
         val initialHand = deck.take(7)
         val remainingDraw = deck.drop(7)
@@ -35,7 +55,9 @@ object CombatEngine {
             regularPips = 1,
             powerPips = if (Random.nextInt(100) < powerPipChance) 1 else 0,
             accuracyBonus = wizard.accuracyBonus.toInt(),
-            damageBonusPercent = totalDmgBonus,
+            damageBonusPercent = universalDmgBonus,
+            masterySchool = masterySchool,
+            schoolDamageBonuses = schoolBonuses,
             isPlayer = true
         )
 
@@ -69,7 +91,7 @@ object CombatEngine {
         var remaining = cost
         var pp = combatant.powerPips
         var rp = combatant.regularPips
-        val ppValue = if (spellSchool == combatant.school) 2 else 1
+        val ppValue = if (spellSchool == combatant.school || spellSchool == combatant.masterySchool) 2 else 1
 
         if (ppValue == 2) {
             val ppNeeded = (remaining / 2).coerceAtMost(pp)
@@ -127,7 +149,7 @@ object CombatEngine {
             )
             val updated = state.copy(
                 hand = newHand,
-                discardPile = state.discardPile + spell,
+                discardPile = if (spell.isTreasureCard) state.discardPile else state.discardPile + spell,
                 selectedHandIndex = null,
                 lastFx = fx,
                 combatLog = (listOf(fx.summaryText) + state.combatLog).take(12)
@@ -146,6 +168,8 @@ object CombatEngine {
 
         val nextPhase = if (nextEnemies.none { it.isAlive }) DuelPhase.VICTORY else state.phase
         val droppedGear = if (nextPhase == DuelPhase.VICTORY) rollGearDrop(state.enemyTemplate) else null
+        val droppedFurniture = if (nextPhase == DuelPhase.VICTORY) rollBonusDrop(state.enemyTemplate.furnitureDrops) else null
+        val droppedCastle = if (nextPhase == DuelPhase.VICTORY) rollBonusDrop(state.enemyTemplate.castleDrops) else null
         val updated = state.copy(
             player = nextPlayer,
             enemies = nextEnemies,
@@ -158,81 +182,9 @@ object CombatEngine {
             xpReward = if (nextPhase == DuelPhase.VICTORY) state.enemyTemplate.xpReward else 0,
             goldReward = if (nextPhase == DuelPhase.VICTORY) state.enemyTemplate.goldReward else 0,
             tcRewardId = if (nextPhase == DuelPhase.VICTORY) state.enemyTemplate.tcDropId else null,
-            gearDropId = droppedGear
-        )
-        return updated to fx
-    }
-
-    fun resolveEnemyTurn(state: DuelState): Pair<DuelState, CastFxEvent?> {
-        if (state.phase != DuelPhase.PLANNING && state.phase != DuelPhase.ANIMATING) return state to null
-        val enemy = state.enemies.firstOrNull { it.isAlive } ?: return state to null
-
-        val availableSpells = state.enemyTemplate.spellIds
-            .map { SpellCatalog.getSpell(it) }
-            .filter { enemy.availablePipsFor(it.school) >= it.pipCost }
-
-        val chosen = availableSpells
-            .filter {
-                when (it.kind) {
-                    SpellKind.SHIELD -> enemy.shields.size < 2 && Random.nextInt(100) < 35
-                    SpellKind.BLADE -> enemy.blades.size < 2 && Random.nextInt(100) < 40
-                    SpellKind.WEAKNESS -> state.player.weaknesses.isEmpty() && Random.nextInt(100) < 30
-                    else -> true
-                }
-            }
-            .maxByOrNull { it.pipCost * 10 + Random.nextInt(15) }
-            ?: availableSpells.firstOrNull()
-
-        if (chosen == null) {
-            val fx = CastFxEvent(
-                fromPlayer = false,
-                school = enemy.school,
-                spellName = "Pass",
-                fizzled = false,
-                amount = 0,
-                isHeal = false,
-                summaryText = "${enemy.name} passes and gathers Pips."
-            )
-            return state.copy(
-                lastFx = fx,
-                combatLog = (listOf(fx.summaryText) + state.combatLog).take(12)
-            ) to fx
-        }
-
-        val rolled = Random.nextInt(100)
-        if (rolled >= chosen.accuracy) {
-            val fx = CastFxEvent(
-                fromPlayer = false,
-                school = chosen.school,
-                spellName = chosen.name,
-                fizzled = true,
-                amount = 0,
-                isHeal = false,
-                summaryText = "${enemy.name}'s ${chosen.name} FIZZLED!"
-            )
-            return state.copy(
-                lastFx = fx,
-                combatLog = (listOf(fx.summaryText) + state.combatLog).take(12)
-            ) to fx
-        }
-
-        val spentEnemy = spendPips(enemy, chosen.pipCost, chosen.school)
-        val updatedEnemies = state.enemies.map { if (it.id == enemy.id) spentEnemy else it }
-        val (nextPlayer, nextEnemies, fx) = applySpellEffect(
-            caster = spentEnemy,
-            enemies = updatedEnemies,
-            targetEnemyIndex = 0,
-            spell = chosen,
-            fromPlayer = false
-        )
-
-        val defeated = !nextPlayer.isAlive
-        val updated = state.copy(
-            player = nextPlayer,
-            enemies = nextEnemies,
-            phase = if (defeated) DuelPhase.DEFEAT else state.phase,
-            lastFx = fx,
-            combatLog = (listOf(fx.summaryText) + state.combatLog).take(12)
+            gearDropId = droppedGear,
+            furnitureDropId = droppedFurniture,
+            castleDropId = droppedCastle
         )
         return updated to fx
     }
@@ -242,7 +194,6 @@ object CombatEngine {
             return state
         }
 
-        // Tick Over-Time effects
         var player = tickOverTimes(state.player)
         var enemies = state.enemies.map { tickOverTimes(it) }
 
@@ -257,18 +208,18 @@ object CombatEngine {
                 xpReward = state.enemyTemplate.xpReward,
                 goldReward = state.enemyTemplate.goldReward,
                 tcRewardId = state.enemyTemplate.tcDropId,
-                gearDropId = rollGearDrop(state.enemyTemplate)
+                gearDropId = rollGearDrop(state.enemyTemplate),
+                furnitureDropId = rollBonusDrop(state.enemyTemplate.furnitureDrops),
+                castleDropId = rollBonusDrop(state.enemyTemplate.castleDrops)
             )
         }
 
-        // Gain Pips (max 14 pips total visual cap, typical 7 slots)
         player = grantRoundPip(player, powerPipChance)
         enemies = enemies.map { e ->
             val eChance = if (e.isBoss) 45 else 20
             grantRoundPip(e, eChance)
         }
 
-        // Refill hand up to 7 cards (reshuffle discard if needed)
         var draw = state.drawPile
         var discard = state.discardPile
         val hand = state.hand.toMutableList()
@@ -351,7 +302,7 @@ object CombatEngine {
         fromPlayer: Boolean
     ): Triple<CombatantState, List<CombatantState>, CastFxEvent> {
         var nextCaster = caster
-        var nextEnemies = enemies.toMutableList()
+        val nextEnemies = enemies.toMutableList()
         var summary = "${caster.name} cast ${spell.name}!"
         var amount = 0
         var isHeal = false
@@ -414,14 +365,15 @@ object CombatEngine {
                     nextEnemies[idx] = target.copy(weaknesses = target.weaknesses + weak)
                     summary = "${caster.name} afflicted ${target.name} with -${spell.modifierPercent}% Weakness."
                 } else {
-                    // Enemy casts Weakness on Player: handled via caller? Wait, let's return Weakness on target cleanly!
                     summary = "${caster.name} cast Weakness (-${spell.modifierPercent}%)."
                 }
             }
 
             SpellKind.HEAL, SpellKind.HOT -> {
                 isHeal = true
-                val healAmt = spell.minPower
+                val healMult = 1.0 + (nextCaster.effectiveDamageBonus(spell.school) / 200.0)
+                val healAmt = (spell.minPower * healMult).roundToInt().coerceAtLeast(spell.minPower)
+                val tickAmt = (spell.dotPerTick * healMult).roundToInt().coerceAtLeast(spell.dotPerTick)
                 amount = healAmt
                 nextCaster = nextCaster.copy(hp = (nextCaster.hp + healAmt).coerceAtMost(nextCaster.maxHp))
                 if (spell.kind == SpellKind.HOT && spell.ticks > 0) {
@@ -430,9 +382,9 @@ object CombatEngine {
                             id = "${spell.id}_${System.nanoTime()}",
                             isHeal = true,
                             school = spell.school,
-                            perTick = spell.dotPerTick,
+                            perTick = tickAmt,
                             remainingTicks = spell.ticks,
-                            label = "+${spell.dotPerTick}/rd"
+                            label = "+$tickAmt/rd"
                         )
                     )
                 }
@@ -444,13 +396,13 @@ object CombatEngine {
                     Random.nextInt(spell.minPower, spell.maxPower + 1)
                 } else spell.minPower
 
-                // Consume matching blades & weakness on caster
                 val matchingBlades = nextCaster.blades.filter { it.school == null || it.school == spell.school }
                 val remainingBlades = nextCaster.blades - matchingBlades.toSet()
                 val weakness = nextCaster.weaknesses.firstOrNull()
                 val remainingWeaknesses = if (weakness != null) nextCaster.weaknesses.drop(1) else nextCaster.weaknesses
 
-                var mult = 1.0 + (nextCaster.damageBonusPercent / 100.0)
+                val gearSchoolDmg = nextCaster.effectiveDamageBonus(spell.school)
+                var mult = 1.0 + (gearSchoolDmg / 100.0)
                 matchingBlades.forEach { mult *= (1.0 + it.percent / 100.0) }
                 if (weakness != null) mult *= (1.0 - weakness.percent / 100.0)
                 nextCaster = nextCaster.copy(blades = remainingBlades, weaknesses = remainingWeaknesses)
@@ -472,13 +424,14 @@ object CombatEngine {
                         val finalDmg = (baseRoll * dmgMult).roundToInt().coerceAtLeast(5)
                         totalDealt += finalDmg
                         val nextOts = if (spell.kind == SpellKind.DOT && spell.ticks > 0) {
+                            val boostedDot = (spell.dotPerTick * (1.0 + gearSchoolDmg / 100.0)).roundToInt()
                             target.overTimes + OverTimeEffect(
                                 id = "${spell.id}_${System.nanoTime()}",
                                 isHeal = false,
                                 school = spell.school,
-                                perTick = spell.dotPerTick,
+                                perTick = boostedDot,
                                 remainingTicks = spell.ticks,
-                                label = "-${spell.dotPerTick}/rd"
+                                label = "-$boostedDot/rd"
                             )
                         } else target.overTimes
 
@@ -496,27 +449,13 @@ object CombatEngine {
                         nextCaster = nextCaster.copy(hp = (nextCaster.hp + drained).coerceAtMost(nextCaster.maxHp))
                         summary = "${spell.name} dealt $totalDealt dmg & drained +$drained HP!"
                     } else {
-                        summary = "${spell.name} dealt $totalDealt ${spell.school.displayName} damage!"
+                        summary = "${spell.name} dealt $totalDealt ${spell.school.displayName} dmg!"
                     }
                 } else {
-                    // Enemy attacking player: apply player traps & shields on player in caller?
-                    // Here target is represented cleanly:
                     amount = (baseRoll * mult).roundToInt().coerceAtLeast(5)
                     summary = "${caster.name} cast ${spell.name} for $amount damage!"
                 }
             }
-        }
-
-        // Wait: when enemy casts attack/weakness/heal, update both caster in nextEnemies AND player!
-        if (!fromPlayer) {
-            // Update enemy state in list
-            val eIdx = nextEnemies.indexOfFirst { it.id == caster.id }
-            if (eIdx >= 0) nextEnemies[eIdx] = nextCaster
-
-            // Wait: in non-player branch above, `caster` was the enemy, so we need to return updated PLAYER separately!
-            // Let's handle enemy->player target effects directly here:
-            // Note: For enemy attacks/weaknesses, `player` wasn't passed in separately!
-            // Let's avoid confusion by making a dedicated helper for enemy->player in resolveEnemyTurn, or passing player into applyEnemySpell!
         }
 
         val fx = CastFxEvent(
@@ -532,7 +471,6 @@ object CombatEngine {
         return Triple(nextCaster, nextEnemies, fx)
     }
 
-    // Dedicated clean resolver when enemy casts on player
     private fun applySpellEffectForEnemy(
         enemy: CombatantState,
         player: CombatantState,
@@ -633,7 +571,6 @@ object CombatEngine {
         )
     }
 
-    // Fix resolveEnemyTurn to call applySpellEffectForEnemy cleanly!
     fun resolveEnemyTurnClean(state: DuelState): Pair<DuelState, CastFxEvent?> {
         if (state.phase == DuelPhase.VICTORY || state.phase == DuelPhase.DEFEAT || state.phase == DuelPhase.FLED) {
             return state to null
@@ -717,6 +654,17 @@ object CombatEngine {
         for (drop in template.gearDrops) {
             cumulative += drop.chancePercent
             if (roll < cumulative) return drop.gearId
+        }
+        return null
+    }
+
+    private fun rollBonusDrop(drops: List<EnemyBonusDrop>): String? {
+        if (drops.isEmpty()) return null
+        val roll = Random.nextInt(100)
+        var cumulative = 0
+        for (drop in drops) {
+            cumulative += drop.chancePercent
+            if (roll < cumulative) return drop.itemId
         }
         return null
     }

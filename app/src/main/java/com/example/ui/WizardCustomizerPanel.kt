@@ -5,18 +5,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -39,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,69 +51,112 @@ import com.example.world3d.SpiralWorldRenderer
 import com.example.world3d.WorldGameState
 
 @Composable
-fun WizardCustomizerPanel(
+fun WizardPreview3DCard(
     school: MagicSchool,
     appearance: WizardAppearance,
-    onAppearanceChange: (WizardAppearance) -> Unit,
-    modifier: Modifier = Modifier,
-    previewHeightDp: Int = 210
+    petId: String = "pet_imp",
+    badgeText: String = "${school.displayName} • ${appearance.hatStyleName}",
+    modifier: Modifier = Modifier
 ) {
     val previewState = remember {
         WorldGameState().apply {
             previewMode = true
             previewSchool = school
             previewAppearance = appearance
+            previewPetId = petId
         }
     }
 
-    LaunchedEffect(school, appearance) {
+    LaunchedEffect(school, appearance, petId) {
         previewState.previewSchool = school
         previewState.previewAppearance = appearance
+        previewState.previewPetId = petId
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.5.dp, school.accentColor.copy(alpha = 0.75f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = modifier
     ) {
-        // Live 3D Turntable Avatar Preview
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.5.dp, school.accentColor.copy(alpha = 0.75f)),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(previewHeightDp.dp)
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                AndroidView(
-                    factory = { ctx ->
-                        GLSurfaceView(ctx).apply {
-                            setEGLContextClientVersion(2)
-                            setRenderer(SpiralWorldRenderer(previewState, isPreviewWidget = true))
-                            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.76f),
-                    border = BorderStroke(1.dp, school.accentColor.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                ) {
-                    Text(
-                        text = "${school.displayName} • ${appearance.hatStyleName}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = school.accentColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        previewState.previewYawOffset += dragAmount.x * 0.45f
+                    }
                 }
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    GLSurfaceView(ctx).apply {
+                        setEGLContextClientVersion(2)
+                        setRenderer(SpiralWorldRenderer(previewState))
+                        renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, school.accentColor.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = school.accentColor,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = "Drag to rotate 3D",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
             }
         }
+    }
+}
 
-        // Skin Tone Picker
+@Composable
+fun WizardCustomizerPanel(
+    school: MagicSchool,
+    appearance: WizardAppearance,
+    onAppearanceChange: (WizardAppearance) -> Unit,
+    modifier: Modifier = Modifier,
+    previewHeightDp: Int = 200,
+    showPreviewCard: Boolean = true,
+    petId: String = "pet_imp"
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (showPreviewCard) {
+            WizardPreview3DCard(
+                school = school,
+                appearance = appearance,
+                petId = petId,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(previewHeightDp.dp)
+            )
+        }
+
         SwatchSelectorRow(
             title = "Skin Tone",
             selectedLabel = appearance.skinTone.label,
@@ -123,7 +166,6 @@ fun WizardCustomizerPanel(
             onSelect = { idx -> onAppearanceChange(appearance.copy(skinToneIndex = idx)) }
         )
 
-        // Hairstyle Picker
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "Hairstyle: ${appearance.hairStyleName}",
@@ -150,7 +192,6 @@ fun WizardCustomizerPanel(
             }
         }
 
-        // Hair Color Picker
         SwatchSelectorRow(
             title = "Hair Color",
             selectedLabel = appearance.hairColor.label,
@@ -160,7 +201,6 @@ fun WizardCustomizerPanel(
             onSelect = { idx -> onAppearanceChange(appearance.copy(hairColorIndex = idx)) }
         )
 
-        // Headgear / Hat Style Picker
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "Headgear: ${appearance.hatStyleName}",
@@ -187,7 +227,6 @@ fun WizardCustomizerPanel(
             }
         }
 
-        // Robe Trim & Cape Accent Picker
         SwatchSelectorRow(
             title = "Robe Trim & Cape",
             selectedLabel = appearance.robeTrimColor.label,
@@ -242,7 +281,7 @@ private fun SwatchSelectorRow(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .background(swatch.composeColor)
                             .border(
@@ -257,7 +296,7 @@ private fun SwatchSelectorRow(
                                 imageVector = Icons.Filled.Check,
                                 contentDescription = "Selected ${swatch.label}",
                                 tint = checkTint,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }

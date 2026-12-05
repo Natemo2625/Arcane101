@@ -25,23 +25,28 @@ class WorldGameState {
     @Volatile var playerZ: Float = 2f
     @Volatile var playerYaw: Float = 180f
     @Volatile var cameraYaw: Float = 0f
-    @Volatile var cameraPitch: Float = 26f
+    @Volatile var cameraPitch: Float = 24f
     @Volatile var moveInputX: Float = 0f
     @Volatile var moveInputY: Float = 0f
     @Volatile var walkCycle: Float = 0f
+    @Volatile var walkSpeedNorm: Float = 0f
     @Volatile var playerSchool: MagicSchool = MagicSchool.FIRE
     @Volatile var playerAppearance: WizardAppearance = WizardAppearance()
     @Volatile var equippedPetId: String = "pet_imp"
+    @Volatile var equippedCastleId: String = "castle_dorm"
+    @Volatile var placedFurnitureIds: List<String> = listOf("furn_rug")
 
     // 3D Quest Waypoint Beacon
     @Volatile var questBeaconActive: Boolean = false
     @Volatile var questBeaconX: Float = 0f
     @Volatile var questBeaconZ: Float = 0f
 
-    // Character Customizer Turntable Preview mode (used by AvatarPreview3D)
+    // Character Customizer / Selector Turntable Preview mode
     @Volatile var previewMode: Boolean = false
     @Volatile var previewSchool: MagicSchool = MagicSchool.FIRE
     @Volatile var previewAppearance: WizardAppearance = WizardAppearance()
+    @Volatile var previewPetId: String = "pet_imp"
+    @Volatile var previewYawOffset: Float = 0f
 
     // Duel Arena animation state
     @Volatile var duelMode: Boolean = false
@@ -70,6 +75,7 @@ class WorldGameState {
     ): NearbyInteraction? {
         val dt = dtSeconds.coerceIn(0f, 0.05f)
         val content = WorldData.getZoneContent(zone)
+        val limit = if (zone.isPrivateEstate) 12.5f else 19f
 
         val mag = hypot(moveInputX, moveInputY)
         if (mag > 0.08f) {
@@ -81,20 +87,16 @@ class WorldGameState {
 
             val worldDx = (rightX * moveInputX + forwardX * (-moveInputY))
             val worldDz = (rightZ * moveInputX + forwardZ * (-moveInputY))
-            val speed = 6.2f * mag.coerceAtMost(1f)
+            val speedNorm = mag.coerceAtMost(1f)
+            val speed = 6.4f * speedNorm
 
-            val nextX = (playerX + worldDx * speed * dt).coerceIn(-19f, 19f)
-            val nextZ = (playerZ + worldDz * speed * dt).coerceIn(-19f, 19f)
-            playerX = nextX
-            playerZ = nextZ
+            playerX = (playerX + worldDx * speed * dt).coerceIn(-limit, limit)
+            playerZ = (playerZ + worldDz * speed * dt).coerceIn(-limit, limit)
             playerYaw = Math.toDegrees(atan2(worldDx.toDouble(), worldDz.toDouble())).toFloat()
-            walkCycle += dt * 10f
+            walkCycle += dt * (8.5f + speedNorm * 2.5f)
+            walkSpeedNorm = (walkSpeedNorm + dt * 7f).coerceAtMost(1f)
         } else {
-            // Smoothly relax limb swing back toward neutral stance when idle
-            val phaseMod = walkCycle % (2.0 * Math.PI).toFloat()
-            if (kotlin.math.abs(phaseMod) > 0.08f) {
-                walkCycle += (if (phaseMod > Math.PI) 1f else -1f) * dt * 6f
-            }
+            walkSpeedNorm = (walkSpeedNorm - dt * 6f).coerceAtLeast(0f)
         }
 
         val now = System.currentTimeMillis()
@@ -108,13 +110,12 @@ class WorldGameState {
             }
         }
 
-        // Check nearest interactable
         var bestDist = Float.MAX_VALUE
         var best: NearbyInteraction? = null
 
         for (npc in content.npcs) {
             val d = hypot(playerX - npc.x, playerZ - npc.z)
-            if (d < 2.8f && d < bestDist) {
+            if (d < 2.9f && d < bestDist) {
                 bestDist = d
                 best = NearbyInteraction.TalkNpc(npc)
             }

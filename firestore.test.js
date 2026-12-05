@@ -37,16 +37,34 @@ function validWizardSave(uid, overrides = {}) {
     equippedRobeId: "robe_apprentice",
     equippedWandId: "wand_ember",
     equippedPetId: "pet_imp",
+    equippedPinId: "pin_none",
+    equippedCastleId: "castle_dorm",
     learnedSpellIds: ["fire_cat", "fire_blade", "sunbird"],
     deckSpellIds: ["fire_cat", "fire_blade", "sunbird"],
     treasureCards: ["tc_feint", "tc_meteor"],
     completedQuestIds: ["quest_commons_welcome"],
-    ownedGearIds: ["hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp"],
+    ownedGearIds: ["hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp", "pin_none"],
+    ownedCastleIds: ["castle_dorm"],
+    ownedFurnitureIds: ["furn_rug"],
+    placedFurnitureIds: ["furn_rug"],
     skinToneIndex: 1,
     hairStyleIndex: 2,
     hairColorIndex: 4,
     hatStyleIndex: 0,
     robeTrimColorIndex: 1,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function validAccountSettings(uid, overrides = {}) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId: uid,
+    requiresDeletionCode: true,
+    deletionCodeHash: "e3b0c44298fc1c149afbf4c8996fb924",
+    activeWizardId: "slot_1",
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -99,6 +117,12 @@ test("Unauthenticated users are denied across all collections", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
   await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("wizards").get()
+  );
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("account").doc("settings").get()
+  );
+  await assertFails(
     unauthDb.collection("public_wizards").where("lookingForSocial", "==", true).get()
   );
   await assertFails(
@@ -112,16 +136,83 @@ test("Unauthenticated users are denied across all collections", async () => {
   );
 });
 
-test("WizardSave (/users/{uid}): owner CRUD succeeds; cross-user, ghost keys, @DocumentId id, and future timestamp fail", async () => {
+test("Multi-wizard slots (/users/{uid}/wizards/{wid}) & AccountSettings (/users/{uid}/account/settings): owner CRUD succeeds; cross-user fails", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
-  // Valid create
+  // Create settings doc & 2 wizard slots
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("account").doc("settings")
+      .set(validAccountSettings(ALICE_UID))
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1")
+      .set(validWizardSave(ALICE_UID))
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_2")
+      .set(validWizardSave(ALICE_UID, { wizardName: "Boreal", school: "ICE" }))
+  );
+
+  // List owned wizard slots
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").get()
+  );
+
+  // Update pin, castle, and placed furniture
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1").update({
+      equippedPinId: "pin_mastery_storm",
+      equippedCastleId: "castle_wyrmspire_citadel",
+      ownedCastleIds: ["castle_dorm", "castle_wyrmspire_citadel"],
+      ownedFurnitureIds: ["furn_rug", "furn_orrery"],
+      placedFurnitureIds: ["furn_rug", "furn_orrery"],
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Schedule 24h account deletion & cancel
+  const reqMs = Date.now();
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("account").doc("settings").update({
+      deletionRequestedAtMs: reqMs,
+      deletionScheduledForMs: reqMs + 86400000,
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("account").doc("settings").update({
+      deletionRequestedAtMs: null,
+      deletionScheduledForMs: null,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // Delete single wizard slot
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_2").delete()
+  );
+
+  // Cross-user access fails
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("account").doc("settings").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("account").doc("other_doc").set(validAccountSettings(BOB_UID))
+  );
+});
+
+test("Legacy WizardSave (/users/{uid}): owner CRUD & delete succeed; cross-user, ghost keys, @DocumentId id, and future timestamp fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set(validWizardSave(ALICE_UID))
   );
 
-  // Valid partial update preserving createdAt (including appearance customization)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       gold: 750,
@@ -132,7 +223,6 @@ test("WizardSave (/users/{uid}): owner CRUD succeeds; cross-user, ghost keys, @D
     })
   );
 
-  // Out-of-range appearance index rejected
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       hairStyleIndex: 99,
@@ -140,13 +230,11 @@ test("WizardSave (/users/{uid}): owner CRUD succeeds; cross-user, ghost keys, @D
     })
   );
 
-  // Cross-user read & write rejected
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).update({ gold: 999999, updatedAt: new Date(Date.now() - 500) })
   );
 
-  // Immutable createdAt change rejected
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       createdAt: new Date(Date.now() - 500),
@@ -154,7 +242,6 @@ test("WizardSave (/users/{uid}): owner CRUD succeeds; cross-user, ghost keys, @D
     })
   );
 
-  // Ghost field & extra @DocumentId 'id' rejected
   await assertFails(
     aliceDb.collection("users").doc(BOB_UID).set(validWizardSave(BOB_UID))
   );
@@ -162,12 +249,14 @@ test("WizardSave (/users/{uid}): owner CRUD succeeds; cross-user, ghost keys, @D
     bobDb.collection("users").doc(BOB_UID).set(validWizardSave(BOB_UID, { id: BOB_UID }))
   );
 
-  // Future timestamp rejected
   await assertFails(
     bobDb.collection("users").doc(BOB_UID).set(
       validWizardSave(BOB_UID, { updatedAt: new Date(Date.now() + 60000) })
     )
   );
+
+  // Migration cleanup delete
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
 });
 
 test("PublicWizard (/public_wizards/{uid}): filtered list succeeds; unfiltered list fails; cross-user update fails", async () => {
@@ -177,16 +266,10 @@ test("PublicWizard (/public_wizards/{uid}): filtered list succeeds; unfiltered l
   await assertSucceeds(
     aliceDb.collection("public_wizards").doc(ALICE_UID).set(validPublicWizard(ALICE_UID))
   );
-
-  // Filtered query matching rule succeeds
   await assertSucceeds(
     bobDb.collection("public_wizards").where("lookingForSocial", "==", true).get()
   );
-
-  // Unfiltered query must fail
   await assertFails(bobDb.collection("public_wizards").get());
-
-  // Bob cannot overwrite Alice's public card
   await assertFails(
     bobDb.collection("public_wizards").doc(ALICE_UID).update({
       statusText: "Hacked",
@@ -212,16 +295,10 @@ test("CommonsMessage (/commons_messages): valid post & filtered list succeed; un
       createdAt: now,
     })
   );
-
-  // Filtered query matching Kotlin succeeds
   await assertSucceeds(
     bobDb.collection("commons_messages").where("channel", "==", "commons").get()
   );
-
-  // Unfiltered query rejected
   await assertFails(bobDb.collection("commons_messages").get());
-
-  // Spoofed author rejected
   await assertFails(
     bobDb.collection("commons_messages").doc("msg_2").set({
       authorId: ALICE_UID,
@@ -233,8 +310,6 @@ test("CommonsMessage (/commons_messages): valid post & filtered list succeed; un
       createdAt: now,
     })
   );
-
-  // Immutable messages cannot be updated
   await assertFails(
     aliceDb.collection("commons_messages").doc("msg_1").update({ text: "Edited" })
   );
@@ -260,24 +335,16 @@ test("Friendship (/friendships): create, recipient accept, participant list succ
       updatedAt: now,
     })
   );
-
-  // Participant scoped list succeeds
   await assertSucceeds(
     bobDb.collection("friendships").where("participantIds", "array-contains", BOB_UID).get()
   );
-
-  // Charlie cannot read Alice-Bob friendship
   await assertFails(charlieDb.collection("friendships").doc("fr_1").get());
-
-  // Bob accepts
   await assertSucceeds(
     bobDb.collection("friendships").doc("fr_1").update({
       status: "accepted",
       updatedAt: new Date(Date.now() - 500),
     })
   );
-
-  // Terminal state lock: cannot mutate once accepted
   await assertFails(
     bobDb.collection("friendships").doc("fr_1").update({
       status: "declined",
@@ -307,13 +374,9 @@ test("BazaarOffer (/bazaar_offers): create, active query, non-seller claim succe
       updatedAt: now,
     })
   );
-
-  // Active offers query succeeds
   await assertSucceeds(
     bobDb.collection("bazaar_offers").where("status", "==", "active").get()
   );
-
-  // Seller cannot self-claim
   await assertFails(
     aliceDb.collection("bazaar_offers").doc("offer_1").update({
       status: "claimed",
@@ -321,8 +384,6 @@ test("BazaarOffer (/bazaar_offers): create, active query, non-seller claim succe
       updatedAt: new Date(Date.now() - 500),
     })
   );
-
-  // Bob claims
   await assertSucceeds(
     bobDb.collection("bazaar_offers").doc("offer_1").update({
       status: "claimed",
@@ -330,8 +391,6 @@ test("BazaarOffer (/bazaar_offers): create, active query, non-seller claim succe
       updatedAt: new Date(Date.now() - 500),
     })
   );
-
-  // Charlie cannot hijack claimed offer
   await assertFails(
     charlieDb.collection("bazaar_offers").doc("offer_1").update({
       status: "claimed",
@@ -367,11 +426,7 @@ test("TradeSession (/trades): two-player offer, mutual lock/completion succeed; 
       updatedAt: now,
     })
   );
-
-  // Charlie cannot read
   await assertFails(charlieDb.collection("trades").doc("trade_1").get());
-
-  // Initiator cannot force status='completed' before partnerAccepted is true
   await assertFails(
     aliceDb.collection("trades").doc("trade_1").update({
       initiatorAccepted: true,
@@ -379,8 +434,6 @@ test("TradeSession (/trades): two-player offer, mutual lock/completion succeed; 
       updatedAt: new Date(Date.now() - 800),
     })
   );
-
-  // Bob adds card and accepts
   await assertSucceeds(
     bobDb.collection("trades").doc("trade_1").update({
       partnerCards: ["tc_tower_shield"],
@@ -390,8 +443,6 @@ test("TradeSession (/trades): two-player offer, mutual lock/completion succeed; 
       updatedAt: new Date(Date.now() - 600),
     })
   );
-
-  // Now Alice accepts and completes the trade
   await assertSucceeds(
     aliceDb.collection("trades").doc("trade_1").update({
       initiatorAccepted: true,
@@ -399,8 +450,6 @@ test("TradeSession (/trades): two-player offer, mutual lock/completion succeed; 
       updatedAt: new Date(Date.now() - 400),
     })
   );
-
-  // Terminal state lock: cannot edit once completed
   await assertFails(
     bobDb.collection("trades").doc("trade_1").update({
       partnerGold: 0,

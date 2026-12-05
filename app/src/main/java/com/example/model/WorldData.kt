@@ -7,7 +7,8 @@ enum class SpiralZone(
     val skyBottom: Triple<Float, Float, Float>,
     val groundPrimary: Triple<Float, Float, Float>,
     val groundSecondary: Triple<Float, Float, Float>,
-    val pathColor: Triple<Float, Float, Float>
+    val pathColor: Triple<Float, Float, Float>,
+    val isPrivateEstate: Boolean = false
 ) {
     WIZARD_COMMONS(
         displayName = "Starfall Plaza",
@@ -17,6 +18,16 @@ enum class SpiralZone(
         groundPrimary = Triple(0.18f, 0.28f, 0.20f),
         groundSecondary = Triple(0.14f, 0.23f, 0.16f),
         pathColor = Triple(0.55f, 0.50f, 0.42f)
+    ),
+    WIZARD_DORM(
+        displayName = "My Dorm & Castle",
+        subtitle = "Private Wizard Estate & Trophy Hall",
+        skyTop = Triple(0.08f, 0.06f, 0.18f),
+        skyBottom = Triple(0.24f, 0.18f, 0.36f),
+        groundPrimary = Triple(0.28f, 0.22f, 0.16f),
+        groundSecondary = Triple(0.24f, 0.18f, 0.14f),
+        pathColor = Triple(0.45f, 0.36f, 0.24f),
+        isPrivateEstate = true
     ),
     UNICORN_WAY(
         displayName = "Silverhorn Glade",
@@ -62,6 +73,60 @@ enum class SpiralZone(
         groundPrimary = Triple(0.18f, 0.16f, 0.32f),
         groundSecondary = Triple(0.13f, 0.11f, 0.24f),
         pathColor = Triple(0.48f, 0.43f, 0.64f)
+    ),
+    VERDANT_CANOPY(
+        displayName = "Emerald Canopy",
+        subtitle = "Ancient Jungle Ruins & Sylvan Guardians",
+        skyTop = Triple(0.04f, 0.18f, 0.12f),
+        skyBottom = Triple(0.16f, 0.42f, 0.28f),
+        groundPrimary = Triple(0.12f, 0.36f, 0.18f),
+        groundSecondary = Triple(0.09f, 0.28f, 0.14f),
+        pathColor = Triple(0.48f, 0.44f, 0.28f)
+    ),
+    GILDED_DUNES(
+        displayName = "Sunswept Dunes",
+        subtitle = "Golden Sandstone Pyramids & Sphinx Trials",
+        skyTop = Triple(0.24f, 0.14f, 0.06f),
+        skyBottom = Triple(0.62f, 0.42f, 0.20f),
+        groundPrimary = Triple(0.76f, 0.62f, 0.36f),
+        groundSecondary = Triple(0.68f, 0.54f, 0.30f),
+        pathColor = Triple(0.84f, 0.72f, 0.46f)
+    ),
+    CLOCKWORK_FOUNDRY(
+        displayName = "Gearwork Foundry",
+        subtitle = "Brass Clockwork Bridges & Steam Automata",
+        skyTop = Triple(0.12f, 0.09f, 0.07f),
+        skyBottom = Triple(0.36f, 0.26f, 0.18f),
+        groundPrimary = Triple(0.24f, 0.22f, 0.24f),
+        groundSecondary = Triple(0.18f, 0.16f, 0.18f),
+        pathColor = Triple(0.64f, 0.48f, 0.24f)
+    ),
+    SHADOWFEN_NECROPOLIS(
+        displayName = "Gloommarsh Keep",
+        subtitle = "Haunted Mire Citadels & Dread Lich Vault",
+        skyTop = Triple(0.04f, 0.05f, 0.10f),
+        skyBottom = Triple(0.14f, 0.16f, 0.26f),
+        groundPrimary = Triple(0.14f, 0.18f, 0.18f),
+        groundSecondary = Triple(0.10f, 0.14f, 0.14f),
+        pathColor = Triple(0.30f, 0.32f, 0.38f)
+    ),
+    THUNDER_ARCHIPELAGO(
+        displayName = "Stormcrest Isles",
+        subtitle = "Lightning Sea Cliffs & Leviathan Trench",
+        skyTop = Triple(0.05f, 0.04f, 0.20f),
+        skyBottom = Triple(0.18f, 0.16f, 0.44f),
+        groundPrimary = Triple(0.14f, 0.20f, 0.34f),
+        groundSecondary = Triple(0.10f, 0.15f, 0.28f),
+        pathColor = Triple(0.36f, 0.44f, 0.68f)
+    ),
+    ASTRAL_NEXUS(
+        displayName = "Aether Zenith",
+        subtitle = "Endgame Cosmic Crown & Celestial Titan Arena",
+        skyTop = Triple(0.03f, 0.01f, 0.12f),
+        skyBottom = Triple(0.22f, 0.12f, 0.46f),
+        groundPrimary = Triple(0.20f, 0.18f, 0.40f),
+        groundSecondary = Triple(0.15f, 0.13f, 0.32f),
+        pathColor = Triple(0.84f, 0.70f, 0.32f)
     )
 }
 
@@ -86,11 +151,17 @@ data class WorldNpc(
     val opensShop: Boolean = false,
     val opensSocial: Boolean = false,
     val opensSpellTrainer: Boolean = false,
+    val opensHousing: Boolean = false,
     val appearance: WizardAppearance = WizardAppearance()
 )
 
 data class EnemyGearDrop(
     val gearId: String,
+    val chancePercent: Int
+)
+
+data class EnemyBonusDrop(
+    val itemId: String,
     val chancePercent: Int
 )
 
@@ -105,7 +176,9 @@ data class EnemyTemplate(
     val xpReward: Int,
     val goldReward: Int,
     val tcDropId: String?,
-    val gearDrops: List<EnemyGearDrop> = emptyList()
+    val gearDrops: List<EnemyGearDrop> = emptyList(),
+    val furnitureDrops: List<EnemyBonusDrop> = emptyList(),
+    val castleDrops: List<EnemyBonusDrop> = emptyList()
 )
 
 data class WorldEnemySpawn(
@@ -156,7 +229,8 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("hat_gloom_hood", 14),
                 EnemyGearDrop("hat_frostguard", 18)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_rug", 18))
         ),
         EnemyTemplate(
             id = "dark_fairy",
@@ -171,7 +245,8 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("hat_gloom_hood", 24),
                 EnemyGearDrop("wand_jade", 14)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_banner_reach", 20))
         ),
         EnemyTemplate(
             id = "rotting_fodder",
@@ -186,7 +261,8 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("hat_gloom_hood", 22),
                 EnemyGearDrop("robe_sunfire", 16)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_alchemy_table", 18))
         ),
         EnemyTemplate(
             id = "skeletal_pirate",
@@ -201,7 +277,8 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("robe_duelist", 18),
                 EnemyGearDrop("wand_skyiron", 16)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_crystal_globe", 20))
         ),
         EnemyTemplate(
             id = "kraken_cultist",
@@ -217,7 +294,9 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("wand_tidecaller", 48),
                 EnemyGearDrop("pet_fennec", 22)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_storm_coil", 28)),
+            castleDrops = listOf(EnemyBonusDrop("castle_abyssal_palace", 3))
         ),
         EnemyTemplate(
             id = "cinder_hound",
@@ -232,7 +311,8 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("robe_obsidian_plate", 20),
                 EnemyGearDrop("hat_emberforge", 18)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_fire_brazier", 22))
         ),
         EnemyTemplate(
             id = "obsidian_knight",
@@ -248,7 +328,8 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("robe_obsidian_plate", 46),
                 EnemyGearDrop("wand_obsidian", 24)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_obsidian_throne", 28))
         ),
         EnemyTemplate(
             id = "glacier_yeti",
@@ -263,7 +344,8 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("pet_frost_spirit", 22),
                 EnemyGearDrop("hat_boreal_crown", 16)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_frost_statue", 22))
         ),
         EnemyTemplate(
             id = "frost_monarch",
@@ -279,7 +361,9 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("hat_boreal_crown", 42),
                 EnemyGearDrop("pet_frost_spirit", 30)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_frost_statue", 32)),
+            castleDrops = listOf(EnemyBonusDrop("castle_clockwork_bastion", 3))
         ),
         EnemyTemplate(
             id = "astral_construct",
@@ -294,7 +378,8 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("wand_starforged", 28),
                 EnemyGearDrop("robe_eclipse_shroud", 16)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_orrery", 24))
         ),
         EnemyTemplate(
             id = "void_dragon",
@@ -312,7 +397,233 @@ object WorldData {
                 EnemyGearDrop("robe_eclipse_shroud", 24),
                 EnemyGearDrop("hat_wyrmcrest", 18),
                 EnemyGearDrop("pet_star_dragon", 15)
-            )
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_dragon_statue", 30)),
+            castleDrops = listOf(EnemyBonusDrop("castle_wyrmspire_citadel", 4))
+        ),
+
+        // === 14 NEW ENEMIES & BOSSES ===
+        EnemyTemplate(
+            id = "thorny_dryad",
+            name = "Thorny Dryad",
+            school = MagicSchool.LIFE,
+            rank = 7,
+            maxHp = 1280,
+            spellIds = listOf("leprechaun", "seraph", "life_blade", "sprite"),
+            xpReward = 580,
+            goldReward = 540,
+            tcDropId = "tc_satyr",
+            gearDrops = listOf(
+                EnemyGearDrop("hat_spec_life", 16),
+                EnemyGearDrop("wand_jade", 22)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_moss_shrine", 25))
+        ),
+        EnemyTemplate(
+            id = "mossback_golem",
+            name = "Elder Mossback",
+            school = MagicSchool.LIFE,
+            rank = 8,
+            maxHp = 2100,
+            isBoss = true,
+            spellIds = listOf("life_blade", "centaur", "forest_lord", "satyr", "gnomes"),
+            xpReward = 960,
+            goldReward = 920,
+            tcDropId = "tc_gnomes",
+            gearDrops = listOf(
+                EnemyGearDrop("robe_spec_life", 24),
+                EnemyGearDrop("wand_spec_life", 22)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_moss_shrine", 34), EnemyBonusDrop("furn_life_fountain", 20))
+        ),
+        EnemyTemplate(
+            id = "dune_sphinx",
+            name = "Dune Sphinx",
+            school = MagicSchool.BALANCE,
+            rank = 8,
+            maxHp = 1520,
+            spellIds = listOf("sandstorm", "balance_blade", "weakness", "hydra"),
+            xpReward = 740,
+            goldReward = 700,
+            tcDropId = "tc_bladestorm",
+            gearDrops = listOf(
+                EnemyGearDrop("hat_spec_balance", 18),
+                EnemyGearDrop("wand_starforged", 20)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_pharaoh_urn", 24))
+        ),
+        EnemyTemplate(
+            id = "sunscarab_lord",
+            name = "Sunscarab Lord",
+            school = MagicSchool.BALANCE,
+            rank = 9,
+            maxHp = 2450,
+            isBoss = true,
+            spellIds = listOf("bladestorm", "hex", "ra", "chimera", "weakness"),
+            xpReward = 1150,
+            goldReward = 1100,
+            tcDropId = "tc_judgment",
+            gearDrops = listOf(
+                EnemyGearDrop("robe_spec_balance", 26),
+                EnemyGearDrop("wand_spec_balance", 24)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_pharaoh_urn", 35), EnemyBonusDrop("furn_throne", 18))
+        ),
+        EnemyTemplate(
+            id = "brass_automaton",
+            name = "Brass Automaton",
+            school = MagicSchool.MYTH,
+            rank = 9,
+            maxHp = 1780,
+            spellIds = listOf("cyclops", "myth_blade", "humongofrog", "minotaur"),
+            xpReward = 890,
+            goldReward = 840,
+            tcDropId = "tc_feint",
+            gearDrops = listOf(
+                EnemyGearDrop("hat_spec_myth", 18),
+                EnemyGearDrop("pet_enchanted", 20)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_orrery", 26))
+        ),
+        EnemyTemplate(
+            id = "clockwork_overlord",
+            name = "Clockwork Overlord",
+            school = MagicSchool.MYTH,
+            rank = 10,
+            maxHp = 2850,
+            isBoss = true,
+            spellIds = listOf("colossus_pact", "orthrus", "medusa", "basilisk", "tower_shield"),
+            xpReward = 1380,
+            goldReward = 1320,
+            tcDropId = "tc_sun_serpent",
+            gearDrops = listOf(
+                EnemyGearDrop("wand_spec_myth", 28),
+                EnemyGearDrop("wand_spec_fire", 20),
+                EnemyGearDrop("pet_brass_owl", 22)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_orrery", 36)),
+            castleDrops = listOf(EnemyBonusDrop("castle_clockwork_bastion", 3))
+        ),
+        EnemyTemplate(
+            id = "marsh_banshee",
+            name = "Marsh Banshee",
+            school = MagicSchool.DEATH,
+            rank = 10,
+            maxHp = 2050,
+            spellIds = listOf("vampire", "death_blade", "wraith", "weakness"),
+            xpReward = 1050,
+            goldReward = 980,
+            tcDropId = "tc_vampire",
+            gearDrops = listOf(
+                EnemyGearDrop("hat_spec_death", 18),
+                EnemyGearDrop("hat_wyrmcrest", 16)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_alchemy_table", 25))
+        ),
+        EnemyTemplate(
+            id = "dread_lich",
+            name = "Dread Lich",
+            school = MagicSchool.DEATH,
+            rank = 11,
+            maxHp = 3300,
+            isBoss = true,
+            spellIds = listOf("umbral_blade", "feint", "scarecrow", "skeletal_dragon", "dr_von"),
+            xpReward = 1620,
+            goldReward = 1520,
+            tcDropId = "tc_scarecrow",
+            gearDrops = listOf(
+                EnemyGearDrop("wand_spec_death", 28),
+                EnemyGearDrop("robe_spec_death", 24)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_dragon_statue", 35)),
+            castleDrops = listOf(EnemyBonusDrop("castle_wyrmspire_citadel", 4))
+        ),
+        EnemyTemplate(
+            id = "tempest_serpent",
+            name = "Tempest Sea Serpent",
+            school = MagicSchool.STORM,
+            rank = 11,
+            maxHp = 2300,
+            spellIds = listOf("storm_shark", "storm_blade", "tempest", "kraken"),
+            xpReward = 1220,
+            goldReward = 1150,
+            tcDropId = "tc_kraken",
+            gearDrops = listOf(
+                EnemyGearDrop("hat_spec_storm", 18),
+                EnemyGearDrop("wand_tidecaller", 20)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_storm_coil", 26))
+        ),
+        EnemyTemplate(
+            id = "storm_leviathan",
+            name = "Storm Leviathan",
+            school = MagicSchool.STORM,
+            rank = 12,
+            maxHp = 3750,
+            isBoss = true,
+            spellIds = listOf("galvanic_charm", "storm_lord", "leviathan", "storm_owl", "tower_shield"),
+            xpReward = 1880,
+            goldReward = 1780,
+            tcDropId = "tc_storm_owl",
+            gearDrops = listOf(
+                EnemyGearDrop("wand_spec_storm", 30),
+                EnemyGearDrop("robe_spec_storm", 24)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_storm_coil", 38)),
+            castleDrops = listOf(EnemyBonusDrop("castle_abyssal_palace", 4))
+        ),
+        EnemyTemplate(
+            id = "eclipse_weaver",
+            name = "Eclipse Weaver",
+            school = MagicSchool.FIRE,
+            rank = 12,
+            maxHp = 2650,
+            spellIds = listOf("meteor_strike", "fire_blade", "efreet", "ignite_aura"),
+            xpReward = 1480,
+            goldReward = 1380,
+            tcDropId = "tc_sun_serpent",
+            gearDrops = listOf(
+                EnemyGearDrop("hat_spec_fire", 20),
+                EnemyGearDrop("robe_spec_fire", 18)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_aether_altar", 24))
+        ),
+        EnemyTemplate(
+            id = "astral_archon",
+            name = "Astral Archon",
+            school = MagicSchool.ICE,
+            rank = 13,
+            maxHp = 3500,
+            isBoss = true,
+            spellIds = listOf("glacial_fortress", "ice_blade", "wool_mammoth", "snow_angel", "frost_giant"),
+            xpReward = 2150,
+            goldReward = 2050,
+            tcDropId = "tc_frost_giant",
+            gearDrops = listOf(
+                EnemyGearDrop("robe_aether_vestment", 28),
+                EnemyGearDrop("robe_spec_ice", 26)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_aether_altar", 32)),
+            castleDrops = listOf(EnemyBonusDrop("castle_aether_sanctuary", 3))
+        ),
+        EnemyTemplate(
+            id = "celestial_titan",
+            name = "Celestial Titan",
+            school = MagicSchool.BALANCE,
+            rank = 15,
+            maxHp = 4500,
+            isBoss = true,
+            spellIds = listOf("bladestorm", "ra", "chimera", "sabertooth", "glacial_fortress"),
+            xpReward = 2850,
+            goldReward = 2650,
+            tcDropId = "tc_storm_owl",
+            gearDrops = listOf(
+                EnemyGearDrop("wand_aether_scepter", 32),
+                EnemyGearDrop("robe_aether_vestment", 26),
+                EnemyGearDrop("pet_brass_owl", 22)
+            ),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_aether_altar", 42), EnemyBonusDrop("furn_dragon_statue", 22)),
+            castleDrops = listOf(EnemyBonusDrop("castle_aether_sanctuary", 4))
         )
     ).associateBy { it.id }
 
@@ -333,18 +644,18 @@ object WorldData {
                     school = MagicSchool.BALANCE,
                     x = 0f,
                     z = -6f,
-                    dialogue = "Welcome back, Wizard! I can train you in spells from all seven schools, or guide you across Silverhorn Glade, Emberforge Bastion, Frostvault Citadel, and the Celestial Observatory.",
+                    dialogue = "Welcome back, Wizard! Train spells across all 7 schools or step through the Astral Gate to explore 12 realms and visit your private Castle!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 0)
                 ),
                 WorldNpc(
                     id = "npc_elik",
                     name = "Orin Brassbeard",
-                    role = "Exchange Gear & Pet Merchant",
+                    role = "Grand Exchange Merchant",
                     school = MagicSchool.MYTH,
                     x = -7.5f,
                     z = 4.5f,
-                    dialogue = "Finest helms, volcanic ashplate, astral staves, and enchanted companions in the Reach! Gear up before challenging higher realms.",
+                    dialogue = "Buy School-Specific Sovereign Gear, Mastery Pins for cross-training, Castles, Furniture—or sell your extra Treasure Cards and drops for Gold!",
                     opensShop = true,
                     appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 2, hairColorIndex = 3, hatStyleIndex = 2, robeTrimColorIndex = 0)
                 ),
@@ -374,6 +685,28 @@ object WorldData {
             )
         )
 
+        SpiralZone.WIZARD_DORM -> ZoneContent(
+            buildings = emptyList(),
+            npcs = listOf(
+                WorldNpc(
+                    id = "npc_steward",
+                    name = "Steward Pip",
+                    role = "Estate Curator & Architect",
+                    school = MagicSchool.BALANCE,
+                    x = 0f,
+                    z = -7.5f,
+                    dialogue = "Welcome home! Arrange dropped or purchased Furniture around your Dorm or Castle, or swap Castles anytime.",
+                    opensHousing = true,
+                    appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 4, hairColorIndex = 2, hatStyleIndex = 2, robeTrimColorIndex = 0)
+                )
+            ),
+            enemies = emptyList(),
+            portals = listOf(
+                WorldPortal("portal_dorm_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, 13f, 0f, 2f)
+            ),
+            wisps = emptyList()
+        )
+
         SpiralZone.UNICORN_WAY -> ZoneContent(
             buildings = listOf(
                 WorldBuilding(-14f, -10f, 4.2f, 9f, true, Triple(0.76f, 0.74f, 0.70f), Triple(0.18f, 0.65f, 0.45f)),
@@ -389,7 +722,7 @@ object WorldData {
                     school = MagicSchool.MYTH,
                     x = -3.5f,
                     z = -9f,
-                    dialogue = "Gloom Pixies and Blighted Husks have overrun the meadow! Step onto a glowing Duel Circle to engage them in turn-based spell combat.",
+                    dialogue = "Gloom Pixies and Blighted Husks have overrun the meadow! Step onto a glowing Duel Circle to engage them.",
                     appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 1, hairColorIndex = 5, hatStyleIndex = 0, robeTrimColorIndex = 1)
                 )
             ),
@@ -424,7 +757,7 @@ object WorldData {
                     school = MagicSchool.STORM,
                     x = -8f,
                     z = -4f,
-                    dialogue = "The Abyssal Tidecaller channels immense Storm magic ahead. Beyond this causeway lies the volcanic portal to Emberforge Bastion!",
+                    dialogue = "The Abyssal Tidecaller channels Storm magic ahead. Beyond lies Emberforge Bastion!",
                     appearance = WizardAppearance(skinToneIndex = 4, hairStyleIndex = 4, hairColorIndex = 0, hatStyleIndex = 2, robeTrimColorIndex = 4)
                 )
             ),
@@ -460,7 +793,7 @@ object WorldData {
                     school = MagicSchool.FIRE,
                     x = -4.5f,
                     z = -7f,
-                    dialogue = "The volcanic anvils of Emberforge test every Wizard's resolve! Learn stronger spells from me or visit Frostvault Citadel when you're ready.",
+                    dialogue = "The volcanic anvils of Emberforge test every Wizard's resolve!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 3, hairStyleIndex = 2, hairColorIndex = 6, hatStyleIndex = 1, robeTrimColorIndex = 2)
                 )
@@ -496,7 +829,7 @@ object WorldData {
                     school = MagicSchool.ICE,
                     x = 4.5f,
                     z = -7f,
-                    dialogue = "Chill winds guard the Boreal Archon's throne. Train Frost wards and blades before crossing into the Celestial Observatory.",
+                    dialogue = "Chill winds guard the Boreal Archon's throne. Train Frost wards and high-rank spells!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 1)
                 )
@@ -533,7 +866,7 @@ object WorldData {
                     school = MagicSchool.BALANCE,
                     x = 0f,
                     z = -7.5f,
-                    dialogue = "At the edge of the Astral Reach, the Eclipse Wyrm awakens! Master Rank 6 and 7 spells with me to claim victory.",
+                    dialogue = "Beyond the Observatory lie the newly awakened Outer Realms, starting with Emerald Canopy!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 3, hairColorIndex = 5, hatStyleIndex = 0, robeTrimColorIndex = 0)
                 )
@@ -545,13 +878,226 @@ object WorldData {
             ),
             portals = listOf(
                 WorldPortal("portal_ss_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, -17f, -11f, -2f),
-                WorldPortal("portal_ss_glacier", "Frostvault Citadel", SpiralZone.GLACIER_SPIRE, -16f, 0f, 11f, 0f)
+                WorldPortal("portal_ss_glacier", "Frostvault Citadel", SpiralZone.GLACIER_SPIRE, -16f, 0f, 11f, 0f),
+                WorldPortal("portal_ss_canopy", "Emerald Canopy", SpiralZone.VERDANT_CANOPY, 16f, 0f, 0f, -12f)
             ),
             wisps = listOf(
                 WorldWisp("w_s1", -8f, -4f, true),
                 WorldWisp("w_s2", 8f, -4f, false),
                 WorldWisp("w_s3", -4f, 8f, true),
                 WorldWisp("w_s4", 4f, 8f, false)
+            )
+        )
+
+        SpiralZone.VERDANT_CANOPY -> ZoneContent(
+            buildings = listOf(
+                WorldBuilding(-13f, -12f, 5.2f, 12f, true, Triple(0.46f, 0.56f, 0.42f), Triple(0.14f, 0.74f, 0.42f)),
+                WorldBuilding(13f, -12f, 5.2f, 12f, true, Triple(0.46f, 0.56f, 0.42f), Triple(0.22f, 0.80f, 0.48f)),
+                WorldBuilding(14f, 11f, 5.8f, 13f, true, Triple(0.38f, 0.48f, 0.34f), Triple(0.92f, 0.76f, 0.24f))
+            ),
+            npcs = listOf(
+                WorldNpc(
+                    id = "npc_sylva",
+                    name = "Elder Sylva",
+                    role = "Theurgist Arch-Druid",
+                    school = MagicSchool.LIFE,
+                    x = -5f,
+                    z = -7f,
+                    dialogue = "The ancient boughs stir! Train Emerald Guardians or Rebirth before braving the Elder Mossback.",
+                    opensSpellTrainer = true,
+                    appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 1, hairColorIndex = 2, hatStyleIndex = 1, robeTrimColorIndex = 3)
+                )
+            ),
+            enemies = listOf(
+                WorldEnemySpawn("vc_dryad_1", enemyTemplates.getValue("thorny_dryad"), -5.5f, 3f, 2.2f),
+                WorldEnemySpawn("vc_dryad_2", enemyTemplates.getValue("thorny_dryad"), 5.5f, -2f, 2.0f),
+                WorldEnemySpawn("vc_boss_moss", enemyTemplates.getValue("mossback_golem"), 0f, 11f, 0.6f)
+            ),
+            portals = listOf(
+                WorldPortal("portal_vc_sanctum", "Celestial Observatory", SpiralZone.SUNKEN_SANCTUM, 0f, -17f, 11f, 0f),
+                WorldPortal("portal_vc_dunes", "Sunswept Dunes", SpiralZone.GILDED_DUNES, 16f, 0f, 0f, -12f)
+            ),
+            wisps = listOf(
+                WorldWisp("w_vc1", -8f, 0f, true),
+                WorldWisp("w_vc2", 8f, 2f, false),
+                WorldWisp("w_vc3", 0f, 6f, true)
+            )
+        )
+
+        SpiralZone.GILDED_DUNES -> ZoneContent(
+            buildings = listOf(
+                WorldBuilding(-13f, -12f, 5.8f, 11f, false, Triple(0.84f, 0.70f, 0.40f), Triple(0.96f, 0.78f, 0.24f)),
+                WorldBuilding(13f, -12f, 5.8f, 11f, false, Triple(0.84f, 0.70f, 0.40f), Triple(0.96f, 0.78f, 0.24f)),
+                WorldBuilding(13f, 11f, 6.2f, 15f, true, Triple(0.76f, 0.62f, 0.34f), Triple(0.98f, 0.84f, 0.30f))
+            ),
+            npcs = listOf(
+                WorldNpc(
+                    id = "npc_kael",
+                    name = "Vizier Kael",
+                    role = "Sorcerer of the Gilded Oasis",
+                    school = MagicSchool.BALANCE,
+                    x = 5f,
+                    z = -7f,
+                    dialogue = "The Sunscarab Lord guards ancient pyramid relics. Arm yourself with a Balance or Mastery Pin!",
+                    opensSpellTrainer = true,
+                    appearance = WizardAppearance(skinToneIndex = 3, hairStyleIndex = 0, hairColorIndex = 0, hatStyleIndex = 1, robeTrimColorIndex = 0)
+                )
+            ),
+            enemies = listOf(
+                WorldEnemySpawn("gd_sphinx_1", enemyTemplates.getValue("dune_sphinx"), -5.5f, 3f, 2.0f),
+                WorldEnemySpawn("gd_sphinx_2", enemyTemplates.getValue("dune_sphinx"), 6f, 2f, 2.0f),
+                WorldEnemySpawn("gd_boss_scarab", enemyTemplates.getValue("sunscarab_lord"), 0f, 11.5f, 0.6f)
+            ),
+            portals = listOf(
+                WorldPortal("portal_gd_canopy", "Emerald Canopy", SpiralZone.VERDANT_CANOPY, 0f, -17f, 11f, 0f),
+                WorldPortal("portal_gd_foundry", "Gearwork Foundry", SpiralZone.CLOCKWORK_FOUNDRY, 16f, 0f, 0f, -12f)
+            ),
+            wisps = listOf(
+                WorldWisp("w_gd1", -7f, -3f, true),
+                WorldWisp("w_gd2", 7f, -3f, false),
+                WorldWisp("w_gd3", -4f, 9f, true)
+            )
+        )
+
+        SpiralZone.CLOCKWORK_FOUNDRY -> ZoneContent(
+            buildings = listOf(
+                WorldBuilding(-13f, -12f, 5.4f, 14f, true, Triple(0.56f, 0.42f, 0.24f), Triple(0.88f, 0.68f, 0.26f)),
+                WorldBuilding(13f, -12f, 5.4f, 14f, true, Triple(0.42f, 0.36f, 0.32f), Triple(0.45f, 0.78f, 0.96f)),
+                WorldBuilding(-13f, 11f, 5.2f, 8.5f, false, Triple(0.48f, 0.38f, 0.26f), Triple(0.92f, 0.56f, 0.20f))
+            ),
+            npcs = listOf(
+                WorldNpc(
+                    id = "npc_bram",
+                    name = "Artificer Bram",
+                    role = "Chrono Conjurer & Tinkerer",
+                    school = MagicSchool.MYTH,
+                    x = -5f,
+                    z = -7f,
+                    dialogue = "The Clockwork Overlord holds Mythic & Fire Sovereign Wands—and rarely yields the Grand Gearwork Observatory Castle!",
+                    opensSpellTrainer = true,
+                    appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 2, hairColorIndex = 1, hatStyleIndex = 2, robeTrimColorIndex = 0)
+                )
+            ),
+            enemies = listOf(
+                WorldEnemySpawn("cf_auto_1", enemyTemplates.getValue("brass_automaton"), -5.5f, 2.5f, 2.2f),
+                WorldEnemySpawn("cf_auto_2", enemyTemplates.getValue("brass_automaton"), 5.5f, 2.5f, 2.2f),
+                WorldEnemySpawn("cf_boss_overlord", enemyTemplates.getValue("clockwork_overlord"), 0f, 12f, 0.6f)
+            ),
+            portals = listOf(
+                WorldPortal("portal_cf_dunes", "Sunswept Dunes", SpiralZone.GILDED_DUNES, 0f, -17f, 11f, 0f),
+                WorldPortal("portal_cf_shadow", "Gloommarsh Keep", SpiralZone.SHADOWFEN_NECROPOLIS, 16f, 0f, 0f, -12f)
+            ),
+            wisps = listOf(
+                WorldWisp("w_cf1", -8f, -1f, true),
+                WorldWisp("w_cf2", 8f, -1f, false),
+                WorldWisp("w_cf3", 0f, 6f, true)
+            )
+        )
+
+        SpiralZone.SHADOWFEN_NECROPOLIS -> ZoneContent(
+            buildings = listOf(
+                WorldBuilding(-13f, -12f, 5.2f, 14f, true, Triple(0.22f, 0.24f, 0.34f), Triple(0.48f, 0.26f, 0.72f)),
+                WorldBuilding(13f, -12f, 5.2f, 14f, true, Triple(0.22f, 0.24f, 0.34f), Triple(0.22f, 0.82f, 0.48f)),
+                WorldBuilding(13f, 11f, 5.8f, 15f, true, Triple(0.18f, 0.20f, 0.28f), Triple(0.74f, 0.36f, 0.96f))
+            ),
+            npcs = listOf(
+                WorldNpc(
+                    id = "npc_vesper",
+                    name = "Archivist Vesper",
+                    role = "Necromancy Lorekeeper",
+                    school = MagicSchool.DEATH,
+                    x = 5f,
+                    z = -7f,
+                    dialogue = "Dread Lich rules this misty necropolis. Pair Death drain spells with Hex Gambit to endure!",
+                    opensSpellTrainer = true,
+                    appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 4, hairColorIndex = 0, hatStyleIndex = 0, robeTrimColorIndex = 4)
+                )
+            ),
+            enemies = listOf(
+                WorldEnemySpawn("sf_banshee_1", enemyTemplates.getValue("marsh_banshee"), -5.5f, 3f, 2.2f),
+                WorldEnemySpawn("sf_banshee_2", enemyTemplates.getValue("marsh_banshee"), 5.5f, -2f, 2.0f),
+                WorldEnemySpawn("sf_boss_lich", enemyTemplates.getValue("dread_lich"), 0f, 12f, 0.6f)
+            ),
+            portals = listOf(
+                WorldPortal("portal_sf_foundry", "Gearwork Foundry", SpiralZone.CLOCKWORK_FOUNDRY, 0f, -17f, 11f, 0f),
+                WorldPortal("portal_sf_thunder", "Stormcrest Isles", SpiralZone.THUNDER_ARCHIPELAGO, 16f, 0f, 0f, -12f)
+            ),
+            wisps = listOf(
+                WorldWisp("w_sf1", -7f, 0f, true),
+                WorldWisp("w_sf2", 7f, 0f, false),
+                WorldWisp("w_sf3", -4f, 9f, true)
+            )
+        )
+
+        SpiralZone.THUNDER_ARCHIPELAGO -> ZoneContent(
+            buildings = listOf(
+                WorldBuilding(-13f, -12f, 5.2f, 14f, true, Triple(0.24f, 0.28f, 0.48f), Triple(0.45f, 0.88f, 1.0f)),
+                WorldBuilding(13f, -12f, 5.2f, 14f, true, Triple(0.24f, 0.28f, 0.48f), Triple(1.0f, 0.84f, 0.28f)),
+                WorldBuilding(-13f, 11f, 5.6f, 13f, true, Triple(0.20f, 0.24f, 0.42f), Triple(0.65f, 0.34f, 0.98f))
+            ),
+            npcs = listOf(
+                WorldNpc(
+                    id = "npc_captain_tempest",
+                    name = "Captain Tempest",
+                    role = "Diviner Admiral",
+                    school = MagicSchool.STORM,
+                    x = -5f,
+                    z = -7f,
+                    dialogue = "The Storm Leviathan crashes at the cliff's edge! Beyond these isles waits the Aether Zenith.",
+                    opensSpellTrainer = true,
+                    appearance = WizardAppearance(skinToneIndex = 4, hairStyleIndex = 2, hairColorIndex = 5, hatStyleIndex = 2, robeTrimColorIndex = 4)
+                )
+            ),
+            enemies = listOf(
+                WorldEnemySpawn("ta_serpent_1", enemyTemplates.getValue("tempest_serpent"), -5.5f, 3f, 2.2f),
+                WorldEnemySpawn("ta_serpent_2", enemyTemplates.getValue("tempest_serpent"), 5.5f, 2f, 2.0f),
+                WorldEnemySpawn("ta_boss_leviathan", enemyTemplates.getValue("storm_leviathan"), 0f, 12f, 0.6f)
+            ),
+            portals = listOf(
+                WorldPortal("portal_th_shadow", "Gloommarsh Keep", SpiralZone.SHADOWFEN_NECROPOLIS, 0f, -17f, 11f, 0f),
+                WorldPortal("portal_th_aether", "Aether Zenith", SpiralZone.ASTRAL_NEXUS, 16f, 0f, 0f, -12f)
+            ),
+            wisps = listOf(
+                WorldWisp("w_th1", -7f, -2f, true),
+                WorldWisp("w_th2", 7f, -2f, false),
+                WorldWisp("w_th3", 0f, 7f, true)
+            )
+        )
+
+        SpiralZone.ASTRAL_NEXUS -> ZoneContent(
+            buildings = listOf(
+                WorldBuilding(-13f, -12f, 5.4f, 15f, true, Triple(0.28f, 0.24f, 0.56f), Triple(1.0f, 0.84f, 0.26f)),
+                WorldBuilding(13f, -12f, 5.4f, 15f, true, Triple(0.28f, 0.24f, 0.56f), Triple(0.45f, 0.88f, 1.0f)),
+                WorldBuilding(-13f, 11f, 5.4f, 14f, true, Triple(0.24f, 0.20f, 0.48f), Triple(0.84f, 0.42f, 1.0f)),
+                WorldBuilding(13f, 11f, 6.4f, 17f, true, Triple(0.32f, 0.28f, 0.62f), Triple(1.0f, 0.88f, 0.34f))
+            ),
+            npcs = listOf(
+                WorldNpc(
+                    id = "npc_oracle_lyra",
+                    name = "Grand Oracle Lyra",
+                    role = "Archmage of the Zenith",
+                    school = MagicSchool.BALANCE,
+                    x = 0f,
+                    z = -7.5f,
+                    dialogue = "You stand at the crown of the Astral Reach! Vanquish the Celestial Titan to forge your legend.",
+                    opensSpellTrainer = true,
+                    appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 0)
+                )
+            ),
+            enemies = listOf(
+                WorldEnemySpawn("an_weaver_1", enemyTemplates.getValue("eclipse_weaver"), -6.5f, 2f, 2.0f),
+                WorldEnemySpawn("an_archon_1", enemyTemplates.getValue("astral_archon"), 6.5f, 2f, 2.0f),
+                WorldEnemySpawn("an_boss_titan", enemyTemplates.getValue("celestial_titan"), 0f, 12.5f, 0.6f)
+            ),
+            portals = listOf(
+                WorldPortal("portal_an_thunder", "Stormcrest Isles", SpiralZone.THUNDER_ARCHIPELAGO, 0f, -17f, 11f, 0f),
+                WorldPortal("portal_an_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, -16f, 0f, 0f, 2f)
+            ),
+            wisps = listOf(
+                WorldWisp("w_an1", -8f, -5f, true),
+                WorldWisp("w_an2", 8f, -5f, false),
+                WorldWisp("w_an3", -5f, 8f, true),
+                WorldWisp("w_an4", 5f, 8f, false)
             )
         )
     }

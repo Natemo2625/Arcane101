@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.model.AccountSettings
 import com.example.model.MagicSchool
 import com.example.model.SpellCatalog
 import com.example.model.WizardAppearance
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.security.MessageDigest
 
 class WizardRepository(
     private val db: FirebaseFirestore,
@@ -30,16 +32,68 @@ class WizardRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
-    fun observeWizardSave(userId: String): Flow<WizardSave?> = flow {
+    private fun accountSettingsRef(uid: String) =
+        db.collection("users").document(uid).collection("account").document("settings")
+
+    private fun wizardsCol(uid: String) =
+        db.collection("users").document(uid).collection("wizards")
+
+    private fun wizardDocRef(uid: String, wizardId: String) =
+        wizardsCol(uid).document(wizardId)
+
+    /**
+     * Migrates any legacy single-character `/users/{uid}` document from before the 7-slot update
+     * into `/users/{uid}/wizards/slot_1` and creates `/users/{uid}/account/settings` with
+     * `requiresDeletionCode = false` so existing pre-update test accounts can request full deletion
+     * without a security code.
+     */
+    suspend fun ensureAccountMigrated(userId: String) {
+        val uid = requireUserId()
+        if (uid != userId) return
+        val settingsSnap = accountSettingsRef(uid).get().await()
+        if (settingsSnap.exists()) return
+
+        val legacyRef = db.collection("users").document(uid)
+        val legacySnap = legacyRef.get().await()
+        if (legacySnap.exists()) {
+            val legacySave = legacySnap.toObject(
+                WizardSave::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            if (legacySave != null) {
+                val migratedSave = legacySave.copy(
+                    userId = uid,
+                    equippedPinId = legacySave.equippedPinId.ifBlank { "pin_none" },
+                    equippedCastleId = legacySave.equippedCastleId.ifBlank { "castle_dorm" },
+                    ownedCastleIds = legacySave.ownedCastleIds.ifEmpty { listOf("castle_dorm") },
+                    ownedFurnitureIds = legacySave.ownedFurnitureIds.ifEmpty { listOf("furn_rug") },
+                    placedFurnitureIds = legacySave.placedFurnitureIds.ifEmpty { listOf("furn_rug") }
+                )
+                val migratedSettings = AccountSettings(
+                    userId = uid,
+                    requiresDeletionCode = false,
+                    deletionCodeHash = "",
+                    activeWizardId = "slot_1"
+                )
+                val batch = db.batch()
+                batch.set(wizardDocRef(uid, "slot_1"), migratedSave.toCreateMap())
+                batch.set(accountSettingsRef(uid), migratedSettings.toCreateMap())
+                batch.delete(legacyRef)
+                batch.commit().await()
+            }
+        }
+    }
+
+    fun observeAccountSettings(userId: String): Flow<AccountSettings?> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
-        val docRef = db.collection("users").document(uid)
+        val docRef = accountSettingsRef(uid)
         emitAll(
             docRef.snapshots()
                 .map { snapshot ->
                     if (!snapshot.exists()) null
                     else snapshot.toObject(
-                        WizardSave::class.java,
+                        AccountSettings::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
                 }
@@ -57,20 +111,102 @@ class WizardRepository(
         )
     }
 
+    fun observeWizards(userId: String): Flow<List<WizardSave>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val colRef = wizardsCol(uid)
+        emitAll(
+            colRef.snapshots()
+                .map { snap ->
+                    snap.documents.mapNotNull { doc ->
+                        doc.toObject(WizardSave::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?.copy(id = doc.id)
+                    }.sortedBy { it.id }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, colRef.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun selectActiveWizard(userId: String, wizard: WizardSave): Result<Unit> {
+        val path = "users/$userId/account/settings"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Refusing cross-user write." }
+            val settingsRef = accountSettingsRef(uid)
+            val settingsSnap = settingsRef.get().await()
+            val batch = db.batch()
+            if (settingsSnap.exists()) {
+                batch.update(
+                    settingsRef,
+                    mapOf(
+                        "activeWizardId" to wizard.id,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            } else {
+                batch.set(
+                    settingsRef,
+                    AccountSettings(
+                        userId = uid,
+                        requiresDeletionCode = false,
+                        deletionCodeHash = "",
+                        activeWizardId = wizard.id
+                    ).toCreateMap()
+                )
+            }
+            syncPublicWizardInBatch(batch, uid, wizard, zoneName = "Starfall Plaza")
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun createWizard(
         userId: String,
         wizardName: String,
         school: MagicSchool,
-        appearance: WizardAppearance = WizardAppearance()
-    ): Result<Unit> {
+        appearance: WizardAppearance = WizardAppearance(),
+        newAccountDeletionCode: String? = null
+    ): Result<String> {
         val cleanName = wizardName.trim()
-        val path = "users/$userId"
+        val path = "users/$userId/wizards"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
             require(cleanName.length in 2..24) { "Wizard name must be 2 to 24 characters." }
 
+            val existingWizards = wizardsCol(uid).get().await()
+            require(existingWizards.size() < MAX_WIZARDS) { "Maximum of $MAX_WIZARDS wizards reached." }
+
+            val existingIds = existingWizards.documents.map { it.id }.toSet()
+            val slotId = (1..MAX_WIZARDS).map { "slot_$it" }.firstOrNull { !existingIds.contains(it) }
+                ?: "slot_${System.currentTimeMillis()}"
+
+            val settingsRef = accountSettingsRef(uid)
+            val settingsSnap = settingsRef.get().await()
+            if (!settingsSnap.exists()) {
+                val cleanCode = newAccountDeletionCode?.trim().orEmpty()
+                require(cleanCode.length in 4..16) {
+                    "Set a 4-16 character Deletion Security Code for new accounts."
+                }
+            }
+
             val save = WizardSave(
+                id = slotId,
                 userId = uid,
                 wizardName = cleanName,
                 school = school.name,
@@ -88,11 +224,16 @@ class WizardRepository(
                 equippedRobeId = "robe_apprentice",
                 equippedWandId = "wand_ember",
                 equippedPetId = "pet_imp",
+                equippedPinId = "pin_none",
+                equippedCastleId = "castle_dorm",
                 learnedSpellIds = SpellCatalog.starterLearnedFor(school),
                 deckSpellIds = SpellCatalog.starterDeckFor(school),
                 treasureCards = SpellCatalog.starterTreasureCardsFor(school),
                 completedQuestIds = emptyList(),
-                ownedGearIds = listOf("hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp"),
+                ownedGearIds = listOf("hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp", "pin_none"),
+                ownedCastleIds = listOf("castle_dorm"),
+                ownedFurnitureIds = listOf("furn_rug"),
+                placedFurnitureIds = listOf("furn_rug"),
                 skinToneIndex = appearance.skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex).toLong(),
                 hairStyleIndex = appearance.hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex).toLong(),
                 hairColorIndex = appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex).toLong(),
@@ -100,25 +241,32 @@ class WizardRepository(
                 robeTrimColorIndex = appearance.robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex).toLong()
             )
 
-            val publicPayload = mapOf(
-                "userId" to uid,
-                "wizardName" to cleanName,
-                "school" to school.name,
-                "level" to 1L,
-                "wins" to 0L,
-                "statusText" to "New Initiate in Starfall Plaza!",
-                "currentZone" to "Starfall Plaza",
-                "lookingForSocial" to true,
-                "featuredTcCount" to save.treasureCards.size.toLong(),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-
+            val publicSnap = db.collection("public_wizards").document(uid).get().await()
             val batch = db.batch()
-            batch.set(db.collection("users").document(uid), save.toCreateMap())
-            batch.set(db.collection("public_wizards").document(uid), publicPayload)
+            batch.set(wizardDocRef(uid, slotId), save.toCreateMap())
+            if (!settingsSnap.exists()) {
+                val hash = sha256(newAccountDeletionCode!!.trim())
+                batch.set(
+                    settingsRef,
+                    AccountSettings(
+                        userId = uid,
+                        requiresDeletionCode = true,
+                        deletionCodeHash = hash,
+                        activeWizardId = slotId
+                    ).toCreateMap()
+                )
+            } else {
+                batch.update(
+                    settingsRef,
+                    mapOf(
+                        "activeWizardId" to slotId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            writePublicWizardDoc(batch, uid, save, exists = publicSnap.exists())
             batch.commit().await()
-            Result.success(Unit)
+            Result.success(slotId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -127,15 +275,58 @@ class WizardRepository(
         }
     }
 
+    suspend fun deleteWizard(userId: String, wizardId: String): Result<Unit> {
+        val path = "users/$userId/wizards/$wizardId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Refusing cross-user delete." }
+            val allDocs = wizardsCol(uid).get().await().documents
+            val remaining = allDocs.filter { it.id != wizardId }
+            val nextWizard = remaining.firstOrNull()
+                ?.toObject(WizardSave::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?.copy(id = remaining.first().id)
+
+            val settingsRef = accountSettingsRef(uid)
+            val settingsSnap = settingsRef.get().await()
+            val pubSnap = db.collection("public_wizards").document(uid).get().await()
+
+            val batch = db.batch()
+            batch.delete(wizardDocRef(uid, wizardId))
+            if (settingsSnap.exists()) {
+                batch.update(
+                    settingsRef,
+                    mapOf(
+                        "activeWizardId" to (nextWizard?.id ?: ""),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            if (nextWizard != null) {
+                writePublicWizardDoc(batch, uid, nextWizard, exists = pubSnap.exists())
+            } else if (pubSnap.exists()) {
+                batch.delete(db.collection("public_wizards").document(uid))
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateWizardFields(
         userId: String,
+        wizardId: String,
         fields: Map<String, Any>,
         publicPatch: Map<String, Any>? = null
     ): Result<Unit> {
-        val path = "users/$userId"
+        val path = "users/$userId/wizards/$wizardId"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Refusing cross-user write." }
+            require(wizardId.isNotBlank()) { "Missing active wizard slot ID." }
 
             val safePayload = fields.toMutableMap().apply {
                 remove("id")
@@ -144,7 +335,8 @@ class WizardRepository(
                 put("updatedAt", FieldValue.serverTimestamp())
             }
 
-            db.collection("users").document(uid).update(safePayload).await()
+            db.collection("users").document(uid).collection("wizards").document(wizardId)
+                .update(safePayload).await()
 
             if (!publicPatch.isNullOrEmpty()) {
                 val safePublic = publicPatch.toMutableMap().apply {
@@ -153,7 +345,11 @@ class WizardRepository(
                     remove("createdAt")
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
-                db.collection("public_wizards").document(uid).update(safePublic).await()
+                val pubRef = db.collection("public_wizards").document(uid)
+                val pubSnap = pubRef.get().await()
+                if (pubSnap.exists()) {
+                    pubRef.update(safePublic).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -175,19 +371,202 @@ class WizardRepository(
             check(uid == userId) { "Refusing cross-user write." }
             val trimmed = statusText.trim().take(100)
             val zone = currentZone.trim().take(40).ifBlank { "Starfall Plaza" }
-            db.collection("public_wizards").document(uid).update(
-                mapOf(
-                    "statusText" to trimmed,
-                    "currentZone" to zone,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val pubRef = db.collection("public_wizards").document(uid)
+            if (pubRef.get().await().exists()) {
+                pubRef.update(
+                    mapOf(
+                        "statusText" to trimmed,
+                        "currentZone" to zone,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun requestFullDataDeletion(
+        userId: String,
+        enteredSecurityCode: String?
+    ): Result<Long> {
+        val path = "users/$userId/account/settings"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val settingsRef = accountSettingsRef(uid)
+            val snap = settingsRef.get().await()
+            val nowMs = System.currentTimeMillis()
+            val scheduledMs = nowMs + DELETION_DELAY_MS
+
+            if (snap.exists()) {
+                val settings = snap.toObject(AccountSettings::class.java)
+                    ?: AccountSettings(userId = uid)
+                if (settings.requiresDeletionCode) {
+                    val code = enteredSecurityCode?.trim().orEmpty()
+                    require(code.isNotEmpty() && sha256(code) == settings.deletionCodeHash) {
+                        "Invalid Security Code. Please check the code you set when enrolling."
+                    }
+                }
+                settingsRef.update(
+                    mapOf(
+                        "deletionRequestedAtMs" to nowMs,
+                        "deletionScheduledForMs" to scheduledMs,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                // Pre-update account with no settings document yet: no code required.
+                val newSettings = AccountSettings(
+                    userId = uid,
+                    requiresDeletionCode = false,
+                    deletionCodeHash = "",
+                    deletionRequestedAtMs = nowMs,
+                    deletionScheduledForMs = scheduledMs,
+                    activeWizardId = ""
+                )
+                settingsRef.set(newSettings.toCreateMap()).await()
+            }
+            Result.success(scheduledMs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun cancelFullDataDeletion(userId: String): Result<Unit> {
+        val path = "users/$userId/account/settings"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val ref = accountSettingsRef(uid)
+            if (ref.get().await().exists()) {
+                ref.update(
+                    mapOf(
+                        "deletionRequestedAtMs" to null,
+                        "deletionScheduledForMs" to null,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Permanently deletes all user data across private wizard slots, account settings,
+     * legacy root user doc, public profile, chat messages, friendships, bazaar offers, and trades.
+     */
+    suspend fun executeExpiredAccountDeletion(userId: String): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+
+            val refsToDelete = mutableListOf<com.google.firebase.firestore.DocumentReference>()
+
+            wizardsCol(uid).get().await().documents.forEach { refsToDelete.add(it.reference) }
+            db.collection("users").document(uid).collection("account").get().await().documents
+                .forEach { refsToDelete.add(it.reference) }
+
+            val legacyRef = db.collection("users").document(uid)
+            if (legacyRef.get().await().exists()) refsToDelete.add(legacyRef)
+
+            val publicRef = db.collection("public_wizards").document(uid)
+            if (publicRef.get().await().exists()) refsToDelete.add(publicRef)
+
+            db.collection("commons_messages").whereEqualTo("authorId", uid).get().await().documents
+                .forEach { refsToDelete.add(it.reference) }
+            db.collection("friendships").whereArrayContains("participantIds", uid).get().await().documents
+                .forEach { refsToDelete.add(it.reference) }
+            db.collection("bazaar_offers").whereEqualTo("sellerId", uid).get().await().documents
+                .forEach { refsToDelete.add(it.reference) }
+            db.collection("trades").whereArrayContains("participantIds", uid).get().await().documents
+                .forEach { refsToDelete.add(it.reference) }
+
+            refsToDelete.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it) }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun syncPublicWizardInBatch(
+        batch: com.google.firebase.firestore.WriteBatch,
+        uid: String,
+        wizard: WizardSave,
+        zoneName: String
+    ) {
+        val pubSnap = db.collection("public_wizards").document(uid).get().await()
+        writePublicWizardDoc(batch, uid, wizard, exists = pubSnap.exists(), zoneName = zoneName)
+    }
+
+    private fun writePublicWizardDoc(
+        batch: com.google.firebase.firestore.WriteBatch,
+        uid: String,
+        wizard: WizardSave,
+        exists: Boolean,
+        zoneName: String = "Starfall Plaza"
+    ) {
+        val ref = db.collection("public_wizards").document(uid)
+        if (exists) {
+            batch.update(
+                ref,
+                mapOf(
+                    "wizardName" to wizard.wizardName,
+                    "school" to wizard.school,
+                    "level" to wizard.level,
+                    "wins" to wizard.wins,
+                    "statusText" to "Exploring $zoneName",
+                    "featuredTcCount" to wizard.treasureCards.size.toLong(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        } else {
+            batch.set(
+                ref,
+                mapOf(
+                    "userId" to uid,
+                    "wizardName" to wizard.wizardName,
+                    "school" to wizard.school,
+                    "level" to wizard.level,
+                    "wins" to wizard.wins,
+                    "statusText" to "Exploring $zoneName",
+                    "currentZone" to zoneName,
+                    "lookingForSocial" to true,
+                    "featuredTcCount" to wizard.treasureCards.size.toLong(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+    }
+
+    companion object {
+        const val MAX_WIZARDS = 7
+        const val DELETION_DELAY_MS = 86_400_000L
+
+        fun sha256(input: String): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
         }
     }
 }

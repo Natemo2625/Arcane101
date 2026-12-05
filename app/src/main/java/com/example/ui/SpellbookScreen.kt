@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -42,8 +40,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
@@ -63,8 +59,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.CastleItem
+import com.example.model.FurnitureItem
 import com.example.model.GearItem
-import com.example.model.GearRarity
 import com.example.model.GearSlot
 import com.example.model.MagicSchool
 import com.example.model.SpellCatalog
@@ -84,6 +81,13 @@ fun SpellbookScreen(
     onRemoveSpellCopy: (String) -> Unit,
     onLearnSpell: (SpellDef) -> Unit,
     onBuyOrEquipGear: (GearItem) -> Unit,
+    onBuyOrEquipCastle: (CastleItem) -> Unit = {},
+    onBuyFurniture: (FurnitureItem) -> Unit = {},
+    onTogglePlaceFurniture: (String) -> Unit = {},
+    onSellGear: (String) -> Unit = {},
+    onSellTreasureCard: (String) -> Unit = {},
+    onSellFurniture: (String) -> Unit = {},
+    onSellCastle: (String) -> Unit = {},
     onBackToWorld: () -> Unit,
     onOpenSocialHub: () -> Unit
 ) {
@@ -96,7 +100,8 @@ fun SpellbookScreen(
         "Deck (${wizard.deckSpellIds.size}/40)",
         "Train Spells",
         "Treasure (${wizard.treasureCards.size})",
-        "Gear & Stats",
+        "Gear & Pins",
+        "Castles & Housing",
         "Quests"
     )
 
@@ -106,12 +111,12 @@ fun SpellbookScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
-                    .statusBarsPadding()
+                    .safeDrawingPadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onBackToWorld) {
@@ -123,15 +128,33 @@ fun SpellbookScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Wizard Spellbook",
-                            style = MaterialTheme.typography.headlineMedium,
+                            text = "${wizard.wizardName}'s Spellbook",
+                            style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = "Lv.${wizard.level} ${wizard.magicSchool.displayName} • ${wizard.xp}/${wizard.level * 180} XP • ${wizard.gold}g",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onBackToWorld,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Filled.Explore, contentDescription = "Explore 3D", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("3D World", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenSocialHub,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Filled.Groups, contentDescription = "Social Hub", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Social Hub", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
 
@@ -149,47 +172,21 @@ fun SpellbookScreen(
                     }
                 }
             }
-        },
-        bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.background,
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                modifier = Modifier.navigationBarsPadding()
-            ) {
-                NavigationBarItem(
-                    selected = false,
-                    onClick = onBackToWorld,
-                    icon = { Icon(Icons.Filled.Explore, contentDescription = "3D World") },
-                    label = { Text("Explore 3D") }
-                )
-                NavigationBarItem(
-                    selected = true,
-                    onClick = {},
-                    icon = { Icon(Icons.Filled.AutoStories, contentDescription = "Spellbook") },
-                    label = { Text("Spellbook") }
-                )
-                NavigationBarItem(
-                    selected = false,
-                    onClick = onOpenSocialHub,
-                    icon = { Icon(Icons.Filled.Groups, contentDescription = "Social Hub") },
-                    label = { Text("Social Hub") }
-                )
-            }
         }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             when (selectedTab) {
                 0 -> {
                     item {
                         Text(
                             text = "Tap + or - to customize your active combat deck (up to 4 copies per spell).",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -204,22 +201,22 @@ fun SpellbookScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
+                                    .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(34.dp)
                                         .clip(CircleShape)
                                         .background(spell.school.primaryColor),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("${spell.pipCost}", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                    Text("${spell.pipCost}", style = MaterialTheme.typography.titleSmall, color = Color.White)
                                 }
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(spell.name, style = MaterialTheme.typography.titleMedium, color = spell.school.accentColor)
-                                    Text("${spell.accuracy}% Acc • ${spell.description}", style = MaterialTheme.typography.bodyMedium)
+                                    Text("${spell.accuracy}% Acc • ${spell.description}", style = MaterialTheme.typography.bodySmall)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
@@ -248,10 +245,10 @@ fun SpellbookScreen(
 
                 1 -> {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "Arcane Spell Academy — Train spells from your own school (50% tuition discount) or cross-train spells from any other school!",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Arcane Spell Academy — Train spells from your own school (50% tuition discount) or cross-train any school! Equip a Mastery Pin to convert Power Pips & Gear Damage for a cross-trained school.",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -307,14 +304,21 @@ fun SpellbookScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(14.dp),
+                                        .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(Icons.Filled.Style, contentDescription = tc.name, tint = AstralGold)
-                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text("${tc.name} x$qty", style = MaterialTheme.typography.titleMedium, color = AstralGold)
-                                        Text("${tc.pipCost} Pip • ${tc.accuracy}% Acc • ${tc.description}", style = MaterialTheme.typography.bodyMedium)
+                                        Text("${tc.pipCost} Pip • ${tc.accuracy}% Acc • ${tc.description}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    OutlinedButton(
+                                        onClick = { onSellTreasureCard(tcId) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Sell +${tc.sellGold}g")
                                     }
                                 }
                             }
@@ -324,21 +328,29 @@ fun SpellbookScreen(
 
                 3 -> {
                     item {
+                        val equippedPin = SpellCatalog.getGear(wizard.equippedPinId)
                         Card(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text("Wizard Combat Stats", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                                Text("Health: ${wizard.currentHp}/${wizard.maxHp} • Mana: ${wizard.currentMana}/${wizard.maxMana}")
-                                Text("Power Pip Chance: ${wizard.powerPipChance}% • Bonus Accuracy: +${wizard.accuracyBonus}%")
-                                Text("Duels Won: ${wizard.wins} • Gold: ${wizard.gold}", color = AstralGold)
+                                Text("Wizard Combat Stats & Attunement", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                Text("HP: ${wizard.currentHp}/${wizard.maxHp} • Mana: ${wizard.currentMana}/${wizard.maxMana} • PP: ${wizard.powerPipChance}% • Acc: +${wizard.accuracyBonus}%")
+                                Text(
+                                    text = if (equippedPin.masterySchool != null) {
+                                        "Mastery Pin Active: ${equippedPin.name} (Cross-school Power Pips & School Gear boosted for ${equippedPin.masterySchool.displayName}!)"
+                                    } else {
+                                        "Mastery Pin: None attached (Buy a Mastery Pin below to cross-train with full Power Pip & Gear scaling!)"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ManaCyan
+                                )
                             }
                         }
                     }
@@ -355,7 +367,7 @@ fun SpellbookScreen(
                                 FilterChip(
                                     selected = gearSlotFilter == slot,
                                     onClick = { gearSlotFilter = slot },
-                                    label = { Text(slot.name) }
+                                    label = { Text(if (slot == GearSlot.PIN) "MASTERY PINS" else slot.name) }
                                 )
                             }
                         }
@@ -365,10 +377,12 @@ fun SpellbookScreen(
                         wizard.equippedRobeId,
                         wizard.equippedWandId,
                         wizard.equippedPetId,
+                        wizard.equippedPinId,
                         "hat_apprentice",
                         "robe_apprentice",
                         "wand_ember",
-                        "pet_imp"
+                        "pet_imp",
+                        "pin_none"
                     )).toSet()
                     val filteredGear = SpellCatalog.gearCatalog.filter { gearSlotFilter == null || it.slot == gearSlotFilter }
                     items(filteredGear, key = { it.id }) { gear ->
@@ -376,101 +390,97 @@ fun SpellbookScreen(
                             wizard.equippedHatId,
                             wizard.equippedRobeId,
                             wizard.equippedWandId,
-                            wizard.equippedPetId
+                            wizard.equippedPetId,
+                            wizard.equippedPinId
                         )
                         val isOwned = gear.id in ownedGearIds
-                        val rarityColor = when (gear.rarity) {
-                            GearRarity.MYTHIC -> AstralGold
-                            GearRarity.EPIC -> gear.school.accentColor
-                            GearRarity.RARE -> LifeEmerald
-                            GearRarity.COMMON -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        GearShopItemCard(
+                            gear = gear,
+                            isEquipped = equipped,
+                            isOwned = isOwned,
+                            canAfford = wizard.gold >= gear.goldCost,
+                            onAction = { onBuyOrEquipGear(gear) },
+                            onSell = { onSellGear(gear.id) }
+                        )
+                    }
+                }
+
+                4 -> {
+                    val ownedCastles = (wizard.ownedCastleIds + "castle_dorm").distinct()
+                    item {
+                        Text(
+                            text = "Estates, Boss-Drop Castles & Furnishing (${wizard.placedFurnitureIds.size}/16 placed in room)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AstralGold
+                        )
+                    }
+                    items(SpellCatalog.castleCatalog, key = { it.id }) { castle ->
+                        CastleShopRow(
+                            castle = castle,
+                            isOwned = ownedCastles.contains(castle.id) || castle.isDefault,
+                            isEquipped = wizard.equippedCastleId == castle.id,
+                            canAfford = wizard.gold >= castle.goldCost,
+                            onBuyOrEquip = { onBuyOrEquipCastle(castle) },
+                            onSell = { onSellCastle(castle.id) }
+                        )
+                    }
+                    item {
+                        Text(
+                            text = "Furniture Catalog & Drops (Place/Store your items)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = LifeEmerald
+                        )
+                    }
+                    items(SpellCatalog.furnitureCatalog, key = { it.id }) { furn ->
+                        val ownedQty = wizard.ownedFurnitureIds.count { it == furn.id }
+                        val placedQty = wizard.placedFurnitureIds.count { it == furn.id }
                         Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                            border = BorderStroke(
-                                1.dp,
-                                when {
-                                    equipped -> MaterialTheme.colorScheme.primary
-                                    gear.rarity == GearRarity.MYTHIC -> AstralGold.copy(alpha = 0.7f)
-                                    else -> MaterialTheme.colorScheme.outline
-                                }
-                            )
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
+                                    .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text("${gear.name} (${gear.slot.name})", style = MaterialTheme.typography.titleMedium, color = gear.school.accentColor)
-                                        if (gear.rarity != GearRarity.COMMON) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = rarityColor.copy(alpha = 0.16f)
-                                            ) {
-                                                Text(
-                                                    text = gear.rarity.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = rarityColor,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Text(gear.description, style = MaterialTheme.typography.bodyMedium)
-                                    if (gear.isDropOnly && !isOwned && gear.dropSourceHint.isNotBlank()) {
-                                        Text(gear.dropSourceHint, style = MaterialTheme.typography.labelSmall, color = AstralGold)
+                                    Text(
+                                        text = "${furn.name} (Owned: $ownedQty • Placed: $placedQty)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = furn.school.accentColor
+                                    )
+                                    Text(furn.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (furn.isDropOnly && ownedQty == 0 && furn.dropSourceHint.isNotBlank()) {
+                                        Text(furn.dropSourceHint, style = MaterialTheme.typography.labelSmall, color = AstralGold)
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                when {
-                                    equipped -> {
-                                        Text("Equipped", style = MaterialTheme.typography.labelLarge, color = LifeEmerald)
-                                    }
-                                    isOwned -> {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (ownedQty > 0) {
                                         Button(
-                                            onClick = { onBuyOrEquipGear(gear) },
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary
-                                            )
+                                            onClick = { onTogglePlaceFurniture(furn.id) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                         ) {
-                                            Text("Equip")
+                                            Text(if (placedQty < ownedQty) "Place" else "Store")
                                         }
-                                    }
-                                    gear.isDropOnly -> {
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MaterialTheme.colorScheme.surface
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Lock,
-                                                    contentDescription = "Drop only",
-                                                    tint = AstralGold,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Drop", style = MaterialTheme.typography.labelSmall, color = AstralGold)
-                                            }
-                                        }
-                                    }
-                                    else -> {
                                         OutlinedButton(
-                                            onClick = { onBuyOrEquipGear(gear) },
-                                            enabled = wizard.gold >= gear.goldCost
+                                            onClick = { onSellFurniture(furn.id) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                         ) {
-                                            Text("${gear.goldCost}g")
+                                            Text("Sell +${furn.sellValue}g")
                                         }
+                                    }
+                                    if (!furn.isDropOnly) {
+                                        OutlinedButton(
+                                            onClick = { onBuyFurniture(furn) },
+                                            enabled = wizard.gold >= furn.goldCost,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Buy ${furn.goldCost}g")
+                                        }
+                                    } else if (ownedQty == 0) {
+                                        Text("Drop Only", style = MaterialTheme.typography.labelSmall, color = AstralGold)
                                     }
                                 }
                             }
@@ -478,7 +488,7 @@ fun SpellbookScreen(
                     }
                 }
 
-                4 -> {
+                5 -> {
                     val activeTracked = trackedQuestId
                         ?: SpellCatalog.quests.firstOrNull { !wizard.completedQuestIds.contains(it.id) }?.id
                     items(SpellCatalog.quests) { quest ->
@@ -495,15 +505,16 @@ fun SpellbookScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
+                                    .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(quest.title, style = MaterialTheme.typography.titleLarge, color = if (done) LifeEmerald else MaterialTheme.colorScheme.primary)
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(quest.title, style = MaterialTheme.typography.titleMedium, color = if (done) LifeEmerald else MaterialTheme.colorScheme.primary)
                                     Text("From ${quest.giverName} • Go to ${quest.targetZone.displayName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(quest.objectiveText, style = MaterialTheme.typography.bodyMedium)
+                                    Text(quest.objectiveText, style = MaterialTheme.typography.bodySmall)
                                     val spellBonus = quest.rewardSpellId?.let { " • +Spell: ${SpellCatalog.getSpell(it).name}" } ?: ""
-                                    Text("Reward: ${quest.rewardXp} XP • ${quest.rewardGold} Gold$spellBonus", style = MaterialTheme.typography.labelSmall, color = AstralGold)
+                                    val furnBonus = quest.rewardFurnitureId?.let { " • +Housing: ${SpellCatalog.getFurniture(it).name}" } ?: ""
+                                    Text("Reward: ${quest.rewardXp} XP • ${quest.rewardGold} Gold$spellBonus$furnBonus", style = MaterialTheme.typography.labelSmall, color = AstralGold)
                                 }
                                 if (done) {
                                     Icon(Icons.Filled.CheckCircle, contentDescription = "Completed", tint = LifeEmerald)
@@ -534,7 +545,7 @@ fun SpellTrainerRowCard(
     onTrain: () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         border = BorderStroke(
             1.dp,
@@ -544,23 +555,24 @@ fun SpellTrainerRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
                     .background(spell.school.primaryColor),
                 contentAlignment = Alignment.Center
             ) {
-                Text("${spell.pipCost}", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text("${spell.pipCost}", style = MaterialTheme.typography.titleSmall, color = Color.White)
             }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = spell.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     color = spell.school.accentColor
                 )
                 Text(
@@ -580,12 +592,7 @@ fun SpellTrainerRowCard(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = "Learned",
-                                tint = LifeEmerald,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Icon(Icons.Filled.CheckCircle, contentDescription = "Learned", tint = LifeEmerald, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Learned", style = MaterialTheme.typography.labelSmall, color = LifeEmerald)
                         }
@@ -600,12 +607,7 @@ fun SpellTrainerRowCard(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Lock,
-                                contentDescription = "Requires level ${spell.unlockLevel}",
-                                tint = ManaCyan,
-                                modifier = Modifier.size(14.dp)
-                            )
+                            Icon(Icons.Filled.Lock, contentDescription = "Requires level ${spell.unlockLevel}", tint = ManaCyan, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Lv.${spell.unlockLevel}", style = MaterialTheme.typography.labelSmall, color = ManaCyan)
                         }
@@ -622,17 +624,9 @@ fun SpellTrainerRowCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.testTag("train_spell_${spell.id}")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.AutoFixHigh,
-                            contentDescription = "Train ${spell.name}",
-                            modifier = Modifier.size(15.dp)
-                        )
+                        Icon(Icons.Filled.AutoFixHigh, contentDescription = "Train ${spell.name}", modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Filled.MonetizationOn,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp)
-                        )
+                        Icon(Icons.Filled.MonetizationOn, contentDescription = null, modifier = Modifier.size(13.dp))
                         Text("$cost")
                     }
                 }
@@ -649,13 +643,13 @@ fun EmptyStateCard(title: String, subtitle: String) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(22.dp),
+            modifier = Modifier.padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(Icons.Filled.AutoStories, contentDescription = title, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+            Icon(Icons.Filled.AutoStories, contentDescription = title, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

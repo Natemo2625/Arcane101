@@ -9,6 +9,31 @@ import com.google.firebase.firestore.ServerTimestamp
 
 @Keep
 @IgnoreExtraProperties
+data class AccountSettings(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val requiresDeletionCode: Boolean = false,
+    val deletionCodeHash: String = "",
+    val deletionRequestedAtMs: Long? = null,
+    val deletionScheduledForMs: Long? = null,
+    val activeWizardId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = buildMap {
+        put("userId", userId)
+        put("requiresDeletionCode", requiresDeletionCode)
+        put("deletionCodeHash", deletionCodeHash)
+        if (deletionRequestedAtMs != null) put("deletionRequestedAtMs", deletionRequestedAtMs)
+        if (deletionScheduledForMs != null) put("deletionScheduledForMs", deletionScheduledForMs)
+        put("activeWizardId", activeWizardId)
+        put("createdAt", FieldValue.serverTimestamp())
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
 data class WizardSave(
     @DocumentId val id: String = "",
     val userId: String = "",
@@ -28,11 +53,16 @@ data class WizardSave(
     val equippedRobeId: String = "robe_apprentice",
     val equippedWandId: String = "wand_ember",
     val equippedPetId: String = "pet_imp",
+    val equippedPinId: String = "pin_none",
+    val equippedCastleId: String = "castle_dorm",
     val learnedSpellIds: List<String> = emptyList(),
     val deckSpellIds: List<String> = emptyList(),
     val treasureCards: List<String> = emptyList(),
     val completedQuestIds: List<String> = emptyList(),
     val ownedGearIds: List<String> = emptyList(),
+    val ownedCastleIds: List<String> = listOf("castle_dorm"),
+    val ownedFurnitureIds: List<String> = listOf("furn_rug"),
+    val placedFurnitureIds: List<String> = listOf("furn_rug"),
     val skinToneIndex: Long = 1L,
     val hairStyleIndex: Long = 0L,
     val hairColorIndex: Long = 1L,
@@ -70,11 +100,16 @@ data class WizardSave(
         "equippedRobeId" to equippedRobeId,
         "equippedWandId" to equippedWandId,
         "equippedPetId" to equippedPetId,
+        "equippedPinId" to equippedPinId,
+        "equippedCastleId" to equippedCastleId,
         "learnedSpellIds" to learnedSpellIds,
         "deckSpellIds" to deckSpellIds,
         "treasureCards" to treasureCards,
         "completedQuestIds" to completedQuestIds,
         "ownedGearIds" to ownedGearIds,
+        "ownedCastleIds" to ownedCastleIds,
+        "ownedFurnitureIds" to ownedFurnitureIds,
+        "placedFurnitureIds" to placedFurnitureIds,
         "skinToneIndex" to skinToneIndex,
         "hairStyleIndex" to hairStyleIndex,
         "hairColorIndex" to hairColorIndex,

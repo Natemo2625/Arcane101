@@ -3,6 +3,7 @@ package com.example
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import com.example.ui.DuelCombatScreen
 import com.example.ui.SocialHubScreen
 import com.example.ui.SpellbookScreen
 import com.example.ui.WizardCreationScreen
+import com.example.ui.WizardSelectScreen
 import com.example.ui.WorldExplorationScreen
 import com.example.ui.theme.ArcaneTheme
 import com.example.viewmodel.SocialViewModel
@@ -107,8 +109,6 @@ fun AppContent() {
         isSigningOut = true
         scope.launch {
             withContext(NonCancellable) {
-                // Allow AuthenticatedGameHost and its Firestore snapshot listeners to unmount
-                // cleanly while auth.currentUser is still valid before revoking Firebase auth.
                 delay(160L)
                 try {
                     credentialManager.clearCredentialState(ClearCredentialStateRequest())
@@ -186,7 +186,12 @@ private fun AuthenticatedGameHost(
         }
     )
 
+    val accountSettingsState by wizardViewModel.accountSettingsState.collectAsStateWithLifecycle()
+    val wizardsState by wizardViewModel.wizardsState.collectAsStateWithLifecycle()
     val wizardState by wizardViewModel.wizardState.collectAsStateWithLifecycle()
+    val isInWizardSelect by wizardViewModel.isInWizardSelect.collectAsStateWithLifecycle()
+    val isCreatingWizard by wizardViewModel.isCreatingWizard.collectAsStateWithLifecycle()
+
     val activeDuel by wizardViewModel.activeDuel.collectAsStateWithLifecycle()
     val bannerMessage by wizardViewModel.bannerMessage.collectAsStateWithLifecycle()
     val isBusy by wizardViewModel.isBusy.collectAsStateWithLifecycle()
@@ -221,8 +226,27 @@ private fun AuthenticatedGameHost(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { _ ->
-        when (val ws = wizardState) {
-            UiState.Loading -> {
+        val wizListRes = wizardsState
+        val settingsRes = accountSettingsState
+
+        when {
+            wizListRes is UiState.Error -> {
+                ProfileErrorScreen(
+                    message = wizListRes.message,
+                    onRetry = { wizardViewModel.retryObserve() },
+                    onSignOut = onRequestSignOut
+                )
+            }
+
+            settingsRes is UiState.Error -> {
+                ProfileErrorScreen(
+                    message = settingsRes.message,
+                    onRetry = { wizardViewModel.retryObserve() },
+                    onSignOut = onRequestSignOut
+                )
+            }
+
+            wizListRes is UiState.Loading || settingsRes is UiState.Loading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -234,50 +258,43 @@ private fun AuthenticatedGameHost(
                 }
             }
 
-            is UiState.Error -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Unable to load your Wizard profile",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(text = ws.message, style = MaterialTheme.typography.bodyMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
-                                onClick = { wizardViewModel.retryObserve() },
-                                modifier = Modifier.testTag("retry_profile_button")
-                            ) {
-                                Text("Retry")
-                            }
-                            OutlinedButton(
-                                onClick = onRequestSignOut,
-                                modifier = Modifier.testTag("error_sign_out_button")
-                            ) {
-                                Text("Sign Out")
-                            }
-                        }
-                    }
-                }
-            }
+            wizListRes is UiState.Success && settingsRes is UiState.Success -> {
+                val wizards = wizListRes.data
+                val settings = settingsRes.data
+                val activeWizard = (wizardState as? UiState.Success)?.data ?: wizards.firstOrNull()
 
-            is UiState.Success -> {
-                val wizard = ws.data
-                if (wizard == null) {
+                if (wizards.isEmpty() || isCreatingWizard) {
+                    BackHandler(enabled = isCreatingWizard && wizards.isNotEmpty()) {
+                        wizardViewModel.cancelCreateWizard()
+                    }
                     WizardCreationScreen(
+                        requiresDeletionCodeSetup = (settings == null),
+                        canCancel = wizards.isNotEmpty(),
                         isBusy = isBusy,
                         errorBanner = bannerMessage,
-                        onCreateWizard = { name, school, appearance ->
-                            wizardViewModel.createWizard(name, school, appearance)
-                        }
+                        onCreateWizard = { name, school, appearance, deletionCode ->
+                            wizardViewModel.createWizard(name, school, appearance, deletionCode)
+                        },
+                        onCancel = { wizardViewModel.cancelCreateWizard() },
+                        onSignOut = onRequestSignOut
+                    )
+                } else if (isInWizardSelect || activeWizard == null) {
+                    WizardSelectScreen(
+                        wizards = wizards,
+                        selectedWizard = activeWizard,
+                        accountSettings = settings,
+                        isBusy = isBusy,
+                        onHighlightWizard = { id -> wizardViewModel.highlightWizard(id) },
+                        onPlayWizard = { wiz ->
+                            currentTab = GameTab.WORLD
+                            wizardViewModel.selectWizardAndPlay(wiz)
+                        },
+                        onCreateNewWizard = { wizardViewModel.openCreateNewWizard() },
+                        onDeleteWizard = { wiz -> wizardViewModel.deleteWizard(wiz) },
+                        onRequestFullDeletion = { code -> wizardViewModel.requestFullDataDeletion(code) },
+                        onCancelFullDeletion = { wizardViewModel.cancelFullDataDeletion() },
+                        onExecuteExpiredDeletion = { wizardViewModel.executeExpiredDeletionNow() },
+                        onSignOut = onRequestSignOut
                     )
                 } else {
                     val duel = activeDuel
@@ -296,7 +313,7 @@ private fun AuthenticatedGameHost(
                     } else {
                         when (currentTab) {
                             GameTab.WORLD -> WorldExplorationScreen(
-                                wizard = wizard,
+                                wizard = activeWizard,
                                 worldState = wizardViewModel.worldState,
                                 trackedQuestId = trackedQuestId,
                                 onSelectTrackedQuest = { qId -> wizardViewModel.selectTrackedQuest(qId) },
@@ -306,53 +323,108 @@ private fun AuthenticatedGameHost(
                                 onZoneChanged = { zone -> wizardViewModel.onZoneChanged(zone) },
                                 onStartDuel = { enemy -> wizardViewModel.startDuel(enemy) },
                                 onBuyGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
+                                onBuyOrEquipCastle = { castle -> wizardViewModel.buyOrEquipCastle(castle) },
+                                onBuyFurniture = { furn -> wizardViewModel.buyFurniture(furn) },
+                                onTogglePlaceFurniture = { id -> wizardViewModel.togglePlaceFurniture(id) },
+                                onSellGear = { id -> wizardViewModel.sellGear(id) },
+                                onSellTreasureCard = { id -> wizardViewModel.sellTreasureCard(id) },
+                                onSellFurniture = { id -> wizardViewModel.sellFurniture(id) },
+                                onSellCastle = { id -> wizardViewModel.sellCastle(id) },
                                 onRestAtCommons = { wizardViewModel.restAtCommons() },
                                 onOpenSpellbook = { currentTab = GameTab.SPELLBOOK },
                                 onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB },
+                                onSwitchWizard = { wizardViewModel.enterWizardSelect() },
                                 onSignOut = onRequestSignOut
                             )
 
                             GameTab.SPELLBOOK -> SpellbookScreen(
-                                wizard = wizard,
+                                wizard = activeWizard,
                                 trackedQuestId = trackedQuestId,
                                 onSelectTrackedQuest = { qId -> wizardViewModel.selectTrackedQuest(qId) },
                                 onAddSpellCopy = { id -> wizardViewModel.toggleSpellInDeck(id) },
                                 onRemoveSpellCopy = { id -> wizardViewModel.removeOneSpellCopyFromDeck(id) },
                                 onLearnSpell = { spell -> wizardViewModel.learnSpell(spell) },
                                 onBuyOrEquipGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
+                                onBuyOrEquipCastle = { castle -> wizardViewModel.buyOrEquipCastle(castle) },
+                                onBuyFurniture = { furn -> wizardViewModel.buyFurniture(furn) },
+                                onTogglePlaceFurniture = { id -> wizardViewModel.togglePlaceFurniture(id) },
+                                onSellGear = { id -> wizardViewModel.sellGear(id) },
+                                onSellTreasureCard = { id -> wizardViewModel.sellTreasureCard(id) },
+                                onSellFurniture = { id -> wizardViewModel.sellFurniture(id) },
+                                onSellCastle = { id -> wizardViewModel.sellCastle(id) },
                                 onBackToWorld = { currentTab = GameTab.WORLD },
                                 onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB }
                             )
 
                             GameTab.SOCIAL_HUB -> SocialHubScreen(
-                                wizard = wizard,
+                                wizard = activeWizard,
                                 publicWizardsState = publicWizardsState,
                                 commonsMessagesState = commonsMessagesState,
                                 friendshipsState = friendshipsState,
                                 bazaarOffersState = bazaarOffersState,
                                 tradesState = tradesState,
-                                onPostChat = { text, tag -> socialViewModel.postChat(wizard, text, tag) },
-                                onSendFriendRequest = { target -> socialViewModel.sendFriendRequest(wizard, target) },
+                                onPostChat = { text, tag -> socialViewModel.postChat(activeWizard, text, tag) },
+                                onSendFriendRequest = { target -> socialViewModel.sendFriendRequest(activeWizard, target) },
                                 onRespondFriendRequest = { id, accept -> socialViewModel.respondFriendRequest(id, accept) },
                                 onUnfriend = { id -> socialViewModel.unfriend(id) },
                                 onPostBazaarOffer = { offeredId, reqId, price ->
-                                    socialViewModel.postBazaarOffer(wizard, offeredId, reqId, price)
+                                    socialViewModel.postBazaarOffer(activeWizard, offeredId, reqId, price)
                                 },
-                                onClaimBazaarOffer = { offer -> socialViewModel.claimBazaarOffer(wizard, offer) },
-                                onCancelBazaarOffer = { offer -> socialViewModel.cancelBazaarOffer(wizard, offer) },
+                                onClaimBazaarOffer = { offer -> socialViewModel.claimBazaarOffer(activeWizard, offer) },
+                                onCancelBazaarOffer = { offer -> socialViewModel.cancelBazaarOffer(activeWizard, offer) },
                                 onStartLiveTrade = { target, cards, gold ->
-                                    socialViewModel.startTrade(wizard, target, cards, gold)
+                                    socialViewModel.startTrade(activeWizard, target, cards, gold)
                                 },
                                 onUpdateLiveTrade = { session, cards, gold ->
                                     socialViewModel.updateTradeOffer(session, cards, gold)
                                 },
-                                onAcceptLiveTrade = { session -> socialViewModel.acceptTrade(wizard, session) },
+                                onAcceptLiveTrade = { session -> socialViewModel.acceptTrade(activeWizard, session) },
                                 onCancelLiveTrade = { id -> socialViewModel.cancelTrade(id) },
                                 onBackToWorld = { currentTab = GameTab.WORLD },
                                 onOpenSpellbook = { currentTab = GameTab.SPELLBOOK }
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileErrorScreen(
+    message: String,
+    onRetry: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Unable to load your Wizard profile",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.error
+            )
+            Text(text = message, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.testTag("retry_profile_button")
+                ) {
+                    Text("Retry")
+                }
+                OutlinedButton(
+                    onClick = onSignOut,
+                    modifier = Modifier.testTag("error_sign_out_button")
+                ) {
+                    Text("Sign Out")
                 }
             }
         }

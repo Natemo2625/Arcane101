@@ -21,17 +21,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Castle
+import androidx.compose.material.icons.filled.Chair
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Favorite
@@ -77,6 +82,7 @@ import com.example.model.SpellKind
 import com.example.ui.theme.AstralGold
 import com.example.ui.theme.HealthCrimson
 import com.example.ui.theme.LifeEmerald
+import com.example.ui.theme.ManaCyan
 import com.example.world3d.SpiralWorldRenderer
 import com.example.world3d.WorldGameState
 import kotlinx.coroutines.delay
@@ -144,16 +150,16 @@ fun DuelCombatScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Subtle vignette for HUD legibility
+        // Subtle vignette for HUD legibility while keeping the 3D stage clear
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.58f),
                             Color.Transparent,
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.88f)
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.85f)
                         )
                     )
                 )
@@ -162,130 +168,139 @@ fun DuelCombatScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .safeDrawingPadding()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // TOP: Enemy Plate & Round Counter
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            // TOP LANDSCAPE ROW: Round Badge + Enemy Plate + Flee Button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
-                    ) {
-                        Text(
-                            text = "Round ${duel.round}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
+                    Text(
+                        text = "Round ${duel.round}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
 
-                    OutlinedButton(
-                        onClick = { onExitDuel(true) },
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("flee_duel_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.DirectionsRun,
-                            contentDescription = "Flee Duel",
-                            modifier = Modifier.size(16.dp)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    duel.enemies.forEachIndexed { idx, enemy ->
+                        val targetHighlight = duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING
+                        CombatantPlate(
+                            combatant = enemy,
+                            isTargetedHighlight = targetHighlight,
+                            isHitFlashing = enemyTargetImpact && latestFx != null && latestFx.fromPlayer && !latestFx.isHeal,
+                            onClick = { if (targetHighlight) onTargetEnemy(idx) },
+                            modifier = Modifier.testTag("enemy_plate_$idx")
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Flee", style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
-                duel.enemies.forEachIndexed { idx, enemy ->
-                    val targetHighlight = duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING
-                    CombatantPlate(
-                        combatant = enemy,
-                        isTargetedHighlight = targetHighlight,
-                        isHitFlashing = enemyTargetImpact && latestFx != null && latestFx.fromPlayer && !latestFx.isHeal,
-                        onClick = { if (targetHighlight) onTargetEnemy(idx) },
-                        modifier = Modifier.testTag("enemy_plate_$idx")
+                OutlinedButton(
+                    onClick = { onExitDuel(true) },
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("flee_duel_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DirectionsRun,
+                        contentDescription = "Flee Duel",
+                        modifier = Modifier.size(16.dp)
                     )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Flee", style = MaterialTheme.typography.labelSmall)
                 }
             }
 
-            // CENTER: Animated Spell Banner, Synced Hit Impact Callout & Recent Log
+            // CENTER: Animated Spell Banner & Hit Impact Callout
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val fx = duel.lastFx
-                AnimatedVisibility(
-                    visible = fx != null,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(180))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (fx != null) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (fx.fizzled) MaterialTheme.colorScheme.error.copy(alpha = 0.9f)
-                            else fx.school.primaryColor.copy(alpha = 0.92f),
-                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.65f))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                    AnimatedVisibility(
+                        visible = fx != null,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(180))
+                    ) {
+                        if (fx != null) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (fx.fizzled) MaterialTheme.colorScheme.error.copy(alpha = 0.9f)
+                                else fx.school.primaryColor.copy(alpha = 0.92f),
+                                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.65f))
                             ) {
-                                Text(
-                                    text = if (fx.fizzled) "FIZZLE!" else fx.spellName,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = fx.summaryText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White
-                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = if (fx.fizzled) "FIZZLE!" else fx.spellName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = fx.summaryText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                AnimatedVisibility(
-                    visible = impactVisible && fx != null,
-                    enter = scaleIn(initialScale = 0.55f, animationSpec = tween(160)) + fadeIn(tween(120)),
-                    exit = scaleOut(targetScale = 1.15f, animationSpec = tween(200)) + fadeOut(tween(200))
-                ) {
-                    if (fx != null) {
-                        val badgeLabel = when {
-                            fx.fizzled -> "FIZZLE!"
-                            fx.isHeal -> "+${fx.amount} HP!"
-                            fx.amount > 0 -> "-${fx.amount} HP!"
-                            fx.spellKind == SpellKind.BLADE -> "CHARM ACTIVE!"
-                            fx.spellKind == SpellKind.SHIELD -> "WARD RAISED!"
-                            fx.spellKind == SpellKind.TRAP -> "TRAP SET!"
-                            else -> "HEXED!"
-                        }
-                        val badgeColor = when {
-                            fx.fizzled -> MaterialTheme.colorScheme.error
-                            fx.isHeal -> LifeEmerald
-                            fx.amount > 0 -> HealthCrimson
-                            else -> AstralGold
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = badgeColor.copy(alpha = 0.96f),
-                            border = BorderStroke(2.dp, Color.White)
-                        ) {
-                            Text(
-                                text = badgeLabel,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
-                            )
+                    AnimatedVisibility(
+                        visible = impactVisible && fx != null,
+                        enter = scaleIn(initialScale = 0.55f, animationSpec = tween(160)) + fadeIn(tween(120)),
+                        exit = scaleOut(targetScale = 1.15f, animationSpec = tween(200)) + fadeOut(tween(200))
+                    ) {
+                        if (fx != null) {
+                            val badgeLabel = when {
+                                fx.fizzled -> "FIZZLE!"
+                                fx.isHeal -> "+${fx.amount} HP!"
+                                fx.amount > 0 -> "-${fx.amount} HP!"
+                                fx.spellKind == SpellKind.BLADE -> "CHARM ACTIVE!"
+                                fx.spellKind == SpellKind.SHIELD -> "WARD RAISED!"
+                                fx.spellKind == SpellKind.TRAP -> "TRAP SET!"
+                                else -> "HEXED!"
+                            }
+                            val badgeColor = when {
+                                fx.fizzled -> MaterialTheme.colorScheme.error
+                                fx.isHeal -> LifeEmerald
+                                fx.amount > 0 -> HealthCrimson
+                                else -> AstralGold
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = badgeColor.copy(alpha = 0.96f),
+                                border = BorderStroke(2.dp, Color.White)
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -306,85 +321,95 @@ fun DuelCombatScreen(
                     ) {
                         Text(
                             text = prompt,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
                 }
             }
 
-            // BOTTOM: Player Status Plate + Action Controls + 7-Card Hand
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CombatantPlate(
-                    combatant = duel.player,
-                    isTargetedHighlight = false,
-                    isHitFlashing = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal,
-                    onClick = {
-                        if (duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING) {
-                            onTargetEnemy(0)
-                        }
-                    },
-                    modifier = Modifier.testTag("player_plate")
-                )
-
-                // Control strip: Pass / Draw TC / Discard Mode
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // BOTTOM LANDSCAPE ROW: Player Status & Controls (left) + 7-Card Hand (right)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Column(
+                    modifier = Modifier.widthIn(min = 240.dp, max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onPassTurn,
-                        enabled = duel.phase == DuelPhase.PLANNING,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .testTag("pass_turn_button")
-                    ) {
-                        Icon(Icons.Filled.SkipNext, contentDescription = "Pass", modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pass", style = MaterialTheme.typography.labelLarge)
-                    }
+                    CombatantPlate(
+                        combatant = duel.player,
+                        isTargetedHighlight = false,
+                        isHitFlashing = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal,
+                        onClick = {
+                            if (duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING) {
+                                onTargetEnemy(0)
+                            }
+                        },
+                        modifier = Modifier.testTag("player_plate")
+                    )
 
-                    OutlinedButton(
-                        onClick = onDrawTreasureCard,
-                        enabled = duel.phase == DuelPhase.PLANNING && duel.treasureDeck.isNotEmpty(),
-                        modifier = Modifier
-                            .weight(1.1f)
-                            .height(42.dp)
-                            .testTag("draw_tc_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Filled.Style, contentDescription = "Draw Treasure Card", modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("TC (${duel.treasureDeck.size})", style = MaterialTheme.typography.labelLarge)
-                    }
+                        OutlinedButton(
+                            onClick = onPassTurn,
+                            enabled = duel.phase == DuelPhase.PLANNING,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .testTag("pass_turn_button")
+                        ) {
+                            Icon(Icons.Filled.SkipNext, contentDescription = "Pass", modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Pass", style = MaterialTheme.typography.labelSmall)
+                        }
 
-                    Button(
-                        onClick = onToggleDiscard,
-                        enabled = duel.phase == DuelPhase.PLANNING,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (duel.discardMode) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .testTag("discard_mode_button")
-                    ) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = "Discard", modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (duel.discardMode) "Cancel" else "Discard", style = MaterialTheme.typography.labelLarge)
+                        OutlinedButton(
+                            onClick = onDrawTreasureCard,
+                            enabled = duel.phase == DuelPhase.PLANNING && duel.treasureDeck.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .weight(1.05f)
+                                .height(42.dp)
+                                .testTag("draw_tc_button")
+                        ) {
+                            Icon(Icons.Filled.Style, contentDescription = "Draw Treasure Card", modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("TC (${duel.treasureDeck.size})", style = MaterialTheme.typography.labelSmall)
+                        }
+
+                        Button(
+                            onClick = onToggleDiscard,
+                            enabled = duel.phase == DuelPhase.PLANNING,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (duel.discardMode) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .testTag("discard_mode_button")
+                        ) {
+                            Icon(Icons.Filled.DeleteSweep, contentDescription = "Discard", modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(if (duel.discardMode) "Cancel" else "Discard", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
 
-                // Hand of up to 7 Spell Cards
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 2.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(164.dp)
+                        .weight(1f)
+                        .height(140.dp)
                 ) {
                     itemsIndexed(duel.hand) { idx, spell ->
                         val playable = duel.player.availablePipsFor(spell.school) >= spell.pipCost
@@ -407,28 +432,32 @@ fun DuelCombatScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.82f)),
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.84f)),
                 contentAlignment = Alignment.Center
             ) {
                 Card(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(
                         2.dp,
                         if (duel.phase == DuelPhase.VICTORY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     ),
                     modifier = Modifier
+                        .widthIn(max = 560.dp)
                         .fillMaxWidth()
-                        .padding(24.dp)
+                        .padding(20.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier
+                            .padding(20.dp)
+                            .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             text = if (duel.phase == DuelPhase.VICTORY) "VICTORY!" else "DEFEATED",
-                            style = MaterialTheme.typography.displayLarge,
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
                             color = if (duel.phase == DuelPhase.VICTORY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
                         Text(
@@ -437,11 +466,17 @@ fun DuelCombatScreen(
                             } else {
                                 "${duel.enemyTemplate.name} overwhelmed your wards. Head back to the Starfall Fountain to recover!"
                             },
-                            style = MaterialTheme.typography.bodyLarge
+                            style = MaterialTheme.typography.bodyMedium
                         )
 
                         val droppedGear = if (duel.phase == DuelPhase.VICTORY) {
                             duel.gearDropId?.let { SpellCatalog.getGear(it) }
+                        } else null
+                        val droppedFurn = if (duel.phase == DuelPhase.VICTORY) {
+                            duel.furnitureDropId?.let { SpellCatalog.getFurniture(it) }
+                        } else null
+                        val droppedCastle = if (duel.phase == DuelPhase.VICTORY) {
+                            duel.castleDropId?.let { SpellCatalog.getCastle(it) }
                         } else null
 
                         if (duel.phase == DuelPhase.VICTORY) {
@@ -451,18 +486,19 @@ fun DuelCombatScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Text("Rewards Earned:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                                    Text("+${duel.xpReward} XP", style = MaterialTheme.typography.bodyLarge)
-                                    Text("+${duel.goldReward} Gold", style = MaterialTheme.typography.bodyLarge, color = AstralGold)
+                                    Text("+${duel.xpReward} XP • +${duel.goldReward} Gold", style = MaterialTheme.typography.bodyMedium, color = AstralGold)
                                     duel.tcRewardId?.let { tcId ->
                                         val tc = SpellCatalog.getSpell(tcId)
-                                        Text("+1 Treasure Card: ${tc.name}", style = MaterialTheme.typography.bodyLarge, color = tc.school.accentColor)
+                                        Text("+1 Treasure Card: ${tc.name}", style = MaterialTheme.typography.bodyMedium, color = tc.school.accentColor)
                                     }
+
                                     if (droppedGear != null) {
                                         val rarityColor = when (droppedGear.rarity) {
+                                            GearRarity.SOVEREIGN -> ManaCyan
                                             GearRarity.MYTHIC -> AstralGold
                                             GearRarity.EPIC -> droppedGear.school.accentColor
                                             GearRarity.RARE -> LifeEmerald
@@ -472,12 +508,10 @@ fun DuelCombatScreen(
                                             shape = RoundedCornerShape(10.dp),
                                             color = rarityColor.copy(alpha = 0.16f),
                                             border = BorderStroke(1.dp, rarityColor.copy(alpha = 0.75f)),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 4.dp)
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Column(
-                                                modifier = Modifier.padding(10.dp),
+                                                modifier = Modifier.padding(9.dp),
                                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                                             ) {
                                                 Text(
@@ -494,42 +528,89 @@ fun DuelCombatScreen(
                                             }
                                         }
                                     }
+
+                                    if (droppedFurn != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = LifeEmerald.copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, LifeEmerald.copy(alpha = 0.75f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(Icons.Filled.Chair, contentDescription = "Furniture drop", tint = LifeEmerald, modifier = Modifier.size(18.dp))
+                                                Column {
+                                                    Text("FURNITURE DROP! ${droppedFurn.name}", style = MaterialTheme.typography.labelLarge, color = LifeEmerald, fontWeight = FontWeight.Bold)
+                                                    Text(droppedFurn.description, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (droppedCastle != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = AstralGold.copy(alpha = 0.22f),
+                                            border = BorderStroke(1.5.dp, AstralGold),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(Icons.Filled.Castle, contentDescription = "Castle drop", tint = AstralGold, modifier = Modifier.size(20.dp))
+                                                Column {
+                                                    Text("ULTRA-RARE CASTLE DROP! ${droppedCastle.name}", style = MaterialTheme.typography.labelLarge, color = AstralGold, fontWeight = FontWeight.Bold)
+                                                    Text(droppedCastle.description, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
 
-                        if (droppedGear != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    onEquipGear(droppedGear)
-                                    onExitDuel(false)
-                                },
-                                border = BorderStroke(1.5.dp, AstralGold),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("equip_drop_return_button")
-                            ) {
-                                Text(
-                                    text = "Equip ${droppedGear.name} & Return",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = AstralGold
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = { onExitDuel(false) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("return_to_world_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Return to the Realm", style = MaterialTheme.typography.labelLarge)
+                            if (droppedGear != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onEquipGear(droppedGear)
+                                        onExitDuel(false)
+                                    },
+                                    border = BorderStroke(1.5.dp, AstralGold),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("equip_drop_return_button")
+                                ) {
+                                    Text(
+                                        text = "Equip & Return",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = AstralGold
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = { onExitDuel(false) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("return_to_world_button")
+                            ) {
+                                Text("Return to the Realm", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
@@ -547,7 +628,7 @@ private fun CombatantPlate(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (isHitFlashing) HealthCrimson.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
         border = BorderStroke(
             width = if (isHitFlashing || isTargetedHighlight) 2.5.dp else 1.dp,
@@ -562,8 +643,8 @@ private fun CombatantPlate(
             .clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -573,7 +654,7 @@ private fun CombatantPlate(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
                             .background(combatant.school.primaryColor),
                         contentAlignment = Alignment.Center
@@ -584,10 +665,11 @@ private fun CombatantPlate(
                             color = Color.White
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = combatant.name + if (combatant.isBoss) " (Boss)" else "",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -595,12 +677,12 @@ private fun CombatantPlate(
                 // Pips Row: Golden Power Pips + White Regular Pips
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     repeat(combatant.powerPips) {
                         Box(
                             modifier = Modifier
-                                .size(14.dp)
+                                .size(12.dp)
                                 .clip(CircleShape)
                                 .background(AstralGold)
                                 .border(1.dp, Color.White, CircleShape)
@@ -609,7 +691,7 @@ private fun CombatantPlate(
                     repeat(combatant.regularPips) {
                         Box(
                             modifier = Modifier
-                                .size(11.dp)
+                                .size(10.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.92f))
                         )
@@ -625,18 +707,18 @@ private fun CombatantPlate(
 
             // HP Bar
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Favorite, contentDescription = "HP", tint = HealthCrimson, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(6.dp))
+                Icon(Icons.Filled.Favorite, contentDescription = "HP", tint = HealthCrimson, modifier = Modifier.size(13.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 LinearProgressIndicator(
                     progress = { (combatant.hp.toFloat() / combatant.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     color = if (combatant.isPlayer) LifeEmerald else HealthCrimson,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .weight(1f)
-                        .height(8.dp)
+                        .height(7.dp)
                         .clip(RoundedCornerShape(4.dp))
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "${combatant.hp}/${combatant.maxHp}",
                     style = MaterialTheme.typography.labelSmall,
@@ -644,7 +726,6 @@ private fun CombatantPlate(
                 )
             }
 
-            // Hanging Wards & Charms
             val hasEffects = combatant.blades.isNotEmpty() ||
                 combatant.traps.isNotEmpty() ||
                 combatant.shields.isNotEmpty() ||
@@ -652,7 +733,7 @@ private fun CombatantPlate(
                 combatant.overTimes.isNotEmpty()
 
             if (hasEffects) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     itemsIndexed(combatant.blades) { _, b ->
                         WardChip(label = "Blade ${b.label}", color = AstralGold)
                     }
@@ -685,7 +766,7 @@ private fun WardChip(label: String, color: Color) {
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = color,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
         )
     }
 }
@@ -707,14 +788,14 @@ private fun DuelSpellCard(
     }
 
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
         border = BorderStroke(if (selected) 2.5.dp else 1.2.dp, borderColor),
         modifier = modifier
-            .width(114.dp)
-            .height(158.dp)
+            .width(106.dp)
+            .height(136.dp)
             .alpha(if (playable) 1f else 0.48f)
             .clickable(enabled = playable, onClick = onClick)
     ) {
@@ -722,12 +803,11 @@ private fun DuelSpellCard(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Card Header Banner
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(spell.school.primaryColor)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -739,7 +819,7 @@ private fun DuelSpellCard(
                         text = "${spell.pipCost}",
                         style = MaterialTheme.typography.labelSmall,
                         color = AstralGold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                     )
                 }
                 Text(
@@ -752,9 +832,9 @@ private fun DuelSpellCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Icon(
                     imageVector = when (spell.kind) {
@@ -765,11 +845,12 @@ private fun DuelSpellCard(
                     },
                     contentDescription = spell.kind.name,
                     tint = spell.school.accentColor,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = spell.name,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -778,7 +859,7 @@ private fun DuelSpellCard(
                     text = spell.description,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -790,7 +871,7 @@ private fun DuelSpellCard(
                         if (spell.isTreasureCard) AstralGold.copy(alpha = 0.25f)
                         else spell.school.primaryColor.copy(alpha = 0.25f)
                     )
-                    .padding(vertical = 3.dp),
+                    .padding(vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

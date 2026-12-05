@@ -3,7 +3,6 @@ package com.example.data
 import com.example.model.BazaarOffer
 import com.example.model.CommonsMessage
 import com.example.model.Friendship
-import com.example.model.MagicSchool
 import com.example.model.PublicWizard
 import com.example.model.SpellCatalog
 import com.example.model.TradeSession
@@ -32,6 +31,9 @@ class SocialRepository(
         return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
+
+    private fun wizardSlotRef(uid: String, wizardId: String) =
+        db.collection("users").document(uid).collection("wizards").document(wizardId)
 
     private fun <T> Flow<T>.wrapFirestoreCatch(op: OperationType, path: String, uid: String): Flow<T> =
         catch { error ->
@@ -236,6 +238,7 @@ class SocialRepository(
         var path = "bazaar_offers"
         return try {
             val uid = requireUserId()
+            require(wizard.id.isNotBlank()) { "Missing active wizard slot." }
             require(wizard.treasureCards.contains(offeredCardId)) { "You do not own this Treasure Card." }
             require(goldPrice in 0L..50000L) { "Gold price must be between 0 and 50,000." }
             val spell = SpellCatalog.getSpell(offeredCardId)
@@ -261,7 +264,7 @@ class SocialRepository(
                 )
             )
             batch.update(
-                db.collection("users").document(uid),
+                wizardSlotRef(uid, wizard.id),
                 mapOf(
                     "treasureCards" to updatedCards,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -288,6 +291,7 @@ class SocialRepository(
         val path = "bazaar_offers/${offer.id}"
         return try {
             val uid = requireUserId()
+            require(buyer.id.isNotBlank()) { "Missing active wizard slot." }
             require(offer.sellerId != uid) { "You cannot claim your own Exchange listing." }
             require(buyer.gold >= offer.goldPrice) { "Not enough Gold (${offer.goldPrice} required)." }
             if (offer.requestedCardId.isNotBlank()) {
@@ -313,7 +317,7 @@ class SocialRepository(
                 )
             )
             batch.update(
-                db.collection("users").document(uid),
+                wizardSlotRef(uid, buyer.id),
                 mapOf(
                     "gold" to newGold,
                     "treasureCards" to updatedCards,
@@ -341,6 +345,7 @@ class SocialRepository(
         val path = "bazaar_offers/${offer.id}"
         return try {
             val uid = requireUserId()
+            require(wizard.id.isNotBlank()) { "Missing active wizard slot." }
             check(offer.sellerId == uid) { "Only seller can cancel listing." }
             val updatedCards = (wizard.treasureCards + offer.offeredCardId).take(50)
             val batch = db.batch()
@@ -352,7 +357,7 @@ class SocialRepository(
                 )
             )
             batch.update(
-                db.collection("users").document(uid),
+                wizardSlotRef(uid, wizard.id),
                 mapOf(
                     "treasureCards" to updatedCards,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -459,6 +464,7 @@ class SocialRepository(
         val path = "trades/${trade.id}"
         return try {
             val uid = requireUserId()
+            require(me.id.isNotBlank()) { "Missing active wizard slot." }
             val isInitiator = trade.initiatorId == uid
             check(isInitiator || trade.partnerId == uid) { "Not a participant in this trade." }
 
@@ -493,7 +499,7 @@ class SocialRepository(
                 }
                 val nextGold = (me.gold - givenGold + receivedGold).coerceAtLeast(0L)
                 batch.update(
-                    db.collection("users").document(uid),
+                    wizardSlotRef(uid, me.id),
                     mapOf(
                         "gold" to nextGold,
                         "treasureCards" to nextCards,

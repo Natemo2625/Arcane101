@@ -11,15 +11,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
@@ -44,8 +42,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,8 +65,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.BazaarOffer
 import com.example.model.CommonsMessage
@@ -120,13 +116,12 @@ fun SocialHubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
-                    .statusBarsPadding()
+                    .safeDrawingPadding()
             ) {
-                // Hero Exchange/Plaza Banner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(92.dp)
+                        .height(58.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_social_bazaar),
@@ -138,10 +133,10 @@ fun SocialHubScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
-                                Brush.verticalGradient(
+                                Brush.horizontalGradient(
                                     listOf(
-                                        MaterialTheme.colorScheme.background.copy(alpha = 0.4f),
-                                        MaterialTheme.colorScheme.background.copy(alpha = 0.90f)
+                                        MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
+                                        MaterialTheme.colorScheme.background.copy(alpha = 0.72f)
                                     )
                                 )
                             )
@@ -163,7 +158,7 @@ fun SocialHubScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Social & Trading Hub",
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
@@ -171,6 +166,24 @@ fun SocialHubScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White
                             )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onBackToWorld,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Filled.Explore, contentDescription = "Explore 3D", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("3D World", style = MaterialTheme.typography.labelSmall)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSpellbook,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Filled.AutoStories, contentDescription = "Spellbook", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Spellbook", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
@@ -180,37 +193,11 @@ fun SocialHubScreen(
                         Tab(
                             selected = selectedTab == idx,
                             onClick = { selectedTab = idx },
-                            text = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            text = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) },
                             modifier = Modifier.testTag("social_tab_$idx")
                         )
                     }
                 }
-            }
-        },
-        bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.background,
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                modifier = Modifier.navigationBarsPadding()
-            ) {
-                NavigationBarItem(
-                    selected = false,
-                    onClick = onBackToWorld,
-                    icon = { Icon(Icons.Filled.Explore, contentDescription = "3D World") },
-                    label = { Text("Explore 3D") }
-                )
-                NavigationBarItem(
-                    selected = false,
-                    onClick = onOpenSpellbook,
-                    icon = { Icon(Icons.Filled.AutoStories, contentDescription = "Spellbook") },
-                    label = { Text("Spellbook") }
-                )
-                NavigationBarItem(
-                    selected = true,
-                    onClick = {},
-                    icon = { Icon(Icons.Filled.Groups, contentDescription = "Social Hub") },
-                    label = { Text("Social Hub") }
-                )
             }
         }
     ) { innerPadding ->
@@ -312,12 +299,12 @@ private fun CommonsChatTab(
 
     Column(modifier = Modifier.fillMaxSize()) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(quickEmotes) { (msg, tag) ->
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                     modifier = Modifier.clickable { onPostChat(msg, tag) }
@@ -326,7 +313,7 @@ private fun CommonsChatTab(
                         text = msg,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -343,7 +330,7 @@ private fun CommonsChatTab(
                 is UiState.Success -> {
                     val msgs = messagesState.data
                     if (msgs.isEmpty()) {
-                        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                             EmptyStateCard(
                                 title = "Starfall Plaza is Quiet",
                                 subtitle = "Send the first message or tap a quick emote above!"
@@ -351,46 +338,37 @@ private fun CommonsChatTab(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(msgs, key = { it.id }) { m ->
                                 Card(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(12.dp),
+                                            .padding(10.dp),
                                         verticalAlignment = Alignment.Top
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(32.dp)
+                                                .size(28.dp)
                                                 .clip(CircleShape)
                                                 .background(m.magicSchool.primaryColor),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text("${m.level}", style = MaterialTheme.typography.labelSmall, color = Color.White)
                                         }
-                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = m.wizardName,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = m.magicSchool.accentColor
-                                                )
+                                                Text(m.wizardName, style = MaterialTheme.typography.titleSmall, color = m.magicSchool.accentColor)
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = m.magicSchool.displayName,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                Text(m.magicSchool.displayName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(text = m.text, style = MaterialTheme.typography.bodyLarge)
+                                            Text(text = m.text, style = MaterialTheme.typography.bodyMedium)
                                         }
                                     }
                                 }
@@ -405,7 +383,7 @@ private fun CommonsChatTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedTextField(
@@ -454,33 +432,31 @@ private fun WizardsAndFriendsTab(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (friendshipsState is UiState.Success) {
             val pendingIncoming = friendshipsState.data.filter { it.status == "pending" && it.recipientId == myUid }
             val accepted = friendshipsState.data.filter { it.status == "accepted" }
 
             if (pendingIncoming.isNotEmpty()) {
-                item {
-                    Text("Incoming Friend Requests", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                }
+                item { Text("Incoming Friend Requests", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
                 items(pendingIncoming, key = { it.id }) { fr ->
                     val school = MagicSchool.fromRaw(fr.requesterSchool)
                     Card(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         border = BorderStroke(1.dp, school.accentColor)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(fr.requesterName, style = MaterialTheme.typography.titleMedium, color = school.accentColor)
-                                Text("${school.displayName} Wizard", style = MaterialTheme.typography.bodyMedium)
+                                Text(fr.requesterName, style = MaterialTheme.typography.titleSmall, color = school.accentColor)
+                                Text("${school.displayName} Wizard", style = MaterialTheme.typography.bodySmall)
                             }
                             IconButton(onClick = { onRespondFriendRequest(fr.id, true) }) {
                                 Icon(Icons.Filled.Check, contentDescription = "Accept Friend", tint = LifeEmerald)
@@ -494,26 +470,24 @@ private fun WizardsAndFriendsTab(
             }
 
             if (accepted.isNotEmpty()) {
-                item {
-                    Text("Friends (${accepted.size})", style = MaterialTheme.typography.titleLarge, color = LifeEmerald)
-                }
+                item { Text("Friends (${accepted.size})", style = MaterialTheme.typography.titleMedium, color = LifeEmerald) }
                 items(accepted, key = { it.id }) { fr ->
                     val isRequester = fr.requesterId == myUid
                     val friendName = if (isRequester) fr.recipientName else fr.requesterName
                     val friendSchool = MagicSchool.fromRaw(if (isRequester) fr.recipientSchool else fr.requesterSchool)
                     Card(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(friendName, style = MaterialTheme.typography.titleMedium, color = friendSchool.accentColor)
-                                Text("${friendSchool.displayName} Friend", style = MaterialTheme.typography.bodyMedium)
+                                Text(friendName, style = MaterialTheme.typography.titleSmall, color = friendSchool.accentColor)
+                                Text("${friendSchool.displayName} Friend", style = MaterialTheme.typography.bodySmall)
                             }
                             TextButton(onClick = { onUnfriend(fr.id) }) {
                                 Text("Remove", color = MaterialTheme.colorScheme.error)
@@ -524,9 +498,7 @@ private fun WizardsAndFriendsTab(
             }
         }
 
-        item {
-            Text("Wizards in the Realm", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-        }
+        item { Text("Wizards in the Realm", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
 
         when (publicWizardsState) {
             UiState.Loading -> item { CircularProgressIndicator() }
@@ -543,52 +515,39 @@ private fun WizardsAndFriendsTab(
                 } else {
                     items(others, key = { it.userId }) { w ->
                         Card(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                             border = BorderStroke(1.dp, w.magicSchool.primaryColor.copy(alpha = 0.6f))
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(w.magicSchool.primaryColor),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("${w.level}", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(w.wizardName, style = MaterialTheme.typography.titleMedium, color = w.magicSchool.accentColor)
-                                        Text("${w.magicSchool.displayName} • ${w.currentZone} • ${w.wins} Wins", style = MaterialTheme.typography.labelSmall)
-                                    }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(w.magicSchool.primaryColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("${w.level}", style = MaterialTheme.typography.labelSmall, color = Color.White)
                                 }
-                                if (w.statusText.isNotBlank()) {
-                                    Text(w.statusText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(w.wizardName, style = MaterialTheme.typography.titleSmall, color = w.magicSchool.accentColor)
+                                    Text("${w.magicSchool.displayName} • ${w.currentZone} • ${w.wins} Wins", style = MaterialTheme.typography.labelSmall)
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = { onSendFriendRequest(w) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Filled.PersonAdd, contentDescription = "Add Friend", modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Add Friend")
-                                    }
-                                    Button(
-                                        onClick = { onProposeTrade(w) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Filled.SwapHoriz, contentDescription = "Trade", modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Trade (${w.featuredTcCount} TC)")
-                                    }
+                                OutlinedButton(onClick = { onSendFriendRequest(w) }) {
+                                    Icon(Icons.Filled.PersonAdd, contentDescription = "Add Friend", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Add")
+                                }
+                                Button(onClick = { onProposeTrade(w) }) {
+                                    Icon(Icons.Filled.SwapHoriz, contentDescription = "Trade", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Trade (${w.featuredTcCount})")
                                 }
                             }
                         }
@@ -609,8 +568,8 @@ private fun BazaarOffersTab(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Button(
@@ -622,7 +581,7 @@ private fun BazaarOffersTab(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(46.dp)
                     .testTag("post_bazaar_offer_button")
             ) {
                 Icon(Icons.Filled.SwapHoriz, contentDescription = "List Treasure Card")
@@ -651,18 +610,18 @@ private fun BazaarOffersTab(
                         val school = MagicSchool.fromRaw(offer.offeredCardSchool)
                         val isMine = offer.sellerId == wizard.userId
                         Card(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                             border = BorderStroke(1.dp, school.accentColor.copy(alpha = 0.65f))
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
+                                    .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(offer.offeredCardName, style = MaterialTheme.typography.titleMedium, color = AstralGold)
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(offer.offeredCardName, style = MaterialTheme.typography.titleSmall, color = AstralGold)
                                     Text("Listed by ${offer.sellerName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val reqText = buildString {
                                         if (offer.goldPrice > 0) append("${offer.goldPrice} Gold")
@@ -672,16 +631,12 @@ private fun BazaarOffersTab(
                                         }
                                         if (isEmpty()) append("Free Gift")
                                     }
-                                    Text("Price: $reqText", style = MaterialTheme.typography.bodyMedium, color = school.accentColor)
+                                    Text("Price: $reqText", style = MaterialTheme.typography.bodySmall, color = school.accentColor)
                                 }
                                 if (isMine) {
-                                    OutlinedButton(onClick = { onCancelOffer(offer) }) {
-                                        Text("Cancel")
-                                    }
+                                    OutlinedButton(onClick = { onCancelOffer(offer) }) { Text("Cancel") }
                                 } else {
-                                    Button(onClick = { onClaimOffer(offer) }) {
-                                        Text("Claim")
-                                    }
+                                    Button(onClick = { onClaimOffer(offer) }) { Text("Claim") }
                                 }
                             }
                         }
@@ -702,8 +657,8 @@ private fun LiveTradesTab(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         when (tradesState) {
             UiState.Loading -> item { CircularProgressIndicator() }
@@ -728,30 +683,30 @@ private fun LiveTradesTab(
                         val theirGold = if (isInit) trade.partnerGold else trade.initiatorGold
 
                         Card(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                             border = BorderStroke(1.dp, if (trade.status == "completed") LifeEmerald else AstralGold)
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Trade with $partnerName", style = MaterialTheme.typography.titleMedium, color = AstralGold)
+                                    Text("Trade with $partnerName", style = MaterialTheme.typography.titleSmall, color = AstralGold)
                                     Text(trade.status.uppercase(), style = MaterialTheme.typography.labelSmall, color = LifeEmerald)
                                 }
                                 Text(
                                     text = "Your Offer: ${myGold}g + ${myCards.map { SpellCatalog.getSpell(it).name }.ifEmpty { listOf("No Cards") }.joinToString()}",
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
                                     text = "Their Offer: ${theirGold}g + ${theirCards.map { SpellCatalog.getSpell(it).name }.ifEmpty { listOf("No Cards") }.joinToString()}",
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
                                     text = "Locks: You=${if (myAccepted) "LOCKED" else "Pending"} • $partnerName=${if (theirAccepted) "LOCKED" else "Pending"}",
@@ -761,9 +716,7 @@ private fun LiveTradesTab(
 
                                 if (trade.status == "open") {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { onEditOffer(trade) }, modifier = Modifier.weight(1f)) {
-                                            Text("Edit Offer")
-                                        }
+                                        OutlinedButton(onClick = { onEditOffer(trade) }, modifier = Modifier.weight(1f)) { Text("Edit Offer") }
                                         Button(
                                             onClick = { onAcceptTrade(trade) },
                                             enabled = !myAccepted,
@@ -798,9 +751,13 @@ private fun PostBazaarOfferDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.85f)
+            .widthIn(max = 640.dp),
         title = { Text("Post Exchange Offer", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Select Card to Offer:", style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(ownedDistinct) { id ->
@@ -815,7 +772,7 @@ private fun PostBazaarOfferDialog(
                                 text = sp.name,
                                 color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -834,7 +791,7 @@ private fun PostBazaarOfferDialog(
                                 text = "Gold Only",
                                 color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -849,7 +806,7 @@ private fun PostBazaarOfferDialog(
                                 text = tc.name,
                                 color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -871,9 +828,7 @@ private fun PostBazaarOfferDialog(
                     if (selectedCardId.isNotBlank()) onPost(selectedCardId, requestedCardId, price)
                 },
                 enabled = selectedCardId.isNotBlank()
-            ) {
-                Text("List Offer")
-            }
+            ) { Text("List Offer") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
@@ -894,9 +849,13 @@ private fun SelectTradeOfferDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.85f)
+            .widthIn(max = 640.dp),
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Select up to 4 Treasure Cards (${chosenCards.size}/4):", style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(ownedCards.distinct()) { cardId ->
@@ -914,7 +873,7 @@ private fun SelectTradeOfferDialog(
                                 text = sp.name,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -934,9 +893,7 @@ private fun SelectTradeOfferDialog(
                     val gold = (goldText.toLongOrNull() ?: 0L).coerceIn(0L, maxGold.coerceAtMost(50000L))
                     onConfirm(chosenCards.toList(), gold)
                 }
-            ) {
-                Text("Confirm Offer")
-            }
+            ) { Text("Confirm Offer") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
