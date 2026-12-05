@@ -57,7 +57,8 @@ data class WorldNpc(
     val z: Float,
     val dialogue: String,
     val opensShop: Boolean = false,
-    val opensSocial: Boolean = false
+    val opensSocial: Boolean = false,
+    val appearance: WizardAppearance = WizardAppearance()
 )
 
 data class EnemyTemplate(
@@ -183,7 +184,8 @@ object WorldData {
                     school = MagicSchool.BALANCE,
                     x = 0f,
                     z = -6f,
-                    dialogue = "Welcome back, young Wizard! Hone your spells in Silverhorn Glade's Duel Circles, or visit the Grand Exchange to trade Treasure Cards with fellow students."
+                    dialogue = "Welcome back, young Wizard! Hone your spells in Silverhorn Glade's Duel Circles, or visit the Grand Exchange to trade Treasure Cards with fellow students.",
+                    appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 0)
                 ),
                 WorldNpc(
                     id = "npc_elik",
@@ -193,7 +195,8 @@ object WorldData {
                     x = -7.5f,
                     z = 4.5f,
                     dialogue = "Finest robes, aetherforged spears, and enchanted pets in the Astral Reach! Spend your hard-won Gold wisely.",
-                    opensShop = true
+                    opensShop = true,
+                    appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 2, hairColorIndex = 3, hatStyleIndex = 2, robeTrimColorIndex = 0)
                 ),
                 WorldNpc(
                     id = "npc_social_herald",
@@ -203,7 +206,8 @@ object WorldData {
                     x = 7.5f,
                     z = 4.5f,
                     dialogue = "Step into the Social Hub to chat in Starfall Plaza, add Wizards to your friends list, or trade Treasure Cards!",
-                    opensSocial = true
+                    opensSocial = true,
+                    appearance = WizardAppearance(skinToneIndex = 3, hairStyleIndex = 3, hairColorIndex = 2, hatStyleIndex = 1, robeTrimColorIndex = 3)
                 )
             ),
             enemies = listOf(
@@ -234,7 +238,8 @@ object WorldData {
                     school = MagicSchool.MYTH,
                     x = -3.5f,
                     z = -9f,
-                    dialogue = "Gloom Pixies and Blighted Husks have overrun the meadow! Step onto a glowing Duel Circle to engage them in turn-based spell combat."
+                    dialogue = "Gloom Pixies and Blighted Husks have overrun the meadow! Step onto a glowing Duel Circle to engage them in turn-based spell combat.",
+                    appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 1, hairColorIndex = 5, hatStyleIndex = 0, robeTrimColorIndex = 1)
                 )
             ),
             enemies = listOf(
@@ -268,7 +273,8 @@ object WorldData {
                     school = MagicSchool.STORM,
                     x = -8f,
                     z = -4f,
-                    dialogue = "The Abyssal Tidecaller channels immense Storm magic ahead. Stock up on Aegis Wards and Blades before entering the boss Duel Circle!"
+                    dialogue = "The Abyssal Tidecaller channels immense Storm magic ahead. Stock up on Aegis Wards and Blades before entering the boss Duel Circle!",
+                    appearance = WizardAppearance(skinToneIndex = 4, hairStyleIndex = 4, hairColorIndex = 0, hatStyleIndex = 2, robeTrimColorIndex = 4)
                 )
             ),
             enemies = listOf(

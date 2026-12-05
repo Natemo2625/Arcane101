@@ -50,15 +50,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.MagicSchool
 import com.example.model.SpellCatalog
+import com.example.model.WizardAppearance
 
 @Composable
 fun WizardCreationScreen(
     isBusy: Boolean,
     errorBanner: String?,
-    onCreateWizard: (String, MagicSchool) -> Unit
+    onCreateWizard: (String, MagicSchool, WizardAppearance) -> Unit
 ) {
     var wizardName by remember { mutableStateOf("Vespera") }
     var selectedSchool by remember { mutableStateOf(MagicSchool.FIRE) }
+    var appearance by remember { mutableStateOf(WizardAppearance()) }
 
     val trimmed = wizardName.trim()
     val nameValid = trimmed.length in 2..24
@@ -272,6 +274,18 @@ fun WizardCreationScreen(
                     }
                 }
 
+                Text(
+                    text = "Customize Your Wizard",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+
+                WizardCustomizerPanel(
+                    school = selectedSchool,
+                    appearance = appearance,
+                    onAppearanceChange = { appearance = it }
+                )
+
                 if (errorBanner != null) {
                     Text(
                         text = errorBanner,
@@ -281,7 +295,7 @@ fun WizardCreationScreen(
                 }
 
                 Button(
-                    onClick = { onCreateWizard(trimmed, selectedSchool) },
+                    onClick = { onCreateWizard(trimmed, selectedSchool, appearance) },
                     enabled = nameValid && !isBusy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,

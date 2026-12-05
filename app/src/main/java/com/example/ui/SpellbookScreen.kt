@@ -66,6 +66,8 @@ import com.example.ui.theme.LifeEmerald
 @Composable
 fun SpellbookScreen(
     wizard: WizardSave,
+    trackedQuestId: String? = null,
+    onSelectTrackedQuest: ((String) -> Unit)? = null,
     onAddSpellCopy: (String) -> Unit,
     onRemoveSpellCopy: (String) -> Unit,
     onBuyOrEquipGear: (GearItem) -> Unit,
@@ -312,12 +314,18 @@ fun SpellbookScreen(
                 }
 
                 3 -> {
+                    val activeTracked = trackedQuestId
+                        ?: SpellCatalog.quests.firstOrNull { !wizard.completedQuestIds.contains(it.id) }?.id
                     items(SpellCatalog.quests) { quest ->
                         val done = wizard.completedQuestIds.contains(quest.id)
+                        val isTracked = !done && quest.id == activeTracked
                         Card(
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                            border = BorderStroke(1.dp, if (done) LifeEmerald else MaterialTheme.colorScheme.primary)
+                            border = BorderStroke(
+                                width = if (isTracked) 1.5.dp else 1.dp,
+                                color = if (done) LifeEmerald else MaterialTheme.colorScheme.primary
+                            )
                         ) {
                             Row(
                                 modifier = Modifier
@@ -327,12 +335,19 @@ fun SpellbookScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(quest.title, style = MaterialTheme.typography.titleLarge, color = if (done) LifeEmerald else MaterialTheme.colorScheme.primary)
-                                    Text("From ${quest.giverName} (${quest.zoneName})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("From ${quest.giverName} • Go to ${quest.targetZone.displayName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(quest.objectiveText, style = MaterialTheme.typography.bodyMedium)
                                     Text("Reward: ${quest.rewardXp} XP • ${quest.rewardGold} Gold", style = MaterialTheme.typography.labelSmall, color = AstralGold)
                                 }
                                 if (done) {
                                     Icon(Icons.Filled.CheckCircle, contentDescription = "Completed", tint = LifeEmerald)
+                                } else if (onSelectTrackedQuest != null) {
+                                    OutlinedButton(
+                                        onClick = { onSelectTrackedQuest(quest.id) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(if (isTracked) "Tracking" else "Track")
+                                    }
                                 }
                             }
                         }

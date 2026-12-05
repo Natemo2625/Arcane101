@@ -41,6 +41,11 @@ function validWizardSave(uid, overrides = {}) {
     deckSpellIds: ["fire_cat", "fire_blade", "sunbird"],
     treasureCards: ["tc_feint", "tc_meteor"],
     completedQuestIds: ["quest_commons_welcome"],
+    skinToneIndex: 1,
+    hairStyleIndex: 2,
+    hairColorIndex: 4,
+    hatStyleIndex: 0,
+    robeTrimColorIndex: 1,
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -115,11 +120,21 @@ test("WizardSave (/users/{uid}): owner CRUD succeeds; cross-user, ghost keys, @D
     aliceDb.collection("users").doc(ALICE_UID).set(validWizardSave(ALICE_UID))
   );
 
-  // Valid partial update preserving createdAt
+  // Valid partial update preserving createdAt (including appearance customization)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       gold: 750,
       wins: 5,
+      hairStyleIndex: 3,
+      hatStyleIndex: 1,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Out-of-range appearance index rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      hairStyleIndex: 99,
       updatedAt: new Date(Date.now() - 500),
     })
   );

@@ -30,6 +30,11 @@
         "deckSpellIds": { "type": "array", "description": "Active combat deck spell IDs." },
         "treasureCards": { "type": "array", "description": "Owned tradable treasure card IDs." },
         "completedQuestIds": { "type": "array", "description": "Completed quest IDs." },
+        "skinToneIndex": { "type": "integer", "description": "Selected human skin tone index (0-5)." },
+        "hairStyleIndex": { "type": "integer", "description": "Selected 3D hairstyle index (0-4)." },
+        "hairColorIndex": { "type": "integer", "description": "Selected hair color index (0-6)." },
+        "hatStyleIndex": { "type": "integer", "description": "Selected headgear style index (0-3)." },
+        "robeTrimColorIndex": { "type": "integer", "description": "Selected robe trim color index (0-5)." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
       },

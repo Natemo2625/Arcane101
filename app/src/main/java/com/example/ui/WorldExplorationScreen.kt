@@ -16,24 +16,33 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.SportsKabaddi
 import androidx.compose.material.icons.filled.WaterDrop
@@ -58,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -72,23 +83,33 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.model.EnemyTemplate
 import com.example.model.GearItem
+import com.example.model.QuestDef
 import com.example.model.SpiralZone
 import com.example.model.SpellCatalog
+import com.example.model.WizardAppearance
 import com.example.model.WizardSave
 import com.example.model.WorldData
 import com.example.model.WorldNpc
+import com.example.ui.theme.AstralGold
 import com.example.ui.theme.HealthCrimson
+import com.example.ui.theme.LifeEmerald
 import com.example.ui.theme.ManaCyan
 import com.example.world3d.NearbyInteraction
 import com.example.world3d.SpiralWorldRenderer
 import com.example.world3d.WorldGameState
 import kotlinx.coroutines.delay
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 @Composable
 fun WorldExplorationScreen(
     wizard: WizardSave,
     worldState: WorldGameState,
+    trackedQuestId: String?,
+    onSelectTrackedQuest: (String?) -> Unit,
+    onUpdateAppearance: (WizardAppearance) -> Unit,
     onCollectWisp: (Boolean) -> Unit,
     onZoneChanged: (SpiralZone) -> Unit,
     onStartDuel: (EnemyTemplate) -> Unit,
@@ -103,8 +124,23 @@ fun WorldExplorationScreen(
     var activeNpc by remember { mutableStateOf<WorldNpc?>(null) }
     var showBazaarShop by remember { mutableStateOf(false) }
     var showSpiralDoor by remember { mutableStateOf(false) }
+    var showWardrobe by remember { mutableStateOf(false) }
+    var draftAppearance by remember(wizard.appearance) { mutableStateOf(wizard.appearance) }
 
-    // 60Hz game movement & collision loop
+    var questExpanded by remember { mutableStateOf(false) }
+    var questDistanceMeters by remember { mutableFloatStateOf(0f) }
+    var questArrowAngleDeg by remember { mutableFloatStateOf(0f) }
+    var questDirectionStep by remember { mutableStateOf("") }
+
+    val incompleteQuests = remember(wizard.completedQuestIds) {
+        SpellCatalog.quests.filterNot { wizard.completedQuestIds.contains(it.id) }
+    }
+    val activeQuest: QuestDef? = remember(incompleteQuests, trackedQuestId) {
+        incompleteQuests.firstOrNull { it.id == trackedQuestId } ?: incompleteQuests.firstOrNull()
+    }
+    val latestActiveQuest by rememberUpdatedState(activeQuest)
+
+    // 60Hz game movement, collision & directional quest tracker loop
     LaunchedEffect(Unit) {
         var lastTime = System.nanoTime()
         while (true) {
@@ -116,7 +152,64 @@ fun WorldExplorationScreen(
                     onCollectWisp(wisp.isHealth)
                 }
                 nearby = interaction
+                currentZone = worldState.zone
             }
+
+            // Update Quest Waypoint Beacon & Screen-Space Directional Arrow
+            val q = latestActiveQuest
+            if (q != null) {
+                val content = WorldData.getZoneContent(worldState.zone)
+                var targetX: Float? = null
+                var targetZ: Float? = null
+                var stepLabel = ""
+
+                if (worldState.zone == q.targetZone) {
+                    val nearestEnemy = content.enemies
+                        .filter { it.enemy.id == q.requiredEnemyId }
+                        .minByOrNull { hypot(it.x - worldState.playerX, it.z - worldState.playerZ) }
+                    if (nearestEnemy != null) {
+                        targetX = nearestEnemy.x
+                        targetZ = nearestEnemy.z
+                        stepLabel = "Approach ${nearestEnemy.enemy.name}"
+                    }
+                } else {
+                    val targetPortal = content.portals.firstOrNull { it.targetZone == q.targetZone }
+                        ?: content.portals.minByOrNull { hypot(it.x - worldState.playerX, it.z - worldState.playerZ) }
+                    if (targetPortal != null) {
+                        targetX = targetPortal.x
+                        targetZ = targetPortal.z
+                        stepLabel = "Portal -> ${targetPortal.targetZone.displayName}"
+                    }
+                }
+
+                if (targetX != null && targetZ != null) {
+                    worldState.questBeaconActive = true
+                    worldState.questBeaconX = targetX
+                    worldState.questBeaconZ = targetZ
+
+                    val dx = targetX - worldState.playerX
+                    val dz = targetZ - worldState.playerZ
+                    questDistanceMeters = hypot(dx, dz)
+
+                    // Project world direction onto camera forward/right screen plane
+                    val camRad = Math.toRadians(worldState.cameraYaw.toDouble())
+                    val forwardX = -sin(camRad).toFloat()
+                    val forwardZ = -cos(camRad).toFloat()
+                    val rightX = cos(camRad).toFloat()
+                    val rightZ = -sin(camRad).toFloat()
+
+                    val dotForward = dx * forwardX + dz * forwardZ
+                    val dotRight = dx * rightX + dz * rightZ
+                    questArrowAngleDeg = Math.toDegrees(atan2(dotRight.toDouble(), dotForward.toDouble())).toFloat()
+                    questDirectionStep = stepLabel
+                } else {
+                    worldState.questBeaconActive = false
+                    questDirectionStep = q.objectiveText
+                }
+            } else {
+                worldState.questBeaconActive = false
+            }
+
             delay(16L)
         }
     }
@@ -146,7 +239,7 @@ fun WorldExplorationScreen(
             )
         }
 
-        // Top Floating RPG Status HUD
+        // Top Floating RPG Status HUD + Directional Quest Tracker
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -296,7 +389,7 @@ fun WorldExplorationScreen(
                             IconButton(
                                 onClick = onSignOut,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .testTag("sign_out_button")
                             ) {
                                 Icon(
@@ -309,13 +402,14 @@ fun WorldExplorationScreen(
                         }
                     }
 
-                    // Quick Action Strip: Rest & Shop
+                    // Quick Action Strip: Heal, Shop, Look
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (currentZone == SpiralZone.WIZARD_COMMONS) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
                                 modifier = Modifier
+                                    .heightIn(min = 40.dp)
                                     .clickable { onRestAtCommons() }
                                     .testTag("rest_fountain_button")
                             ) {
@@ -338,6 +432,7 @@ fun WorldExplorationScreen(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
                             modifier = Modifier
+                                .heightIn(min = 40.dp)
                                 .clickable { showBazaarShop = true }
                                 .testTag("gear_shop_button")
                         ) {
@@ -355,9 +450,48 @@ fun WorldExplorationScreen(
                                 Text("Shop", style = MaterialTheme.typography.labelSmall)
                             }
                         }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f),
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .clickable {
+                                    draftAppearance = wizard.appearance
+                                    showWardrobe = true
+                                }
+                                .testTag("customize_look_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Checkroom,
+                                    contentDescription = "Customize Wizard Appearance",
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Look", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                 }
             }
+
+            // Directional Quest Tracker HUD Card
+            QuestTrackerHudCard(
+                activeQuest = activeQuest,
+                incompleteQuests = incompleteQuests,
+                currentZone = currentZone,
+                directionStep = questDirectionStep,
+                distanceMeters = questDistanceMeters,
+                arrowAngleDeg = questArrowAngleDeg,
+                expanded = questExpanded,
+                onToggleExpanded = { questExpanded = !questExpanded },
+                onSelectQuest = { qId -> onSelectTrackedQuest(qId) },
+                onOpenAstralGate = { showSpiralDoor = true }
+            )
         }
 
         // Bottom Controls Layer: Contextual Interact Pill + Virtual Thumbstick + Bottom Navigation
@@ -564,6 +698,42 @@ fun WorldExplorationScreen(
         )
     }
 
+    // Wardrobe / Wizard Appearance Customizer Dialog
+    if (showWardrobe) {
+        AlertDialog(
+            onDismissRequest = { showWardrobe = false },
+            title = { Text("Wizard Wardrobe", style = MaterialTheme.typography.headlineMedium) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    WizardCustomizerPanel(
+                        school = wizard.magicSchool,
+                        appearance = draftAppearance,
+                        onAppearanceChange = { draftAppearance = it },
+                        previewHeightDp = 190
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateAppearance(draftAppearance)
+                        showWardrobe = false
+                    },
+                    modifier = Modifier.testTag("save_appearance_button")
+                ) {
+                    Text("Save Look")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWardrobe = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     // Astral Gate Zone Teleporter Dialog
     if (showSpiralDoor) {
         AlertDialog(
@@ -699,6 +869,168 @@ fun WorldExplorationScreen(
                 TextButton(onClick = { showBazaarShop = false }) { Text("Done") }
             }
         )
+    }
+}
+
+@Composable
+private fun QuestTrackerHudCard(
+    activeQuest: QuestDef?,
+    incompleteQuests: List<QuestDef>,
+    currentZone: SpiralZone,
+    directionStep: String,
+    distanceMeters: Float,
+    arrowAngleDeg: Float,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onSelectQuest: (String) -> Unit,
+    onOpenAstralGate: () -> Unit
+) {
+    if (activeQuest == null) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.background.copy(alpha = 0.82f),
+            border = BorderStroke(1.dp, LifeEmerald.copy(alpha = 0.75f)),
+            modifier = Modifier.testTag("quest_tracker_complete_card")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = "All quests complete",
+                    tint = LifeEmerald,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "All Realm Quests Complete!",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = LifeEmerald
+                )
+            }
+        }
+        return
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.86f),
+        border = BorderStroke(1.dp, AstralGold.copy(alpha = 0.72f)),
+        modifier = Modifier
+            .widthIn(max = 315.dp)
+            .clickable { onToggleExpanded() }
+            .testTag("quest_tracker_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Rotating Compass Arrow pointing toward portal or target enemy
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(AstralGold.copy(alpha = 0.20f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Navigation,
+                        contentDescription = "Quest direction compass",
+                        tint = AstralGold,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { rotationZ = arrowAngleDeg }
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = activeQuest.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = AstralGold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "$directionStep • ${distanceMeters.toInt().coerceAtLeast(1)}m",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1
+                    )
+                }
+
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "Hide quest details" else "Show quest details",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            if (expanded) {
+                Text(
+                    text = "From ${activeQuest.giverName} • Target Zone: ${activeQuest.targetZone.displayName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ManaCyan
+                )
+                Text(
+                    text = activeQuest.objectiveText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Rewards: +${activeQuest.rewardXp} XP • +${activeQuest.rewardGold} Gold",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AstralGold
+                )
+
+                if (currentZone != activeQuest.targetZone) {
+                    OutlinedButton(
+                        onClick = onOpenAstralGate,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 40.dp)
+                    ) {
+                        Text("Teleport via Astral Gate -> ${activeQuest.targetZone.displayName}")
+                    }
+                }
+
+                if (incompleteQuests.size > 1) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        incompleteQuests.forEachIndexed { idx, q ->
+                            val selected = q.id == activeQuest.id
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) AstralGold.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) AstralGold else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onSelectQuest(q.id) }
+                            ) {
+                                Text(
+                                    text = "Q${idx + 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) AstralGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

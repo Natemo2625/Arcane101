@@ -2,6 +2,8 @@ package com.example.data
 
 import com.example.model.MagicSchool
 import com.example.model.SpellCatalog
+import com.example.model.WizardAppearance
+import com.example.model.WizardAppearanceCatalog
 import com.example.model.WizardSave
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -58,7 +60,8 @@ class WizardRepository(
     suspend fun createWizard(
         userId: String,
         wizardName: String,
-        school: MagicSchool
+        school: MagicSchool,
+        appearance: WizardAppearance = WizardAppearance()
     ): Result<Unit> {
         val cleanName = wizardName.trim()
         val path = "users/$userId"
@@ -88,7 +91,12 @@ class WizardRepository(
                 learnedSpellIds = SpellCatalog.starterLearnedFor(school),
                 deckSpellIds = SpellCatalog.starterDeckFor(school),
                 treasureCards = SpellCatalog.starterTreasureCardsFor(school),
-                completedQuestIds = emptyList()
+                completedQuestIds = emptyList(),
+                skinToneIndex = appearance.skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex).toLong(),
+                hairStyleIndex = appearance.hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex).toLong(),
+                hairColorIndex = appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex).toLong(),
+                hatStyleIndex = appearance.hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex).toLong(),
+                robeTrimColorIndex = appearance.robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex).toLong()
             )
 
             val publicPayload = mapOf(

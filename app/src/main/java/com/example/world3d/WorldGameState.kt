@@ -2,6 +2,7 @@ package com.example.world3d
 
 import com.example.model.MagicSchool
 import com.example.model.SpiralZone
+import com.example.model.WizardAppearance
 import com.example.model.WorldData
 import com.example.model.WorldEnemySpawn
 import com.example.model.WorldNpc
@@ -29,6 +30,18 @@ class WorldGameState {
     @Volatile var moveInputY: Float = 0f
     @Volatile var walkCycle: Float = 0f
     @Volatile var playerSchool: MagicSchool = MagicSchool.FIRE
+    @Volatile var playerAppearance: WizardAppearance = WizardAppearance()
+    @Volatile var equippedPetId: String = "pet_imp"
+
+    // 3D Quest Waypoint Beacon
+    @Volatile var questBeaconActive: Boolean = false
+    @Volatile var questBeaconX: Float = 0f
+    @Volatile var questBeaconZ: Float = 0f
+
+    // Character Customizer Turntable Preview mode (used by AvatarPreview3D)
+    @Volatile var previewMode: Boolean = false
+    @Volatile var previewSchool: MagicSchool = MagicSchool.FIRE
+    @Volatile var previewAppearance: WizardAppearance = WizardAppearance()
 
     // Duel Arena animation state
     @Volatile var duelMode: Boolean = false
@@ -70,6 +83,12 @@ class WorldGameState {
             playerZ = nextZ
             playerYaw = Math.toDegrees(atan2(worldDx.toDouble(), worldDz.toDouble())).toFloat()
             walkCycle += dt * 10f
+        } else {
+            // Smoothly relax limb swing back toward neutral stance when idle
+            val phaseMod = walkCycle % (2.0 * Math.PI).toFloat()
+            if (kotlin.math.abs(phaseMod) > 0.08f) {
+                walkCycle += (if (phaseMod > Math.PI) 1f else -1f) * dt * 6f
+            }
         }
 
         val now = System.currentTimeMillis()

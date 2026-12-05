@@ -1,17 +1,20 @@
 package com.example
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -21,6 +24,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -28,7 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,7 +49,6 @@ import com.example.ui.SocialHubScreen
 import com.example.ui.SpellbookScreen
 import com.example.ui.WizardCreationScreen
 import com.example.ui.WorldExplorationScreen
-import com.example.ui.signOutWizard
 import com.example.ui.theme.ArcaneTheme
 import com.example.viewmodel.SocialViewModel
 import com.example.viewmodel.UiState
@@ -52,6 +57,10 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class GameTab {
     WORLD,
@@ -73,35 +82,88 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var authSessionNonce by remember { mutableIntStateOf(0) }
+    var isSigningOut by remember { mutableStateOf(false) }
+
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+            val next = auth.currentUser
+            if (next != null && currentUser?.uid != next.uid) {
+                authSessionNonce += 1
+            }
+            currentUser = next
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
+    fun performCleanSignOut() {
+        if (isSigningOut) return
+        isSigningOut = true
+        scope.launch {
+            withContext(NonCancellable) {
+                // Allow AuthenticatedGameHost and its Firestore snapshot listeners to unmount
+                // cleanly while auth.currentUser is still valid before revoking Firebase auth.
+                delay(160L)
+                try {
+                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                } catch (e: Exception) {
+                    Log.w("Auth", "Failed to clear credential state: ${e.message}")
+                } finally {
+                    Firebase.auth.signOut()
+                    authSessionNonce += 1
+                    currentUser = null
+                    isSigningOut = false
+                }
+            }
+        }
+    }
+
     val user = currentUser
-    if (user == null) {
+    if (isSigningOut) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Text("Closing Wizard Pass...", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    } else if (user == null) {
         AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+            onAuthSuccess = {
+                val next = Firebase.auth.currentUser
+                if (next != null && currentUser?.uid != next.uid) {
+                    authSessionNonce += 1
+                }
+                currentUser = next
+            }
         )
     } else {
-        key(user.uid) {
-            AuthenticatedGameHost(currentUserId = user.uid)
+        key(user.uid, authSessionNonce) {
+            AuthenticatedGameHost(
+                currentUserId = user.uid,
+                sessionNonce = authSessionNonce,
+                onRequestSignOut = { performCleanSignOut() }
+            )
         }
     }
 }
 
 @Composable
-private fun AuthenticatedGameHost(currentUserId: String) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-
+private fun AuthenticatedGameHost(
+    currentUserId: String,
+    sessionNonce: Int,
+    onRequestSignOut: () -> Unit
+) {
     val wizardViewModel: WizardViewModel = viewModel(
-        key = "wizard_$currentUserId",
+        key = "wizard_${currentUserId}_$sessionNonce",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
@@ -113,7 +175,7 @@ private fun AuthenticatedGameHost(currentUserId: String) {
     )
 
     val socialViewModel: SocialViewModel = viewModel(
-        key = "social_$currentUserId",
+        key = "social_${currentUserId}_$sessionNonce",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
@@ -128,6 +190,7 @@ private fun AuthenticatedGameHost(currentUserId: String) {
     val activeDuel by wizardViewModel.activeDuel.collectAsStateWithLifecycle()
     val bannerMessage by wizardViewModel.bannerMessage.collectAsStateWithLifecycle()
     val isBusy by wizardViewModel.isBusy.collectAsStateWithLifecycle()
+    val trackedQuestId by wizardViewModel.trackedQuestId.collectAsStateWithLifecycle()
 
     val publicWizardsState by socialViewModel.publicWizards.collectAsStateWithLifecycle()
     val commonsMessagesState by socialViewModel.commonsMessages.collectAsStateWithLifecycle()
@@ -188,8 +251,19 @@ private fun AuthenticatedGameHost(currentUserId: String) {
                             color = MaterialTheme.colorScheme.error
                         )
                         Text(text = ws.message, style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = { signOutWizard(credentialManager, scope) }) {
-                            Text("Sign Out & Retry")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(
+                                onClick = { wizardViewModel.retryObserve() },
+                                modifier = Modifier.testTag("retry_profile_button")
+                            ) {
+                                Text("Retry")
+                            }
+                            OutlinedButton(
+                                onClick = onRequestSignOut,
+                                modifier = Modifier.testTag("error_sign_out_button")
+                            ) {
+                                Text("Sign Out")
+                            }
                         }
                     }
                 }
@@ -201,7 +275,9 @@ private fun AuthenticatedGameHost(currentUserId: String) {
                     WizardCreationScreen(
                         isBusy = isBusy,
                         errorBanner = bannerMessage,
-                        onCreateWizard = { name, school -> wizardViewModel.createWizard(name, school) }
+                        onCreateWizard = { name, school, appearance ->
+                            wizardViewModel.createWizard(name, school, appearance)
+                        }
                     )
                 } else {
                     val duel = activeDuel
@@ -221,6 +297,9 @@ private fun AuthenticatedGameHost(currentUserId: String) {
                             GameTab.WORLD -> WorldExplorationScreen(
                                 wizard = wizard,
                                 worldState = wizardViewModel.worldState,
+                                trackedQuestId = trackedQuestId,
+                                onSelectTrackedQuest = { qId -> wizardViewModel.selectTrackedQuest(qId) },
+                                onUpdateAppearance = { app -> wizardViewModel.updateAppearance(app) },
                                 onCollectWisp = { isHp -> wizardViewModel.onWispCollected(isHp) },
                                 onZoneChanged = { zone -> wizardViewModel.onZoneChanged(zone) },
                                 onStartDuel = { enemy -> wizardViewModel.startDuel(enemy) },
@@ -228,11 +307,13 @@ private fun AuthenticatedGameHost(currentUserId: String) {
                                 onRestAtCommons = { wizardViewModel.restAtCommons() },
                                 onOpenSpellbook = { currentTab = GameTab.SPELLBOOK },
                                 onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB },
-                                onSignOut = { signOutWizard(credentialManager, scope) }
+                                onSignOut = onRequestSignOut
                             )
 
                             GameTab.SPELLBOOK -> SpellbookScreen(
                                 wizard = wizard,
+                                trackedQuestId = trackedQuestId,
+                                onSelectTrackedQuest = { qId -> wizardViewModel.selectTrackedQuest(qId) },
                                 onAddSpellCopy = { id -> wizardViewModel.toggleSpellInDeck(id) },
                                 onRemoveSpellCopy = { id -> wizardViewModel.removeOneSpellCopyFromDeck(id) },
                                 onBuyOrEquipGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },

@@ -10,8 +10,11 @@ import com.example.model.Friendship
 import com.example.model.PublicWizard
 import com.example.model.TradeSession
 import com.example.model.WizardSave
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,8 +22,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 class SocialViewModel(
     private val repository: SocialRepository,
@@ -29,18 +34,42 @@ class SocialViewModel(
 
     private fun <T> Flow<T>.toUiStateFlow(tagLabel: String): StateFlow<UiState<T>> =
         map<T, UiState<T>> { UiState.Success(it) }
+            .retryWhen { error, attempt ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                val user = Firebase.auth.currentUser
+                if (user != null &&
+                    user.uid == currentUserId &&
+                    firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                    attempt < 2L
+                ) {
+                    delay(350L * (attempt + 1L))
+                    try {
+                        user.getIdToken(true).await()
+                    } catch (_: Exception) {
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
+                if (Firebase.auth.currentUser?.uid != currentUserId) {
+                    emit(UiState.Loading)
+                    return@catch
+                }
                 val rootError = firestoreError ?: error
                 Log.w(TAG, "Error observing $tagLabel", rootError)
                 emit(UiState.Error(rootError.message ?: "Failed to load $tagLabel"))
             }
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
+                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 0L, replayExpirationMillis = 0L),
                 initialValue = UiState.Loading
             )
 

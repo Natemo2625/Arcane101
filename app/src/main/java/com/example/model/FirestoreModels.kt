@@ -32,10 +32,24 @@ data class WizardSave(
     val deckSpellIds: List<String> = emptyList(),
     val treasureCards: List<String> = emptyList(),
     val completedQuestIds: List<String> = emptyList(),
+    val skinToneIndex: Long = 1L,
+    val hairStyleIndex: Long = 0L,
+    val hairColorIndex: Long = 1L,
+    val hatStyleIndex: Long = 0L,
+    val robeTrimColorIndex: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+
+    val appearance: WizardAppearance
+        get() = WizardAppearance(
+            skinToneIndex = skinToneIndex.toInt().coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex),
+            hairStyleIndex = hairStyleIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex),
+            hairColorIndex = hairColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex),
+            hatStyleIndex = hatStyleIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex),
+            robeTrimColorIndex = robeTrimColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex)
+        )
 
     fun toCreateMap(): Map<String, Any> = mapOf(
         "userId" to userId,
@@ -59,6 +73,11 @@ data class WizardSave(
         "deckSpellIds" to deckSpellIds,
         "treasureCards" to treasureCards,
         "completedQuestIds" to completedQuestIds,
+        "skinToneIndex" to skinToneIndex,
+        "hairStyleIndex" to hairStyleIndex,
+        "hairColorIndex" to hairColorIndex,
+        "hatStyleIndex" to hatStyleIndex,
+        "robeTrimColorIndex" to robeTrimColorIndex,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )

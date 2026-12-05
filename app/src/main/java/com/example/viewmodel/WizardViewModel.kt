@@ -13,19 +13,28 @@ import com.example.model.GearSlot
 import com.example.model.MagicSchool
 import com.example.model.SpiralZone
 import com.example.model.SpellCatalog
+import com.example.model.WizardAppearance
+import com.example.model.WizardAppearanceCatalog
 import com.example.model.WizardSave
 import com.example.world3d.WorldGameState
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -40,25 +49,57 @@ class WizardViewModel(
 
     val worldState = WorldGameState()
 
-    val wizardState: StateFlow<UiState<WizardSave?>> = repository.observeWizardSave(currentUserId)
-        .map<WizardSave?, UiState<WizardSave?>> { save ->
-            if (save != null) {
-                worldState.playerSchool = save.magicSchool
-            }
-            UiState.Success(save)
-        }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing wizard save", rootError)
-            emit(UiState.Error(rootError.message ?: "Failed to load wizard profile"))
+    private val reloadTrigger = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val wizardState: StateFlow<UiState<WizardSave?>> = reloadTrigger
+        .flatMapLatest {
+            repository.observeWizardSave(currentUserId)
+                .map<WizardSave?, UiState<WizardSave?>> { save ->
+                    if (save != null) {
+                        worldState.playerSchool = save.magicSchool
+                        worldState.playerAppearance = save.appearance
+                        worldState.equippedPetId = save.equippedPetId
+                    }
+                    UiState.Success(save)
+                }
+                .retryWhen { error, attempt ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    val user = Firebase.auth.currentUser
+                    if (user != null &&
+                        user.uid == currentUserId &&
+                        firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                        attempt < 2L
+                    ) {
+                        delay(350L * (attempt + 1L))
+                        try {
+                            user.getIdToken(true).await()
+                        } catch (_: Exception) {
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    if (Firebase.auth.currentUser?.uid != currentUserId) {
+                        emit(UiState.Loading)
+                        return@catch
+                    }
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing wizard save", rootError)
+                    emit(UiState.Error(rootError.message ?: "Failed to load wizard profile"))
+                }
         }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 0L, replayExpirationMillis = 0L),
             initialValue = UiState.Loading
         )
 
@@ -71,6 +112,23 @@ class WizardViewModel(
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
+    private val _trackedQuestId = MutableStateFlow<String?>(null)
+    val trackedQuestId: StateFlow<String?> = _trackedQuestId.asStateFlow()
+
+    fun selectTrackedQuest(questId: String?) {
+        _trackedQuestId.value = questId
+    }
+
+    fun retryObserve() {
+        viewModelScope.launch {
+            try {
+                Firebase.auth.currentUser?.getIdToken(true)?.await()
+            } catch (_: Exception) {
+            }
+            reloadTrigger.emit(Unit)
+        }
+    }
+
     fun clearBanner() {
         _bannerMessage.value = null
     }
@@ -79,13 +137,40 @@ class WizardViewModel(
         _bannerMessage.value = msg
     }
 
-    fun createWizard(name: String, school: MagicSchool) {
+    fun createWizard(
+        name: String,
+        school: MagicSchool,
+        appearance: WizardAppearance = WizardAppearance()
+    ) {
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.createWizard(currentUserId, name, school)
+            val result = repository.createWizard(currentUserId, name, school, appearance)
             _isBusy.value = false
             result.onFailure { err ->
                 _bannerMessage.value = err.localizedMessage ?: "Could not create wizard."
+            }
+        }
+    }
+
+    fun updateAppearance(appearance: WizardAppearance) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.updateWizardFields(
+                currentUserId,
+                fields = mapOf(
+                    "skinToneIndex" to appearance.skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex).toLong(),
+                    "hairStyleIndex" to appearance.hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex).toLong(),
+                    "hairColorIndex" to appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex).toLong(),
+                    "hatStyleIndex" to appearance.hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex).toLong(),
+                    "robeTrimColorIndex" to appearance.robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex).toLong()
+                )
+            )
+            _isBusy.value = false
+            res.onSuccess {
+                worldState.playerAppearance = appearance
+                _bannerMessage.value = "Wizard appearance updated!"
+            }.onFailure { err ->
+                _bannerMessage.value = err.localizedMessage ?: "Failed to update appearance."
             }
         }
     }
