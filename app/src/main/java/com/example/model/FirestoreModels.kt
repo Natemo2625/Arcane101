@@ -1,0 +1,156 @@
+package com.example.model
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+@Keep
+@IgnoreExtraProperties
+data class WizardSave(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val wizardName: String = "Vespera",
+    val school: String = MagicSchool.FIRE.name,
+    val level: Long = 1L,
+    val xp: Long = 0L,
+    val gold: Long = 250L,
+    val maxHp: Long = 440L,
+    val currentHp: Long = 440L,
+    val maxMana: Long = 50L,
+    val currentMana: Long = 50L,
+    val powerPipChance: Long = 10L,
+    val accuracyBonus: Long = 3L,
+    val wins: Long = 0L,
+    val equippedHatId: String = "hat_apprentice",
+    val equippedRobeId: String = "robe_apprentice",
+    val equippedWandId: String = "wand_ember",
+    val equippedPetId: String = "pet_imp",
+    val learnedSpellIds: List<String> = emptyList(),
+    val deckSpellIds: List<String> = emptyList(),
+    val treasureCards: List<String> = emptyList(),
+    val completedQuestIds: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+
+    fun toCreateMap(): Map<String, Any> = mapOf(
+        "userId" to userId,
+        "wizardName" to wizardName,
+        "school" to school,
+        "level" to level,
+        "xp" to xp,
+        "gold" to gold,
+        "maxHp" to maxHp,
+        "currentHp" to currentHp,
+        "maxMana" to maxMana,
+        "currentMana" to currentMana,
+        "powerPipChance" to powerPipChance,
+        "accuracyBonus" to accuracyBonus,
+        "wins" to wins,
+        "equippedHatId" to equippedHatId,
+        "equippedRobeId" to equippedRobeId,
+        "equippedWandId" to equippedWandId,
+        "equippedPetId" to equippedPetId,
+        "learnedSpellIds" to learnedSpellIds,
+        "deckSpellIds" to deckSpellIds,
+        "treasureCards" to treasureCards,
+        "completedQuestIds" to completedQuestIds,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PublicWizard(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val wizardName: String = "",
+    val school: String = MagicSchool.FIRE.name,
+    val level: Long = 1L,
+    val wins: Long = 0L,
+    val statusText: String = "",
+    val currentZone: String = "Starfall Plaza",
+    val lookingForSocial: Boolean = true,
+    val featuredTcCount: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CommonsMessage(
+    @DocumentId val id: String = "",
+    val authorId: String = "",
+    val wizardName: String = "",
+    val school: String = MagicSchool.FIRE.name,
+    val level: Long = 1L,
+    val channel: String = "commons",
+    val text: String = "",
+    val emoteTag: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Friendship(
+    @DocumentId val id: String = "",
+    val requesterId: String = "",
+    val requesterName: String = "",
+    val requesterSchool: String = MagicSchool.FIRE.name,
+    val recipientId: String = "",
+    val recipientName: String = "",
+    val recipientSchool: String = MagicSchool.FIRE.name,
+    val participantIds: List<String> = emptyList(),
+    val status: String = "pending",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BazaarOffer(
+    @DocumentId val id: String = "",
+    val sellerId: String = "",
+    val sellerName: String = "",
+    val sellerSchool: String = MagicSchool.FIRE.name,
+    val offeredCardId: String = "",
+    val offeredCardName: String = "",
+    val offeredCardSchool: String = MagicSchool.FIRE.name,
+    val requestedCardId: String = "",
+    val goldPrice: Long = 0L,
+    val status: String = "active",
+    val buyerId: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TradeSession(
+    @DocumentId val id: String = "",
+    val initiatorId: String = "",
+    val initiatorName: String = "",
+    val initiatorSchool: String = MagicSchool.FIRE.name,
+    val partnerId: String = "",
+    val partnerName: String = "",
+    val partnerSchool: String = MagicSchool.FIRE.name,
+    val participantIds: List<String> = emptyList(),
+    val initiatorCards: List<String> = emptyList(),
+    val partnerCards: List<String> = emptyList(),
+    val initiatorGold: Long = 0L,
+    val partnerGold: Long = 0L,
+    val initiatorAccepted: Boolean = false,
+    val partnerAccepted: Boolean = false,
+    val status: String = "open",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)

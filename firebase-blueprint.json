@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "WizardSave": {
+      "title": "WizardSave",
+      "description": "Private character save state including stats, equipped gear, spell deck, learned spells, treasure cards, and quest progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "wizardName": { "type": "string", "description": "Character display name (2-24 chars)." },
+        "school": {
+          "type": "string",
+          "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"],
+          "description": "Primary School of Magic."
+        },
+        "level": { "type": "integer", "description": "Wizard level (1-100)." },
+        "xp": { "type": "integer", "description": "Accumulated experience points." },
+        "gold": { "type": "integer", "description": "Gold currency balance." },
+        "maxHp": { "type": "integer", "description": "Maximum health points." },
+        "currentHp": { "type": "integer", "description": "Current health points." },
+        "maxMana": { "type": "integer", "description": "Maximum mana points." },
+        "currentMana": { "type": "integer", "description": "Current mana points." },
+        "powerPipChance": { "type": "integer", "description": "Power Pip percentage chance (0-100)." },
+        "accuracyBonus": { "type": "integer", "description": "Bonus spell accuracy percentage (0-50)." },
+        "wins": { "type": "integer", "description": "Total arena duels won." },
+        "equippedHatId": { "type": "string", "description": "Equipped hat item ID." },
+        "equippedRobeId": { "type": "string", "description": "Equipped robe item ID." },
+        "equippedWandId": { "type": "string", "description": "Equipped wand item ID." },
+        "equippedPetId": { "type": "string", "description": "Equipped pet companion ID." },
+        "learnedSpellIds": { "type": "array", "description": "List of learned spell IDs." },
+        "deckSpellIds": { "type": "array", "description": "Active combat deck spell IDs." },
+        "treasureCards": { "type": "array", "description": "Owned tradable treasure card IDs." },
+        "completedQuestIds": { "type": "array", "description": "Completed quest IDs." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId", "wizardName", "school", "level", "xp", "gold",
+        "maxHp", "currentHp", "maxMana", "currentMana", "powerPipChance", "accuracyBonus",
+        "wins", "equippedHatId", "equippedRobeId", "equippedWandId", "equippedPetId",
+        "learnedSpellIds", "deckSpellIds", "treasureCards", "completedQuestIds",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PublicWizard": {
+      "title": "PublicWizard",
+      "description": "Public Social Hub wizard card with non-PII character display stats and online zone status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "wizardName": { "type": "string", "description": "Character display name (2-24 chars)." },
+        "school": {
+          "type": "string",
+          "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"],
+          "description": "Primary School of Magic."
+        },
+        "level": { "type": "integer", "description": "Wizard level." },
+        "wins": { "type": "integer", "description": "Duels won." },
+        "statusText": { "type": "string", "description": "Wizard status message." },
+        "currentZone": { "type": "string", "description": "Current 3D Spiral zone name." },
+        "lookingForSocial": { "type": "boolean", "description": "Whether listed in the public Social Hub directory." },
+        "featuredTcCount": { "type": "integer", "description": "Count of treasure cards available to trade." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId", "wizardName", "school", "level", "wins",
+        "statusText", "currentZone", "lookingForSocial", "featuredTcCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CommonsMessage": {
+      "title": "CommonsMessage",
+      "description": "Wizard Commons public chat message.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "description": "Author Firebase Auth UID." },
+        "wizardName": { "type": "string", "description": "Author wizard name." },
+        "school": {
+          "type": "string",
+          "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"],
+          "description": "Author School of Magic."
+        },
+        "level": { "type": "integer", "description": "Author wizard level." },
+        "channel": { "type": "string", "enum": ["commons"], "description": "Chat channel identifier." },
+        "text": { "type": "string", "description": "Message body (1-240 chars)." },
+        "emoteTag": { "type": "string", "description": "Optional quick-emote tag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["authorId", "wizardName", "school", "level", "channel", "text", "createdAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Friend request or accepted wizard friendship between two players.",
+      "type": "object",
+      "properties": {
+        "requesterId": { "type": "string", "description": "Requester UID." },
+        "requesterName": { "type": "string", "description": "Requester wizard name." },
+        "requesterSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "recipientId": { "type": "string", "description": "Recipient UID." },
+        "recipientName": { "type": "string", "description": "Recipient wizard name." },
+        "recipientSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "participantIds": { "type": "array", "description": "Two-element list [requesterId, recipientId]." },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "requesterId", "requesterName", "requesterSchool",
+        "recipientId", "recipientName", "recipientSchool",
+        "participantIds", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "BazaarOffer": {
+      "title": "BazaarOffer",
+      "description": "Asynchronous Bazaar Treasure Card trade listing.",
+      "type": "object",
+      "properties": {
+        "sellerId": { "type": "string", "description": "Seller UID." },
+        "sellerName": { "type": "string", "description": "Seller wizard name." },
+        "sellerSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "offeredCardId": { "type": "string", "description": "Offered Treasure Card ID." },
+        "offeredCardName": { "type": "string", "description": "Offered Treasure Card display name." },
+        "offeredCardSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "requestedCardId": { "type": "string", "description": "Requested Treasure Card ID or empty if gold-only." },
+        "goldPrice": { "type": "integer", "description": "Requested gold price (0-50000)." },
+        "status": { "type": "string", "enum": ["active", "claimed", "cancelled"] },
+        "buyerId": { "type": "string", "description": "UID of claiming wizard once claimed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "sellerId", "sellerName", "sellerSchool",
+        "offeredCardId", "offeredCardName", "offeredCardSchool",
+        "requestedCardId", "goldPrice", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "TradeSession": {
+      "title": "TradeSession",
+      "description": "Direct two-player Treasure Card and Gold trade window.",
+      "type": "object",
+      "properties": {
+        "initiatorId": { "type": "string", "description": "Initiator UID." },
+        "initiatorName": { "type": "string", "description": "Initiator wizard name." },
+        "initiatorSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "partnerId": { "type": "string", "description": "Partner UID." },
+        "partnerName": { "type": "string", "description": "Partner wizard name." },
+        "partnerSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "participantIds": { "type": "array", "description": "Two-element list [initiatorId, partnerId]." },
+        "initiatorCards": { "type": "array", "description": "Up to 4 Treasure Card IDs offered by initiator." },
+        "partnerCards": { "type": "array", "description": "Up to 4 Treasure Card IDs offered by partner." },
+        "initiatorGold": { "type": "integer", "description": "Gold offered by initiator (0-50000)." },
+        "partnerGold": { "type": "integer", "description": "Gold offered by partner (0-50000)." },
+        "initiatorAccepted": { "type": "boolean", "description": "Initiator acceptance lock." },
+        "partnerAccepted": { "type": "boolean", "description": "Partner acceptance lock." },
+        "status": { "type": "string", "enum": ["open", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "initiatorId", "initiatorName", "initiatorSchool",
+        "partnerId", "partnerName", "partnerSchool",
+        "participantIds", "initiatorCards", "partnerCards",
+        "initiatorGold", "partnerGold", "initiatorAccepted", "partnerAccepted",
+        "status", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/WizardSave" },
+      "description": "Owner-isolated wizard save state, stats, deck, and treasure cards."
+    },
+    "/public_wizards/{userId}": {
+      "schema": { "$ref": "#/entities/PublicWizard" },
+      "description": "Public Social Hub wizard profile cards without PII."
+    },
+    "/commons_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CommonsMessage" },
+      "description": "Real-time Wizard Commons social plaza chat."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Two-player friendships and pending requests."
+    },
+    "/bazaar_offers/{offerId}": {
+      "schema": { "$ref": "#/entities/BazaarOffer" },
+      "description": "Bazaar Treasure Card trade offers."
+    },
+    "/trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/TradeSession" },
+      "description": "Direct two-player live Treasure Card and Gold trade sessions."
+    }
+  }
+}

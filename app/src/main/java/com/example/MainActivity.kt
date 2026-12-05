@@ -1,0 +1,276 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.SocialRepository
+import com.example.data.WizardRepository
+import com.example.ui.AuthScreen
+import com.example.ui.DuelCombatScreen
+import com.example.ui.SocialHubScreen
+import com.example.ui.SpellbookScreen
+import com.example.ui.WizardCreationScreen
+import com.example.ui.WorldExplorationScreen
+import com.example.ui.signOutWizard
+import com.example.ui.theme.ArcaneTheme
+import com.example.viewmodel.SocialViewModel
+import com.example.viewmodel.UiState
+import com.example.viewmodel.WizardViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+private enum class GameTab {
+    WORLD,
+    SPELLBOOK,
+    SOCIAL_HUB
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            ArcaneTheme {
+                AppContent()
+            }
+        }
+    }
+}
+
+@Composable
+fun AppContent() {
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(
+            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+        )
+    } else {
+        key(user.uid) {
+            AuthenticatedGameHost(currentUserId = user.uid)
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedGameHost(currentUserId: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val wizardViewModel: WizardViewModel = viewModel(
+        key = "wizard_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val dbId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(dbId)
+                WizardViewModel(WizardRepository(db), currentUserId)
+            }
+        }
+    )
+
+    val socialViewModel: SocialViewModel = viewModel(
+        key = "social_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val dbId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(dbId)
+                SocialViewModel(SocialRepository(db), currentUserId)
+            }
+        }
+    )
+
+    val wizardState by wizardViewModel.wizardState.collectAsStateWithLifecycle()
+    val activeDuel by wizardViewModel.activeDuel.collectAsStateWithLifecycle()
+    val bannerMessage by wizardViewModel.bannerMessage.collectAsStateWithLifecycle()
+    val isBusy by wizardViewModel.isBusy.collectAsStateWithLifecycle()
+
+    val publicWizardsState by socialViewModel.publicWizards.collectAsStateWithLifecycle()
+    val commonsMessagesState by socialViewModel.commonsMessages.collectAsStateWithLifecycle()
+    val friendshipsState by socialViewModel.friendships.collectAsStateWithLifecycle()
+    val bazaarOffersState by socialViewModel.bazaarOffers.collectAsStateWithLifecycle()
+    val tradesState by socialViewModel.trades.collectAsStateWithLifecycle()
+    val socialFeedback by socialViewModel.feedback.collectAsStateWithLifecycle()
+
+    var currentTab by remember { mutableStateOf(GameTab.WORLD) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(bannerMessage) {
+        val msg = bannerMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            wizardViewModel.clearBanner()
+        }
+    }
+    LaunchedEffect(socialFeedback) {
+        val msg = socialFeedback
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            socialViewModel.clearFeedback()
+        }
+    }
+
+    Scaffold(
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+    ) { _ ->
+        when (val ws = wizardState) {
+            UiState.Loading -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        Text("Entering the Astral Reach...", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+
+            is UiState.Error -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Unable to load your Wizard profile",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Text(text = ws.message, style = MaterialTheme.typography.bodyMedium)
+                        Button(onClick = { signOutWizard(credentialManager, scope) }) {
+                            Text("Sign Out & Retry")
+                        }
+                    }
+                }
+            }
+
+            is UiState.Success -> {
+                val wizard = ws.data
+                if (wizard == null) {
+                    WizardCreationScreen(
+                        isBusy = isBusy,
+                        errorBanner = bannerMessage,
+                        onCreateWizard = { name, school -> wizardViewModel.createWizard(name, school) }
+                    )
+                } else {
+                    val duel = activeDuel
+                    if (duel != null) {
+                        DuelCombatScreen(
+                            duel = duel,
+                            worldState = wizardViewModel.worldState,
+                            onSelectCard = { idx -> wizardViewModel.selectHandCard(idx) },
+                            onTargetEnemy = { enemyIdx -> wizardViewModel.castSelectedOnTarget(enemyIdx) },
+                            onToggleDiscard = { wizardViewModel.toggleDiscardMode() },
+                            onDrawTreasureCard = { wizardViewModel.drawTreasureCardInDuel() },
+                            onPassTurn = { wizardViewModel.passDuelTurn() },
+                            onExitDuel = { fled -> wizardViewModel.exitDuel(fled) }
+                        )
+                    } else {
+                        when (currentTab) {
+                            GameTab.WORLD -> WorldExplorationScreen(
+                                wizard = wizard,
+                                worldState = wizardViewModel.worldState,
+                                onCollectWisp = { isHp -> wizardViewModel.onWispCollected(isHp) },
+                                onZoneChanged = { zone -> wizardViewModel.onZoneChanged(zone) },
+                                onStartDuel = { enemy -> wizardViewModel.startDuel(enemy) },
+                                onBuyGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
+                                onRestAtCommons = { wizardViewModel.restAtCommons() },
+                                onOpenSpellbook = { currentTab = GameTab.SPELLBOOK },
+                                onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB },
+                                onSignOut = { signOutWizard(credentialManager, scope) }
+                            )
+
+                            GameTab.SPELLBOOK -> SpellbookScreen(
+                                wizard = wizard,
+                                onAddSpellCopy = { id -> wizardViewModel.toggleSpellInDeck(id) },
+                                onRemoveSpellCopy = { id -> wizardViewModel.removeOneSpellCopyFromDeck(id) },
+                                onBuyOrEquipGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
+                                onBackToWorld = { currentTab = GameTab.WORLD },
+                                onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB }
+                            )
+
+                            GameTab.SOCIAL_HUB -> SocialHubScreen(
+                                wizard = wizard,
+                                publicWizardsState = publicWizardsState,
+                                commonsMessagesState = commonsMessagesState,
+                                friendshipsState = friendshipsState,
+                                bazaarOffersState = bazaarOffersState,
+                                tradesState = tradesState,
+                                onPostChat = { text, tag -> socialViewModel.postChat(wizard, text, tag) },
+                                onSendFriendRequest = { target -> socialViewModel.sendFriendRequest(wizard, target) },
+                                onRespondFriendRequest = { id, accept -> socialViewModel.respondFriendRequest(id, accept) },
+                                onUnfriend = { id -> socialViewModel.unfriend(id) },
+                                onPostBazaarOffer = { offeredId, reqId, price ->
+                                    socialViewModel.postBazaarOffer(wizard, offeredId, reqId, price)
+                                },
+                                onClaimBazaarOffer = { offer -> socialViewModel.claimBazaarOffer(wizard, offer) },
+                                onCancelBazaarOffer = { offer -> socialViewModel.cancelBazaarOffer(wizard, offer) },
+                                onStartLiveTrade = { target, cards, gold ->
+                                    socialViewModel.startTrade(wizard, target, cards, gold)
+                                },
+                                onUpdateLiveTrade = { session, cards, gold ->
+                                    socialViewModel.updateTradeOffer(session, cards, gold)
+                                },
+                                onAcceptLiveTrade = { session -> socialViewModel.acceptTrade(wizard, session) },
+                                onCancelLiveTrade = { id -> socialViewModel.cancelTrade(id) },
+                                onBackToWorld = { currentTab = GameTab.WORLD },
+                                onOpenSpellbook = { currentTab = GameTab.SPELLBOOK }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

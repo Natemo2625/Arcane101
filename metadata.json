@@ -1,0 +1,6 @@
+{
+  "name": "Arcane101",
+  "description": "A 3D spell-dueling RPG with turn-based card combat, open-world realm exploration, and an integrated social trading hub.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

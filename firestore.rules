@@ -1,0 +1,376 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSchool(school) {
+      return school in ['FIRE', 'ICE', 'STORM', 'MYTH', 'LIFE', 'DEATH', 'BALANCE'];
+    }
+
+    function isStringList(val, minLen, maxLen) {
+      return val is list &&
+             val.size() >= minLen &&
+             val.size() <= maxLen &&
+             (val.size() == 0 || val[0] is string);
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidWizardSave(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.wizardName is string && data.wizardName.size() >= 2 && data.wizardName.size() <= 24 &&
+             isValidSchool(data.school) &&
+             data.level is int && data.level >= 1 && data.level <= 100 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+             data.gold is int && data.gold >= 0 && data.gold <= 10000000 &&
+             data.maxHp is int && data.maxHp >= 100 && data.maxHp <= 25000 &&
+             data.currentHp is int && data.currentHp >= 0 && data.currentHp <= 25000 &&
+             data.maxMana is int && data.maxMana >= 20 && data.maxMana <= 2000 &&
+             data.currentMana is int && data.currentMana >= 0 && data.currentMana <= 2000 &&
+             data.powerPipChance is int && data.powerPipChance >= 0 && data.powerPipChance <= 100 &&
+             data.accuracyBonus is int && data.accuracyBonus >= 0 && data.accuracyBonus <= 50 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
+             data.equippedHatId is string && data.equippedHatId.size() >= 1 && data.equippedHatId.size() <= 64 &&
+             data.equippedRobeId is string && data.equippedRobeId.size() >= 1 && data.equippedRobeId.size() <= 64 &&
+             data.equippedWandId is string && data.equippedWandId.size() >= 1 && data.equippedWandId.size() <= 64 &&
+             data.equippedPetId is string && data.equippedPetId.size() >= 1 && data.equippedPetId.size() <= 64 &&
+             isStringList(data.learnedSpellIds, 1, 50) &&
+             isStringList(data.deckSpellIds, 1, 40) &&
+             isStringList(data.treasureCards, 0, 50) &&
+             isStringList(data.completedQuestIds, 0, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPublicWizard(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.wizardName is string && data.wizardName.size() >= 2 && data.wizardName.size() <= 24 &&
+             isValidSchool(data.school) &&
+             data.level is int && data.level >= 1 && data.level <= 100 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
+             data.statusText is string && data.statusText.size() <= 100 &&
+             data.currentZone is string && data.currentZone.size() >= 1 && data.currentZone.size() <= 40 &&
+             data.lookingForSocial is bool &&
+             data.featuredTcCount is int && data.featuredTcCount >= 0 && data.featuredTcCount <= 50 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommonsMessage(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.wizardName is string && data.wizardName.size() >= 2 && data.wizardName.size() <= 24 &&
+             isValidSchool(data.school) &&
+             data.level is int && data.level >= 1 && data.level <= 100 &&
+             data.channel == 'commons' &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 240 &&
+             (!('emoteTag' in data) || (data.emoteTag is string && data.emoteTag.size() <= 32)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidFriendship(data) {
+      return data.requesterId is string && data.requesterId.size() >= 1 && data.requesterId.size() <= 128 &&
+             data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 24 &&
+             isValidSchool(data.requesterSchool) &&
+             data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128 &&
+             data.recipientName is string && data.recipientName.size() >= 2 && data.recipientName.size() <= 24 &&
+             isValidSchool(data.recipientSchool) &&
+             data.requesterId != data.recipientId &&
+             data.participantIds is list && data.participantIds.size() == 2 &&
+             data.requesterId in data.participantIds &&
+             data.recipientId in data.participantIds &&
+             data.status in ['pending', 'accepted', 'declined'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBazaarOffer(data) {
+      return data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
+             data.sellerName is string && data.sellerName.size() >= 2 && data.sellerName.size() <= 24 &&
+             isValidSchool(data.sellerSchool) &&
+             data.offeredCardId is string && data.offeredCardId.size() >= 1 && data.offeredCardId.size() <= 64 &&
+             data.offeredCardName is string && data.offeredCardName.size() >= 1 && data.offeredCardName.size() <= 64 &&
+             isValidSchool(data.offeredCardSchool) &&
+             data.requestedCardId is string && data.requestedCardId.size() <= 64 &&
+             data.goldPrice is int && data.goldPrice >= 0 && data.goldPrice <= 50000 &&
+             data.status in ['active', 'claimed', 'cancelled'] &&
+             (!('buyerId' in data) || (data.buyerId is string && data.buyerId.size() >= 1 && data.buyerId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTradeSession(data) {
+      return data.initiatorId is string && data.initiatorId.size() >= 1 && data.initiatorId.size() <= 128 &&
+             data.initiatorName is string && data.initiatorName.size() >= 2 && data.initiatorName.size() <= 24 &&
+             isValidSchool(data.initiatorSchool) &&
+             data.partnerId is string && data.partnerId.size() >= 1 && data.partnerId.size() <= 128 &&
+             data.partnerName is string && data.partnerName.size() >= 2 && data.partnerName.size() <= 24 &&
+             isValidSchool(data.partnerSchool) &&
+             data.initiatorId != data.partnerId &&
+             data.participantIds is list && data.participantIds.size() == 2 &&
+             data.initiatorId in data.participantIds &&
+             data.partnerId in data.participantIds &&
+             isStringList(data.initiatorCards, 0, 4) &&
+             isStringList(data.partnerCards, 0, 4) &&
+             data.initiatorGold is int && data.initiatorGold >= 0 && data.initiatorGold <= 50000 &&
+             data.partnerGold is int && data.partnerGold >= 0 && data.partnerGold <= 50000 &&
+             data.initiatorAccepted is bool &&
+             data.partnerAccepted is bool &&
+             data.status in ['open', 'completed', 'cancelled'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- 1. PRIVATE WIZARD SAVE ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'wizardName', 'school', 'level', 'xp', 'gold',
+                         'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
+                         'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'wizardName', 'school', 'level', 'xp', 'gold',
+                         'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
+                         'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidWizardSave(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidWizardSave(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'wizardName', 'school', 'level', 'xp', 'gold',
+                         'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
+                         'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                         'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- 2. PUBLIC SOCIAL HUB WIZARD DIRECTORY (No PII) ---
+    match /public_wizards/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (resource.data.lookingForSocial == true || request.auth.uid == userId);
+      allow list: if isSignedIn() && resource.data.lookingForSocial == true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'wizardName', 'school', 'level', 'wins',
+                         'statusText', 'currentZone', 'lookingForSocial', 'featuredTcCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'wizardName', 'school', 'level', 'wins',
+                         'statusText', 'currentZone', 'lookingForSocial', 'featuredTcCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPublicWizard(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidPublicWizard(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'wizardName', 'school', 'level', 'wins',
+                         'statusText', 'currentZone', 'lookingForSocial', 'featuredTcCount',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- 3. WIZARD COMMONS SOCIAL CHAT ---
+    match /commons_messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && resource.data.channel == 'commons';
+      allow list: if isSignedIn() && resource.data.channel == 'commons';
+
+      allow create: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['authorId', 'wizardName', 'school', 'level', 'channel', 'text', 'createdAt']) &&
+                       incoming().keys().hasOnly(['authorId', 'wizardName', 'school', 'level', 'channel', 'text', 'emoteTag', 'createdAt']) &&
+                       isValidCommonsMessage(incoming());
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(messageId) && existing().authorId == request.auth.uid;
+    }
+
+    // --- 4. FRIENDSHIPS & FRIEND REQUESTS ---
+    match /friendships/{friendshipId} {
+      allow get: if isSignedIn() && isValidId(friendshipId) && (request.auth.uid in resource.data.participantIds);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.participantIds);
+
+      allow create: if isSignedIn() &&
+                       isValidId(friendshipId) &&
+                       incoming().requesterId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll([
+                         'requesterId', 'requesterName', 'requesterSchool',
+                         'recipientId', 'recipientName', 'recipientSchool',
+                         'participantIds', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'requesterId', 'requesterName', 'requesterSchool',
+                         'recipientId', 'recipientName', 'recipientSchool',
+                         'participantIds', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidFriendship(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(friendshipId) &&
+                       isValidFriendship(incoming()) &&
+                       existing().status == 'pending' &&
+                       incoming().requesterId == existing().requesterId &&
+                       incoming().recipientId == existing().recipientId &&
+                       incoming().participantIds == existing().participantIds &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       (
+                         (request.auth.uid == existing().recipientId && incoming().status in ['accepted', 'declined']) ||
+                         (request.auth.uid == existing().requesterId && incoming().status == 'declined')
+                       );
+
+      allow delete: if isSignedIn() && isValidId(friendshipId) && (request.auth.uid in existing().participantIds);
+    }
+
+    // --- 5. BAZAAR TREASURE CARD TRADE POST ---
+    match /bazaar_offers/{offerId} {
+      allow get: if isSignedIn() && isValidId(offerId);
+      allow list: if isSignedIn() && (resource.data.status == 'active' || resource.data.sellerId == request.auth.uid || resource.data.buyerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(offerId) &&
+                       incoming().sellerId == request.auth.uid &&
+                       incoming().status == 'active' &&
+                       !('buyerId' in incoming()) &&
+                       incoming().keys().hasAll([
+                         'sellerId', 'sellerName', 'sellerSchool',
+                         'offeredCardId', 'offeredCardName', 'offeredCardSchool',
+                         'requestedCardId', 'goldPrice', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'sellerId', 'sellerName', 'sellerSchool',
+                         'offeredCardId', 'offeredCardName', 'offeredCardSchool',
+                         'requestedCardId', 'goldPrice', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidBazaarOffer(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(offerId) &&
+                       isValidBazaarOffer(incoming()) &&
+                       existing().status == 'active' &&
+                       incoming().sellerId == existing().sellerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (request.auth.uid == existing().sellerId &&
+                          incoming().status == 'cancelled' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         (request.auth.uid != existing().sellerId &&
+                          incoming().status == 'claimed' &&
+                          'buyerId' in incoming() &&
+                          incoming().buyerId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'buyerId', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(offerId) && existing().sellerId == request.auth.uid;
+    }
+
+    // --- 6. LIVE TWO-PLAYER TRADE SESSIONS ---
+    match /trades/{tradeId} {
+      allow get: if isSignedIn() && isValidId(tradeId) && (request.auth.uid in resource.data.participantIds);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.participantIds);
+
+      allow create: if isSignedIn() &&
+                       isValidId(tradeId) &&
+                       incoming().initiatorId == request.auth.uid &&
+                       incoming().status == 'open' &&
+                       incoming().partnerAccepted == false &&
+                       incoming().partnerGold == 0 &&
+                       incoming().partnerCards.size() == 0 &&
+                       incoming().keys().hasAll([
+                         'initiatorId', 'initiatorName', 'initiatorSchool',
+                         'partnerId', 'partnerName', 'partnerSchool',
+                         'participantIds', 'initiatorCards', 'partnerCards',
+                         'initiatorGold', 'partnerGold', 'initiatorAccepted', 'partnerAccepted',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'initiatorId', 'initiatorName', 'initiatorSchool',
+                         'partnerId', 'partnerName', 'partnerSchool',
+                         'participantIds', 'initiatorCards', 'partnerCards',
+                         'initiatorGold', 'partnerGold', 'initiatorAccepted', 'partnerAccepted',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTradeSession(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(tradeId) &&
+                       isValidTradeSession(incoming()) &&
+                       existing().status == 'open' &&
+                       incoming().initiatorId == existing().initiatorId &&
+                       incoming().partnerId == existing().partnerId &&
+                       incoming().participantIds == existing().participantIds &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Cancel by either participant
+                         ((request.auth.uid in existing().participantIds) &&
+                          incoming().status == 'cancelled' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         // Initiator modifies offer or accepts
+                         (request.auth.uid == existing().initiatorId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'initiatorCards', 'initiatorGold', 'initiatorAccepted', 'partnerAccepted', 'status', 'updatedAt'
+                          ]) &&
+                          (incoming().status == 'open' ||
+                           (incoming().status == 'completed' && incoming().initiatorAccepted == true && existing().partnerAccepted == true))) ||
+                         // Partner modifies offer or accepts
+                         (request.auth.uid == existing().partnerId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'partnerCards', 'partnerGold', 'partnerAccepted', 'initiatorAccepted', 'status', 'updatedAt'
+                          ]) &&
+                          (incoming().status == 'open' ||
+                           (incoming().status == 'completed' && incoming().partnerAccepted == true && existing().initiatorAccepted == true)))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(tradeId) && (request.auth.uid in existing().participantIds);
+    }
+  }
+}

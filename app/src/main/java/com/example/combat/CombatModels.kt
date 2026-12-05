@@ -1,0 +1,106 @@
+package com.example.combat
+
+import com.example.model.EnemyTemplate
+import com.example.model.MagicSchool
+import com.example.model.SpellDef
+
+data class BladeEffect(
+    val id: String,
+    val school: MagicSchool?,
+    val percent: Int,
+    val label: String
+)
+
+data class TrapEffect(
+    val id: String,
+    val school: MagicSchool?,
+    val percent: Int,
+    val label: String
+)
+
+data class ShieldEffect(
+    val id: String,
+    val school: MagicSchool?,
+    val percent: Int,
+    val label: String
+)
+
+data class WeaknessEffect(
+    val id: String,
+    val percent: Int
+)
+
+data class OverTimeEffect(
+    val id: String,
+    val isHeal: Boolean,
+    val school: MagicSchool,
+    val perTick: Int,
+    val remainingTicks: Int,
+    val label: String
+)
+
+data class CombatantState(
+    val id: String,
+    val name: String,
+    val school: MagicSchool,
+    val hp: Int,
+    val maxHp: Int,
+    val regularPips: Int = 1,
+    val powerPips: Int = 0,
+    val accuracyBonus: Int = 0,
+    val damageBonusPercent: Int = 0,
+    val isPlayer: Boolean = false,
+    val isBoss: Boolean = false,
+    val blades: List<BladeEffect> = emptyList(),
+    val traps: List<TrapEffect> = emptyList(),
+    val shields: List<ShieldEffect> = emptyList(),
+    val weaknesses: List<WeaknessEffect> = emptyList(),
+    val overTimes: List<OverTimeEffect> = emptyList()
+) {
+    val isAlive: Boolean get() = hp > 0
+
+    fun availablePipsFor(spellSchool: MagicSchool): Int {
+        val ppValue = if (spellSchool == school) 2 else 1
+        return regularPips + (powerPips * ppValue)
+    }
+
+    val displayPipTotal: Int get() = regularPips + (powerPips * 2)
+}
+
+enum class DuelPhase {
+    PLANNING,
+    ANIMATING,
+    VICTORY,
+    DEFEAT,
+    FLED
+}
+
+data class CastFxEvent(
+    val eventId: Long = System.nanoTime(),
+    val fromPlayer: Boolean,
+    val school: MagicSchool,
+    val spellName: String,
+    val fizzled: Boolean,
+    val amount: Int,
+    val isHeal: Boolean,
+    val summaryText: String
+)
+
+data class DuelState(
+    val round: Int = 1,
+    val phase: DuelPhase = DuelPhase.PLANNING,
+    val player: CombatantState,
+    val enemies: List<CombatantState>,
+    val enemyTemplate: EnemyTemplate,
+    val drawPile: List<SpellDef>,
+    val hand: List<SpellDef>,
+    val treasureDeck: List<SpellDef>,
+    val discardPile: List<SpellDef> = emptyList(),
+    val selectedHandIndex: Int? = null,
+    val discardMode: Boolean = false,
+    val combatLog: List<String> = listOf("Duel begun! Select a spell card to cast."),
+    val lastFx: CastFxEvent? = null,
+    val xpReward: Int = 0,
+    val goldReward: Int = 0,
+    val tcRewardId: String? = null
+)
