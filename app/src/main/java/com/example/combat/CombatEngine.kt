@@ -677,7 +677,8 @@ object CombatEngine {
 
     fun resolveCoopRound(
         battle: CoopDuelBattle,
-        enemyTemplate: EnemyTemplate
+        enemyTemplate: EnemyTemplate,
+        timedOutForcedPass: Boolean = false
     ): Map<String, Any> {
         val slotList = battle.orderedPlayers
         val mutableSlots = slotList.associateBy { it.userId }.toMutableMap()
@@ -697,7 +698,11 @@ object CombatEngine {
             val action = battle.pendingActions[slot.userId]
             val isCast = action != null && action.round == battle.round && action.type == "cast" && action.spellId.isNotBlank()
             if (!isCast) {
-                val summary = "${casterInitial.name} passed to save Pips."
+                val summary = if (timedOutForcedPass && (action == null || action.round != battle.round)) {
+                    "${casterInitial.name} timed out — forced Pass!"
+                } else {
+                    "${casterInitial.name} passed to save Pips."
+                }
                 logEntries.add(summary)
                 continue
             }

@@ -303,12 +303,13 @@ data class CoopDuelBattle(
     val gearDropId: String? = null,
     val furnitureDropId: String? = null,
     val castleDropId: String? = null,
+    val roundStartedAt: Timestamp? = null,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 ) {
     val enemyMagicSchool: MagicSchool get() = MagicSchool.fromRaw(enemySchool)
     val orderedPlayers: List<CoopPlayerSlot>
-        get() = players.values.sortedBy { it.slotIndex }
+        get() = participantIds.mapNotNull { players[it] }.sortedBy { it.slotIndex }
 
     val hostName: String
         get() = players[hostId]?.wizardName ?: orderedPlayers.firstOrNull()?.wizardName ?: "Wizard"
@@ -378,6 +379,7 @@ data class CoopDuelBattle(
                 gearDropId = data["gearDropId"] as? String,
                 furnitureDropId = data["furnitureDropId"] as? String,
                 castleDropId = data["castleDropId"] as? String,
+                roundStartedAt = doc.getTimestamp("roundStartedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
                 createdAt = doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
                 updatedAt = doc.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             )

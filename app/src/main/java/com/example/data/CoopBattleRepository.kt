@@ -112,6 +112,7 @@ class CoopBattleRepository(
                 "claimedByIds" to emptyList<String>(),
                 "xpReward" to 0L,
                 "goldReward" to 0L,
+                "roundStartedAt" to FieldValue.serverTimestamp(),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -155,16 +156,17 @@ class CoopBattleRepository(
                 val nextJoinable = nextParticipants.size < 4
                 val nextLog = (listOf("${joiner.wizardName} joined the Duel Circle (${nextParticipants.size}/4)!") + battle.combatLog).take(16)
 
-                tx.update(
-                    ref,
-                    mapOf(
-                        "participantIds" to nextParticipants,
-                        "players.$uid" to newSlot.toMap(),
-                        "joinable" to nextJoinable,
-                        "combatLog" to nextLog,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+                val updateFields = buildMap<String, Any> {
+                    put("participantIds", nextParticipants)
+                    put("players.$uid", newSlot.toMap())
+                    put("joinable", nextJoinable)
+                    put("combatLog", nextLog)
+                    if (battle.participantIds.size == 1) {
+                        put("roundStartedAt", FieldValue.serverTimestamp())
+                    }
+                    put("updatedAt", FieldValue.serverTimestamp())
+                }
+                tx.update(ref, updateFields)
                 battle.copy(
                     participantIds = nextParticipants,
                     players = nextPlayers,
@@ -212,14 +214,26 @@ class CoopBattleRepository(
 
     suspend fun publishResolvedRound(
         battleId: String,
+        expectedRound: Long,
         updates: Map<String, Any>
-    ): Result<Unit> {
+    ): Result<Boolean> {
         val path = "duel_battles/$battleId"
         return try {
             requireUserId()
-            val payload = updates + ("updatedAt" to FieldValue.serverTimestamp())
-            battleRef(battleId).update(payload).await()
-            Result.success(Unit)
+            val ref = battleRef(battleId)
+            val published = db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                val battle = CoopDuelBattle.fromSnapshot(snap) ?: return@runTransaction false
+                if (battle.status != "active" || battle.round != expectedRound) {
+                    return@runTransaction false
+                }
+                val payload = updates +
+                    ("roundStartedAt" to FieldValue.serverTimestamp()) +
+                    ("updatedAt" to FieldValue.serverTimestamp())
+                tx.update(ref, payload)
+                true
+            }.await()
+            Result.success(published)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             handleFirestoreError(e, OperationType.UPDATE, path)

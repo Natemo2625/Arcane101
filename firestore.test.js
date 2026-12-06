@@ -631,3 +631,106 @@ test("DuelBattle (/duel_battles): create, up to 3 joiners (4 max), rejecting 5th
     })
   );
 });
+
+test("DuelBattle (/duel_battles): non-host fails before 28s timeout but succeeds after 28s; outsider always fails", async () => {
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+
+  function slot(uid, name, school, slotIndex) {
+    return {
+      userId: uid,
+      wizardName: name,
+      school,
+      level: 5,
+      hp: 600,
+      maxHp: 600,
+      regularPips: 1,
+      powerPips: 1,
+      accuracyBonus: 5,
+      damageBonusPercent: 10,
+      slotIndex,
+    };
+  }
+
+  // Seed 2-player battle started only 5s ago -> Bob (non-host) must NOT be allowed to force-resolve yet
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("duel_battles").doc("battle_timeout_test").set({
+      hostId: ALICE_UID,
+      zoneName: "Nightshade Hollow",
+      enemyId: "lost_soul",
+      enemyName: "Gloom Wraith",
+      enemySchool: "DEATH",
+      enemyIsBoss: false,
+      enemyHp: 350,
+      enemyMaxHp: 350,
+      enemyRegularPips: 1,
+      enemyPowerPips: 0,
+      enemyEffects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+      round: 1,
+      roundStartedAt: now,
+      status: "active",
+      joinable: true,
+      maxPlayers: 4,
+      participantIds: [ALICE_UID, BOB_UID],
+      players: {
+        [ALICE_UID]: slot(ALICE_UID, "Vespera", "FIRE", 0),
+        [BOB_UID]: slot(BOB_UID, "Frostweaver", "ICE", 1),
+      },
+      pendingActions: {},
+      combatLog: ["Vespera entered the Duel Circle!"],
+      lastRoundSeq: 0,
+      lastRoundEvents: [],
+      claimedByIds: [],
+      xpReward: 0,
+      goldReward: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  await assertFails(
+    bobDb.collection("duel_battles").doc("battle_timeout_test").update({
+      round: 2,
+      roundStartedAt: new Date(Date.now() - 200),
+      pendingActions: {},
+      lastRoundSeq: 1,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // Move roundStartedAt back 35s (> 28s guard) as if host Alice went AFK
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    const expired = new Date(Date.now() - 35000);
+    await adminDb.collection("duel_battles").doc("battle_timeout_test").update({
+      roundStartedAt: expired,
+      updatedAt: expired,
+    });
+  });
+
+  // Outsider Charlie still denied
+  await assertFails(
+    charlieDb.collection("duel_battles").doc("battle_timeout_test").update({
+      round: 2,
+      roundStartedAt: new Date(Date.now() - 200),
+      pendingActions: {},
+      lastRoundSeq: 1,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // Active participant Bob can now advance the timed-out round
+  await assertSucceeds(
+    bobDb.collection("duel_battles").doc("battle_timeout_test").update({
+      round: 2,
+      roundStartedAt: new Date(Date.now() - 200),
+      pendingActions: {},
+      lastRoundSeq: 1,
+      combatLog: ["Vespera timed out — forced Pass!"],
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+

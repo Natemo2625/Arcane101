@@ -196,6 +196,43 @@ fun DuelCombatScreen(
                     )
                 }
 
+                val hasActiveTeammates = duel.teammates.count { it.userId != duel.player.id } >= 1
+                val timerSec = duel.turnSecondsRemaining
+                if (hasActiveTeammates &&
+                    timerSec != null &&
+                    (duel.phase == DuelPhase.PLANNING || duel.phase == DuelPhase.WAITING_TEAMMATES)
+                ) {
+                    val urgent = timerSec <= 10
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (urgent) HealthCrimson.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (urgent) Color.White.copy(alpha = 0.85f) else ManaCyan.copy(alpha = 0.75f)
+                        ),
+                        modifier = Modifier.testTag("turn_timer_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.HourglassTop,
+                                contentDescription = "Turn timer",
+                                tint = if (urgent) Color.White else ManaCyan,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${timerSec}s",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (urgent) Color.White else ManaCyan
+                            )
+                        }
+                    }
+                }
+
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -408,6 +445,8 @@ fun DuelCombatScreen(
 
                 val selectedIdx = duel.selectedHandIndex
                 if (duel.phase == DuelPhase.WAITING_TEAMMATES) {
+                    val secSuffix = duel.turnSecondsRemaining?.let { " • Auto-pass ${it}s" } ?: ""
+                    val hasOtherTeammates = duel.teammates.count { it.userId != duel.player.id } >= 1
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.background.copy(alpha = 0.86f),
@@ -425,11 +464,11 @@ fun DuelCombatScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = duel.waitingSummary ?: "Spell locked! Waiting for teammates...",
+                                text = (duel.waitingSummary ?: "Spell locked! Waiting for teammates...") + secSuffix,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
-                            if (duel.hostId == duel.player.id && duel.teammates.size > 1) {
+                            if (duel.hostId == duel.player.id && hasOtherTeammates) {
                                 Button(
                                     onClick = onForceResolveRound,
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),

@@ -124,6 +124,7 @@ data class DuelState(
     val combatLog: List<String> = listOf("Duel begun! Select a spell card to cast."),
     val lastFx: CastFxEvent? = null,
     val waitingSummary: String? = null,
+    val turnSecondsRemaining: Int? = null,
     val xpReward: Int = 0,
     val goldReward: Int = 0,
     val tcRewardId: String? = null,

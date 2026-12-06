@@ -187,6 +187,7 @@ service cloud.firestore {
              isStringList(d.claimedByIds, 0, 4) &&
              d.xpReward is int && d.xpReward >= 0 && d.xpReward <= 500000 &&
              d.goldReward is int && d.goldReward >= 0 && d.goldReward <= 500000 &&
+             (!('roundStartedAt' in d) || (d.roundStartedAt is timestamp && d.roundStartedAt <= request.time)) &&
              d.createdAt is timestamp && d.createdAt <= request.time &&
              d.updatedAt is timestamp && d.updatedAt <= request.time;
     }
@@ -217,7 +218,8 @@ service cloud.firestore {
                 req.round == cur.round &&
                 req.players.keys().hasAll(cur.players.keys()) &&
                 uid in req.players.keys() &&
-                changed.hasOnly(['participantIds', 'players', 'joinable', 'combatLog', 'updatedAt'])) ||
+                (!('roundStartedAt' in changed) || cur.participantIds.size() == 1) &&
+                changed.hasOnly(['participantIds', 'players', 'joinable', 'combatLog', 'roundStartedAt', 'updatedAt'])) ||
 
                // B: Participant submits their own round action
                (cur.status == 'active' &&
@@ -228,14 +230,18 @@ service cloud.firestore {
                 changed.hasOnly(['pendingActions', 'updatedAt']) &&
                 req.pendingActions.diff(cur.pendingActions).affectedKeys().hasOnly([uid])) ||
 
-               // C: Host resolves round / transitions to victory or defeat
+               // C: Host resolves round, or any active co-op participant resolves after 28s timeout
                (cur.status == 'active' &&
-                uid == cur.hostId &&
+                inCur &&
                 sameHost &&
                 sameParticipants &&
+                (uid == cur.hostId ||
+                 (cur.participantIds.size() > 1 &&
+                  (('roundStartedAt' in cur && request.time >= cur.roundStartedAt + duration.value(28, 's')) ||
+                   (!('roundStartedAt' in cur) && request.time >= cur.updatedAt + duration.value(28, 's'))))) &&
                 changed.hasOnly([
                   'enemyHp', 'enemyMaxHp', 'enemyRegularPips', 'enemyPowerPips', 'enemyEffects',
-                  'round', 'status', 'joinable', 'players', 'pendingActions', 'combatLog',
+                  'round', 'roundStartedAt', 'status', 'joinable', 'players', 'pendingActions', 'combatLog',
                   'lastRoundSeq', 'lastRoundEvents', 'xpReward', 'goldReward', 'tcRewardId',
                   'gearDropId', 'furnitureDropId', 'castleDropId', 'updatedAt'
                 ])) ||
@@ -619,7 +625,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'hostId', 'zoneName', 'enemyId', 'enemyName', 'enemySchool', 'enemyIsBoss',
                          'enemyHp', 'enemyMaxHp', 'enemyRegularPips', 'enemyPowerPips', 'enemyEffects',
-                         'round', 'status', 'joinable', 'maxPlayers', 'participantIds',
+                         'round', 'roundStartedAt', 'status', 'joinable', 'maxPlayers', 'participantIds',
                          'players', 'pendingActions', 'combatLog', 'lastRoundSeq', 'lastRoundEvents',
                          'claimedByIds', 'xpReward', 'goldReward', 'tcRewardId',
                          'gearDropId', 'furnitureDropId', 'castleDropId', 'createdAt', 'updatedAt'
