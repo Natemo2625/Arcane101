@@ -76,15 +76,27 @@ data class CombatantState(
 
 enum class DuelPhase {
     PLANNING,
+    WAITING_TEAMMATES,
     ANIMATING,
     VICTORY,
     DEFEAT,
     FLED
 }
 
+data class TeammateUiState(
+    val userId: String,
+    val combatant: CombatantState,
+    val appearance: com.example.model.WizardAppearance,
+    val slotIndex: Int,
+    val hasSubmittedAction: Boolean = false
+)
+
 data class CastFxEvent(
     val eventId: Long = System.nanoTime(),
     val fromPlayer: Boolean,
+    val casterUid: String = "",
+    val casterSlot: Int = 0,
+    val targetSlot: Int = 0,
     val school: MagicSchool,
     val spellName: String,
     val spellKind: SpellKind = SpellKind.DAMAGE,
@@ -95,9 +107,12 @@ data class CastFxEvent(
 )
 
 data class DuelState(
+    val battleId: String? = null,
+    val hostId: String = "",
     val round: Int = 1,
     val phase: DuelPhase = DuelPhase.PLANNING,
     val player: CombatantState,
+    val teammates: List<TeammateUiState> = emptyList(),
     val enemies: List<CombatantState>,
     val enemyTemplate: EnemyTemplate,
     val drawPile: List<SpellDef>,
@@ -108,6 +123,7 @@ data class DuelState(
     val discardMode: Boolean = false,
     val combatLog: List<String> = listOf("Duel begun! Select a spell card to cast."),
     val lastFx: CastFxEvent? = null,
+    val waitingSummary: String? = null,
     val xpReward: Int = 0,
     val goldReward: Int = 0,
     val tcRewardId: String? = null,

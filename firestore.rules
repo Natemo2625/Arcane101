@@ -58,7 +58,7 @@ service cloud.firestore {
              data.maxMana is int && data.maxMana >= 20 && data.maxMana <= 2000 &&
              data.currentMana is int && data.currentMana >= 0 && data.currentMana <= 2000 &&
              data.powerPipChance is int && data.powerPipChance >= 0 && data.powerPipChance <= 100 &&
-             data.accuracyBonus is int && data.accuracyBonus >= 0 && data.accuracyBonus <= 50 &&
+             data.accuracyBonus is int && data.accuracyBonus >= 0 && data.accuracyBonus <= 100 &&
              data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
              data.equippedHatId is string && data.equippedHatId.size() >= 1 && data.equippedHatId.size() <= 64 &&
              data.equippedRobeId is string && data.equippedRobeId.size() >= 1 && data.equippedRobeId.size() <= 64 &&
@@ -159,6 +159,115 @@ service cloud.firestore {
              data.status in ['open', 'completed', 'cancelled'] &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDuelBattle(d) {
+      return d.hostId is string && d.hostId.size() >= 1 && d.hostId.size() <= 128 &&
+             d.zoneName is string && d.zoneName.size() >= 1 && d.zoneName.size() <= 40 &&
+             d.enemyId is string && d.enemyId.size() >= 1 && d.enemyId.size() <= 64 &&
+             d.enemyName is string && d.enemyName.size() >= 1 && d.enemyName.size() <= 64 &&
+             isValidSchool(d.enemySchool) &&
+             d.enemyIsBoss is bool &&
+             d.enemyHp is int && d.enemyHp >= 0 && d.enemyHp <= 250000 &&
+             d.enemyMaxHp is int && d.enemyMaxHp >= 50 && d.enemyMaxHp <= 250000 &&
+             d.enemyRegularPips is int && d.enemyRegularPips >= 0 && d.enemyRegularPips <= 14 &&
+             d.enemyPowerPips is int && d.enemyPowerPips >= 0 && d.enemyPowerPips <= 14 &&
+             (!('enemyEffects' in d) || d.enemyEffects is map) &&
+             d.round is int && d.round >= 1 && d.round <= 500 &&
+             d.status in ['active', 'victory', 'defeat', 'cancelled'] &&
+             d.joinable is bool &&
+             d.maxPlayers == 4 &&
+             isStringList(d.participantIds, 1, 4) &&
+             d.hostId in d.participantIds &&
+             d.players is map && d.players.size() >= 1 && d.players.size() <= 4 &&
+             d.pendingActions is map && d.pendingActions.size() <= 4 &&
+             d.combatLog is list && d.combatLog.size() <= 16 &&
+             d.lastRoundSeq is int && d.lastRoundSeq >= 0 && d.lastRoundSeq <= 1000 &&
+             d.lastRoundEvents is list && d.lastRoundEvents.size() <= 10 &&
+             isStringList(d.claimedByIds, 0, 4) &&
+             d.xpReward is int && d.xpReward >= 0 && d.xpReward <= 500000 &&
+             d.goldReward is int && d.goldReward >= 0 && d.goldReward <= 500000 &&
+             d.createdAt is timestamp && d.createdAt <= request.time &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function canUpdateDuelBattle() {
+      let cur = resource.data;
+      let req = request.resource.data;
+      let uid = request.auth.uid;
+      let changed = req.diff(cur).affectedKeys();
+      let sameParticipants = req.participantIds == cur.participantIds;
+      let sameHost = req.hostId == cur.hostId;
+      let inCur = uid in cur.participantIds;
+
+      return req.createdAt == cur.createdAt &&
+             req.enemyId == cur.enemyId &&
+             req.maxPlayers == cur.maxPlayers &&
+             isValidDuelBattle(req) &&
+             (
+               // A: Another player joins active open battle (max 4 total)
+               (cur.status == 'active' &&
+                cur.joinable == true &&
+                cur.participantIds.size() < 4 &&
+                !inCur &&
+                uid in req.participantIds &&
+                req.participantIds.size() == cur.participantIds.size() + 1 &&
+                req.participantIds.hasAll(cur.participantIds) &&
+                sameHost &&
+                req.round == cur.round &&
+                req.players.keys().hasAll(cur.players.keys()) &&
+                uid in req.players.keys() &&
+                changed.hasOnly(['participantIds', 'players', 'joinable', 'combatLog', 'updatedAt'])) ||
+
+               // B: Participant submits their own round action
+               (cur.status == 'active' &&
+                inCur &&
+                sameHost &&
+                sameParticipants &&
+                req.round == cur.round &&
+                changed.hasOnly(['pendingActions', 'updatedAt']) &&
+                req.pendingActions.diff(cur.pendingActions).affectedKeys().hasOnly([uid])) ||
+
+               // C: Host resolves round / transitions to victory or defeat
+               (cur.status == 'active' &&
+                uid == cur.hostId &&
+                sameHost &&
+                sameParticipants &&
+                changed.hasOnly([
+                  'enemyHp', 'enemyMaxHp', 'enemyRegularPips', 'enemyPowerPips', 'enemyEffects',
+                  'round', 'status', 'joinable', 'players', 'pendingActions', 'combatLog',
+                  'lastRoundSeq', 'lastRoundEvents', 'xpReward', 'goldReward', 'tcRewardId',
+                  'gearDropId', 'furnitureDropId', 'castleDropId', 'updatedAt'
+                ])) ||
+
+               // D1: Last player cancels battle
+               (cur.status == 'active' &&
+                cur.participantIds.size() == 1 &&
+                uid == cur.hostId &&
+                sameParticipants &&
+                req.status == 'cancelled' &&
+                req.joinable == false &&
+                changed.hasOnly(['status', 'joinable', 'updatedAt'])) ||
+
+               // D2: Participant leaves multi-player battle (transfers host if needed)
+               (cur.status == 'active' &&
+                cur.participantIds.size() > 1 &&
+                inCur &&
+                !(uid in req.participantIds) &&
+                req.participantIds.size() == cur.participantIds.size() - 1 &&
+                cur.participantIds.hasAll(req.participantIds) &&
+                req.hostId in req.participantIds &&
+                changed.hasOnly([
+                  'participantIds', 'players', 'pendingActions', 'hostId', 'joinable', 'combatLog', 'updatedAt'
+                ])) ||
+
+               // E: Participant records victory reward claim
+               (cur.status == 'victory' &&
+                inCur &&
+                uid in req.claimedByIds &&
+                req.claimedByIds.hasAll(cur.claimedByIds) &&
+                changed.hasOnly(['claimedByIds', 'updatedAt']))
+             );
     }
 
     // --- 1. LEGACY ROOT WIZARD DOC + MULTI-WIZARD SLOTS & ACCOUNT SETTINGS ---
@@ -481,6 +590,45 @@ service cloud.firestore {
                        );
 
       allow delete: if isSignedIn() && isValidId(tradeId) && (request.auth.uid in existing().participantIds);
+    }
+
+    // --- 7. CO-OP JOINABLE DUEL BATTLES (Up to 4 Players) ---
+    match /duel_battles/{battleId} {
+      allow get: if isSignedIn() && isValidId(battleId);
+      allow list: if isSignedIn() && (resource.data.joinable == true || request.auth.uid in resource.data.participantIds);
+
+      allow create: if isSignedIn() &&
+                       isValidId(battleId) &&
+                       incoming().hostId == request.auth.uid &&
+                       incoming().participantIds.size() == 1 &&
+                       request.auth.uid in incoming().participantIds &&
+                       incoming().players.size() == 1 &&
+                       request.auth.uid in incoming().players.keys() &&
+                       incoming().status == 'active' &&
+                       incoming().joinable == true &&
+                       incoming().maxPlayers == 4 &&
+                       incoming().round == 1 &&
+                       incoming().lastRoundSeq == 0 &&
+                       incoming().keys().hasAll([
+                         'hostId', 'zoneName', 'enemyId', 'enemyName', 'enemySchool', 'enemyIsBoss',
+                         'enemyHp', 'enemyMaxHp', 'enemyRegularPips', 'enemyPowerPips',
+                         'round', 'status', 'joinable', 'maxPlayers', 'participantIds',
+                         'players', 'pendingActions', 'combatLog', 'lastRoundSeq', 'lastRoundEvents',
+                         'claimedByIds', 'xpReward', 'goldReward', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'hostId', 'zoneName', 'enemyId', 'enemyName', 'enemySchool', 'enemyIsBoss',
+                         'enemyHp', 'enemyMaxHp', 'enemyRegularPips', 'enemyPowerPips', 'enemyEffects',
+                         'round', 'status', 'joinable', 'maxPlayers', 'participantIds',
+                         'players', 'pendingActions', 'combatLog', 'lastRoundSeq', 'lastRoundEvents',
+                         'claimedByIds', 'xpReward', 'goldReward', 'tcRewardId',
+                         'gearDropId', 'furnitureDropId', 'castleDropId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidDuelBattle(incoming());
+
+      allow update: if isSignedIn() && isValidId(battleId) && canUpdateDuelBattle();
+
+      allow delete: if isSignedIn() && isValidId(battleId) && request.auth.uid == existing().hostId;
     }
   }
 }

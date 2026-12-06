@@ -70,6 +70,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.BazaarOffer
 import com.example.model.CommonsMessage
+import com.example.model.CoopDuelBattle
 import com.example.model.Friendship
 import com.example.model.MagicSchool
 import com.example.model.PublicWizard
@@ -78,6 +79,7 @@ import com.example.model.TradeSession
 import com.example.model.WizardSave
 import com.example.ui.theme.AstralGold
 import com.example.ui.theme.LifeEmerald
+import com.example.ui.theme.ManaCyan
 import com.example.viewmodel.UiState
 
 @Composable
@@ -100,7 +102,9 @@ fun SocialHubScreen(
     onAcceptLiveTrade: (TradeSession) -> Unit,
     onCancelLiveTrade: (String) -> Unit,
     onBackToWorld: () -> Unit,
-    onOpenSpellbook: () -> Unit
+    onOpenSpellbook: () -> Unit,
+    openBattlesState: UiState<List<CoopDuelBattle>> = UiState.Success(emptyList()),
+    onJoinBattle: (CoopDuelBattle) -> Unit = {}
 ) {
     BackHandler { onBackToWorld() }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -108,7 +112,7 @@ fun SocialHubScreen(
     var tradeTargetWizard by remember { mutableStateOf<PublicWizard?>(null) }
     var editingTradeSession by remember { mutableStateOf<TradeSession?>(null) }
 
-    val tabs = listOf("Plaza Chat", "Wizards", "Exchange", "Live Trades")
+    val tabs = listOf("Plaza Chat", "Wizards", "Exchange", "Live Trades", "Active Duels")
 
     Scaffold(
         topBar = {
@@ -233,6 +237,11 @@ fun SocialHubScreen(
                     onEditOffer = { session -> editingTradeSession = session },
                     onAcceptTrade = onAcceptLiveTrade,
                     onCancelTrade = onCancelLiveTrade
+                )
+                4 -> ActiveDuelsTab(
+                    wizard = wizard,
+                    openBattlesState = openBattlesState,
+                    onJoinBattle = onJoinBattle
                 )
             }
         }
@@ -897,4 +906,83 @@ private fun SelectTradeOfferDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+@Composable
+private fun ActiveDuelsTab(
+    wizard: WizardSave,
+    openBattlesState: UiState<List<CoopDuelBattle>>,
+    onJoinBattle: (CoopDuelBattle) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        when (openBattlesState) {
+            UiState.Loading -> item { CircularProgressIndicator() }
+            is UiState.Error -> item { Text(openBattlesState.message, color = MaterialTheme.colorScheme.error) }
+            is UiState.Success -> {
+                val activeList = openBattlesState.data.filter { it.status == "active" }
+                if (activeList.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            title = "No Active Duel Circles",
+                            subtitle = "Enter any Duel Circle in a realm to open a co-op battle that up to 3 other wizards can join!"
+                        )
+                    }
+                } else {
+                    items(activeList, key = { it.id }) { battle ->
+                        val school = battle.enemyMagicSchool
+                        val alreadyIn = battle.participantIds.contains(wizard.userId)
+                        val isFull = battle.participantIds.size >= 4 || !battle.joinable
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            border = BorderStroke(1.dp, school.accentColor.copy(alpha = 0.65f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = battle.enemyName + if (battle.enemyIsBoss) " (Boss)" else "",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = school.accentColor
+                                    )
+                                    Text(
+                                        text = "Host: ${battle.hostName} • ${battle.zoneName} • Round ${battle.round}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "${battle.participantIds.size}/4 Wizards • ${battle.enemyHp}/${battle.enemyMaxHp} HP",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ManaCyan
+                                    )
+                                }
+                                Button(
+                                    onClick = { onJoinBattle(battle) },
+                                    enabled = !alreadyIn && !isFull,
+                                    modifier = Modifier.testTag("social_join_battle_${battle.id}")
+                                ) {
+                                    Text(
+                                        when {
+                                            alreadyIn -> "Joined"
+                                            isFull -> "Full (4/4)"
+                                            else -> "Join Battle"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

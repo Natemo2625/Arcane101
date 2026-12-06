@@ -36,7 +36,7 @@
         "maxMana": { "type": "integer", "description": "Maximum mana points." },
         "currentMana": { "type": "integer", "description": "Current mana points." },
         "powerPipChance": { "type": "integer", "description": "Power Pip percentage chance (0-100)." },
-        "accuracyBonus": { "type": "integer", "description": "Bonus spell accuracy percentage (0-50)." },
+        "accuracyBonus": { "type": "integer", "description": "Bonus spell accuracy percentage (0-100)." },
         "wins": { "type": "integer", "description": "Total arena duels won." },
         "equippedHatId": { "type": "string", "description": "Equipped hat item ID." },
         "equippedRobeId": { "type": "string", "description": "Equipped robe item ID." },
@@ -182,6 +182,50 @@
         "initiatorGold", "partnerGold", "initiatorAccepted", "partnerAccepted",
         "status", "createdAt", "updatedAt"
       ]
+    },
+    "DuelBattle": {
+      "title": "DuelBattle",
+      "description": "Shared up-to-4-player co-op battle instance supporting live joining, synchronized card selection, turn resolution, and rewards.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string", "description": "Current battle host UID (transfers automatically if creator leaves)." },
+        "zoneName": { "type": "string" },
+        "enemyId": { "type": "string" },
+        "enemyName": { "type": "string" },
+        "enemySchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "enemyIsBoss": { "type": "boolean" },
+        "enemyHp": { "type": "integer" },
+        "enemyMaxHp": { "type": "integer" },
+        "enemyRegularPips": { "type": "integer" },
+        "enemyPowerPips": { "type": "integer" },
+        "enemyEffects": { "type": "object", "description": "Active blades, traps, shields, weaknesses, and over-time effects on the enemy." },
+        "round": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "victory", "defeat", "cancelled"] },
+        "joinable": { "type": "boolean" },
+        "maxPlayers": { "type": "integer" },
+        "participantIds": { "type": "array", "description": "Up to 4 participating user UIDs." },
+        "players": { "type": "object", "description": "Map of UID to synchronized participant combat stats & appearance." },
+        "pendingActions": { "type": "object", "description": "Map of UID to pending card/pass submission for the current round." },
+        "combatLog": { "type": "array" },
+        "lastRoundSeq": { "type": "integer" },
+        "lastRoundEvents": { "type": "array", "description": "Sequential CastFx events from the last resolved round." },
+        "claimedByIds": { "type": "array", "description": "UIDs that have claimed co-op victory rewards." },
+        "xpReward": { "type": "integer" },
+        "goldReward": { "type": "integer" },
+        "tcRewardId": { "type": "string" },
+        "gearDropId": { "type": "string" },
+        "furnitureDropId": { "type": "string" },
+        "castleDropId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hostId", "zoneName", "enemyId", "enemyName", "enemySchool", "enemyIsBoss",
+        "enemyHp", "enemyMaxHp", "enemyRegularPips", "enemyPowerPips",
+        "round", "status", "joinable", "maxPlayers", "participantIds",
+        "players", "pendingActions", "combatLog", "lastRoundSeq", "lastRoundEvents", "claimedByIds",
+        "xpReward", "goldReward", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -216,6 +260,10 @@
     "/trades/{tradeId}": {
       "schema": { "$ref": "#/entities/TradeSession" },
       "description": "Direct two-player live Treasure Card and Gold trade sessions."
+    },
+    "/duel_battles/{battleId}": {
+      "schema": { "$ref": "#/entities/DuelBattle" },
+      "description": "Joinable up-to-4-player co-op duel battle rooms."
     }
   }
 }

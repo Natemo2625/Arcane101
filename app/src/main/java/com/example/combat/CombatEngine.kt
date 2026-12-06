@@ -1,5 +1,9 @@
 package com.example.combat
 
+import com.example.model.CoopDuelBattle
+import com.example.model.CoopEnemyEffects
+import com.example.model.CoopPlayerSlot
+import com.example.model.CoopRoundEvent
 import com.example.model.EnemyBonusDrop
 import com.example.model.EnemyTemplate
 import com.example.model.GearItem
@@ -14,16 +18,15 @@ import kotlin.random.Random
 
 object CombatEngine {
 
-    fun startDuel(
+    fun buildCombatantState(
         wizard: WizardSave,
-        enemyTemplate: EnemyTemplate,
         hat: GearItem,
         robe: GearItem,
         wand: GearItem,
         pet: GearItem,
         pin: GearItem,
         powerPipChance: Int
-    ): DuelState {
+    ): CombatantState {
         val equipped = listOf(hat, robe, wand, pet, pin)
         val universalDmgBonus = equipped
             .filter { !it.isSchoolExclusive && it.slot != GearSlot.PIN }
@@ -41,13 +44,8 @@ object CombatEngine {
             schoolBonuses[masterySchool] = (schoolBonuses[masterySchool] ?: 0) + pin.damageBonus + channeledBonus
         }
 
-        val deck = wizard.deckSpellIds.map { SpellCatalog.getSpell(it) }.shuffled()
-        val initialHand = deck.take(7)
-        val remainingDraw = deck.drop(7)
-        val tcDeck = wizard.treasureCards.map { SpellCatalog.getSpell(it) }.shuffled()
-
-        val player = CombatantState(
-            id = "player",
+        return CombatantState(
+            id = wizard.userId.ifBlank { "player" },
             name = wizard.wizardName,
             school = wizard.magicSchool,
             hp = wizard.currentHp.toInt().coerceIn(50, wizard.maxHp.toInt()),
@@ -60,6 +58,25 @@ object CombatEngine {
             schoolDamageBonuses = schoolBonuses,
             isPlayer = true
         )
+    }
+
+    fun startDuel(
+        wizard: WizardSave,
+        enemyTemplate: EnemyTemplate,
+        hat: GearItem,
+        robe: GearItem,
+        wand: GearItem,
+        pet: GearItem,
+        pin: GearItem,
+        powerPipChance: Int,
+        battleId: String? = null
+    ): DuelState {
+        val deck = wizard.deckSpellIds.map { SpellCatalog.getSpell(it) }.shuffled()
+        val initialHand = deck.take(7)
+        val remainingDraw = deck.drop(7)
+        val tcDeck = wizard.treasureCards.map { SpellCatalog.getSpell(it) }.shuffled()
+
+        val player = buildCombatantState(wizard, hat, robe, wand, pet, pin, powerPipChance)
 
         val enemy = CombatantState(
             id = "enemy_0",
@@ -74,9 +91,20 @@ object CombatEngine {
         )
 
         return DuelState(
+            battleId = battleId,
+            hostId = wizard.userId,
             round = 1,
             phase = DuelPhase.PLANNING,
             player = player,
+            teammates = listOf(
+                TeammateUiState(
+                    userId = wizard.userId,
+                    combatant = player,
+                    appearance = wizard.appearance,
+                    slotIndex = 0,
+                    hasSubmittedAction = false
+                )
+            ),
             enemies = listOf(enemy),
             enemyTemplate = enemyTemplate,
             drawPile = remainingDraw,
@@ -645,6 +673,504 @@ object CombatEngine {
             combatLog = (listOf(fx.summaryText) + state.combatLog).take(12)
         )
         return updated to fx
+    }
+
+    fun resolveCoopRound(
+        battle: CoopDuelBattle,
+        enemyTemplate: EnemyTemplate
+    ): Map<String, Any> {
+        val slotList = battle.orderedPlayers
+        val mutableSlots = slotList.associateBy { it.userId }.toMutableMap()
+        val combatantByUid = slotList.associate { it.userId to it.toCombatantState() }.toMutableMap()
+        var enemy = battle.toEnemyCombatant()
+        val roundEvents = mutableListOf<CoopRoundEvent>()
+        val logEntries = mutableListOf<String>()
+
+        fun snapshotHps(): Map<String, Int> = combatantByUid.mapValues { it.value.hp }
+
+        // 1. Living teammates cast in slot order
+        for (slot in slotList) {
+            if (!enemy.isAlive) break
+            val casterInitial = combatantByUid[slot.userId] ?: continue
+            if (!casterInitial.isAlive) continue
+
+            val action = battle.pendingActions[slot.userId]
+            val isCast = action != null && action.round == battle.round && action.type == "cast" && action.spellId.isNotBlank()
+            if (!isCast) {
+                val summary = "${casterInitial.name} passed to save Pips."
+                logEntries.add(summary)
+                continue
+            }
+
+            val spell = SpellCatalog.getSpell(action!!.spellId)
+            if (casterInitial.availablePipsFor(spell.school) < spell.pipCost) {
+                val summary = "${casterInitial.name} lacked Pips for ${spell.name} and passed."
+                logEntries.add(summary)
+                continue
+            }
+
+            val effectiveAcc = (spell.accuracy + casterInitial.accuracyBonus).coerceAtMost(100)
+            if (Random.nextInt(100) >= effectiveAcc) {
+                val summary = "${casterInitial.name}'s ${spell.name} FIZZLED! ($effectiveAcc% accuracy)"
+                logEntries.add(summary)
+                roundEvents.add(
+                    CoopRoundEvent(
+                        fromPlayer = true,
+                        casterUid = slot.userId,
+                        casterName = casterInitial.name,
+                        casterSlot = slot.slotIndex,
+                        targetSlot = slot.slotIndex,
+                        school = spell.school.name,
+                        spellName = spell.name,
+                        spellKind = spell.kind.name,
+                        fizzled = true,
+                        amount = 0,
+                        isHeal = false,
+                        summaryText = summary,
+                        enemyHpAfter = enemy.hp,
+                        playerHpsAfter = snapshotHps()
+                    )
+                )
+                continue
+            }
+
+            val spentCaster = spendPips(casterInitial, spell.pipCost, spell.school)
+            var nextTargetSlot = 0
+
+            if (spell.kind == SpellKind.HEAL || spell.kind == SpellKind.HOT) {
+                val healTargetEntry = combatantByUid.values
+                    .filter { it.isAlive }
+                    .minByOrNull { it.hp.toFloat() / it.maxHp.coerceAtLeast(1) }
+                    ?: spentCaster
+                val healMult = 1.0 + (spentCaster.effectiveDamageBonus(spell.school) / 200.0)
+                val healAmt = (spell.minPower * healMult).roundToInt().coerceAtLeast(spell.minPower)
+                val tickAmt = (spell.dotPerTick * healMult).roundToInt().coerceAtLeast(spell.dotPerTick)
+                var updatedTarget = healTargetEntry.copy(
+                    hp = (healTargetEntry.hp + healAmt).coerceAtMost(healTargetEntry.maxHp)
+                )
+                if (spell.kind == SpellKind.HOT && spell.ticks > 0) {
+                    updatedTarget = updatedTarget.copy(
+                        overTimes = updatedTarget.overTimes + OverTimeEffect(
+                            id = "${spell.id}_${System.nanoTime()}",
+                            isHeal = true,
+                            school = spell.school,
+                            perTick = tickAmt,
+                            remainingTicks = spell.ticks,
+                            label = "+$tickAmt/rd"
+                        )
+                    )
+                }
+                combatantByUid[slot.userId] = spentCaster
+                combatantByUid[updatedTarget.id] = updatedTarget
+                if (updatedTarget.id != slot.userId) {
+                    val splash = (healAmt * 0.4f).roundToInt()
+                    combatantByUid[slot.userId] = spentCaster.copy(
+                        hp = (spentCaster.hp + splash).coerceAtMost(spentCaster.maxHp)
+                    )
+                }
+                nextTargetSlot = mutableSlots[updatedTarget.id]?.slotIndex ?: slot.slotIndex
+                val summary = if (updatedTarget.id == slot.userId) {
+                    "${casterInitial.name} cast ${spell.name} (+$healAmt HP)!"
+                } else {
+                    "${casterInitial.name} healed ${updatedTarget.name} for +$healAmt HP!"
+                }
+                logEntries.add(summary)
+                roundEvents.add(
+                    CoopRoundEvent(
+                        fromPlayer = true,
+                        casterUid = slot.userId,
+                        casterName = casterInitial.name,
+                        casterSlot = slot.slotIndex,
+                        targetSlot = nextTargetSlot,
+                        school = spell.school.name,
+                        spellName = spell.name,
+                        spellKind = spell.kind.name,
+                        fizzled = false,
+                        amount = healAmt,
+                        isHeal = true,
+                        summaryText = summary,
+                        enemyHpAfter = enemy.hp,
+                        playerHpsAfter = snapshotHps()
+                    )
+                )
+            } else if (spell.kind == SpellKind.BLADE && spell.targetSchool == null && combatantByUid.size > 1) {
+                val blade = BladeEffect(
+                    id = "${spell.id}_${System.nanoTime()}",
+                    school = null,
+                    percent = spell.modifierPercent,
+                    label = "+${spell.modifierPercent}% All"
+                )
+                combatantByUid[slot.userId] = spentCaster
+                combatantByUid.keys.toList().forEach { uid ->
+                    val c = combatantByUid[uid] ?: return@forEach
+                    if (c.isAlive) {
+                        combatantByUid[uid] = c.copy(blades = c.blades + blade)
+                    }
+                }
+                val summary = "${casterInitial.name} empowered the party with ${spell.name} (+${spell.modifierPercent}%)!"
+                logEntries.add(summary)
+                roundEvents.add(
+                    CoopRoundEvent(
+                        fromPlayer = true,
+                        casterUid = slot.userId,
+                        casterName = casterInitial.name,
+                        casterSlot = slot.slotIndex,
+                        targetSlot = slot.slotIndex,
+                        school = spell.school.name,
+                        spellName = spell.name,
+                        spellKind = spell.kind.name,
+                        fizzled = false,
+                        amount = 0,
+                        isHeal = false,
+                        summaryText = summary,
+                        enemyHpAfter = enemy.hp,
+                        playerHpsAfter = snapshotHps()
+                    )
+                )
+            } else {
+                val (nextCaster, nextEnemies, fx) = applySpellEffect(
+                    caster = spentCaster,
+                    enemies = listOf(enemy),
+                    targetEnemyIndex = 0,
+                    spell = spell,
+                    fromPlayer = true
+                )
+                combatantByUid[slot.userId] = nextCaster
+                enemy = nextEnemies.first()
+                logEntries.add(fx.summaryText)
+                roundEvents.add(
+                    CoopRoundEvent(
+                        fromPlayer = true,
+                        casterUid = slot.userId,
+                        casterName = casterInitial.name,
+                        casterSlot = slot.slotIndex,
+                        targetSlot = if (spell.kind in listOf(SpellKind.BLADE, SpellKind.SHIELD)) slot.slotIndex else 0,
+                        school = spell.school.name,
+                        spellName = spell.name,
+                        spellKind = spell.kind.name,
+                        fizzled = false,
+                        amount = fx.amount,
+                        isHeal = fx.isHeal,
+                        summaryText = fx.summaryText,
+                        enemyHpAfter = enemy.hp,
+                        playerHpsAfter = snapshotHps()
+                    )
+                )
+            }
+        }
+
+        // Check immediate Victory after player casts
+        if (!enemy.isAlive) {
+            return buildTerminalBattleUpdates(
+                battle = battle,
+                enemyTemplate = enemyTemplate,
+                enemy = enemy,
+                mutableSlots = mutableSlots,
+                combatantByUid = combatantByUid,
+                roundEvents = roundEvents,
+                logEntries = logEntries,
+                terminalStatus = "victory"
+            )
+        }
+
+        // 2. Enemy Turn (targets a living teammate or AoE all living teammates)
+        val livingTeammates = slotList.mapNotNull { combatantByUid[it.userId]?.takeIf { c -> c.isAlive } }
+        if (livingTeammates.isNotEmpty()) {
+            val availableEnemySpells = enemyTemplate.spellIds
+                .map { SpellCatalog.getSpell(it) }
+                .filter { enemy.availablePipsFor(it.school) >= it.pipCost }
+            val chosen = availableEnemySpells
+                .filter {
+                    when (it.kind) {
+                        SpellKind.SHIELD -> enemy.shields.size < 2 && Random.nextInt(100) < 35
+                        SpellKind.BLADE -> enemy.blades.size < 2 && Random.nextInt(100) < 40
+                        SpellKind.WEAKNESS -> livingTeammates.first().weaknesses.isEmpty() && Random.nextInt(100) < 30
+                        else -> true
+                    }
+                }
+                .maxByOrNull { it.pipCost * 10 + Random.nextInt(15) }
+                ?: availableEnemySpells.firstOrNull()
+
+            if (chosen == null) {
+                val summary = "${enemy.name} passes to gather Pips."
+                logEntries.add(summary)
+                roundEvents.add(
+                    CoopRoundEvent(
+                        fromPlayer = false,
+                        casterUid = "enemy_0",
+                        casterName = enemy.name,
+                        casterSlot = 0,
+                        targetSlot = 0,
+                        school = enemy.school.name,
+                        spellName = "Pass",
+                        spellKind = SpellKind.BLADE.name,
+                        fizzled = false,
+                        amount = 0,
+                        isHeal = false,
+                        summaryText = summary,
+                        enemyHpAfter = enemy.hp,
+                        playerHpsAfter = snapshotHps()
+                    )
+                )
+            } else if (Random.nextInt(100) >= chosen.accuracy) {
+                val summary = "${enemy.name}'s ${chosen.name} FIZZLED!"
+                logEntries.add(summary)
+                roundEvents.add(
+                    CoopRoundEvent(
+                        fromPlayer = false,
+                        casterUid = "enemy_0",
+                        casterName = enemy.name,
+                        casterSlot = 0,
+                        targetSlot = 0,
+                        school = chosen.school.name,
+                        spellName = chosen.name,
+                        spellKind = chosen.kind.name,
+                        fizzled = true,
+                        amount = 0,
+                        isHeal = false,
+                        summaryText = summary,
+                        enemyHpAfter = enemy.hp,
+                        playerHpsAfter = snapshotHps()
+                    )
+                )
+            } else {
+                val spentEnemy = spendPips(enemy, chosen.pipCost, chosen.school)
+                if (chosen.kind == SpellKind.AOE_DAMAGE && livingTeammates.size > 1) {
+                    var nextEnemy = spentEnemy
+                    val matchingBlades = nextEnemy.blades.filter { it.school == null || it.school == chosen.school }
+                    val weakness = nextEnemy.weaknesses.firstOrNull()
+                    var totalHit = 0
+                    val baseRoll = if (chosen.maxPower > chosen.minPower) {
+                        Random.nextInt(chosen.minPower, chosen.maxPower + 1)
+                    } else chosen.minPower
+                    for (victim in livingTeammates) {
+                        var mult = 1.0
+                        matchingBlades.forEach { mult *= (1.0 + it.percent / 100.0) }
+                        if (weakness != null) mult *= (1.0 - weakness.percent / 100.0)
+                        val matchingTraps = victim.traps.filter { it.school == null || it.school == chosen.school }
+                        matchingTraps.forEach { mult *= (1.0 + it.percent / 100.0) }
+                        val matchingShield = victim.shields.lastOrNull { it.school == null || it.school == chosen.school }
+                        if (matchingShield != null) mult *= (1.0 - matchingShield.percent / 100.0)
+                        val dmg = (baseRoll * mult).roundToInt().coerceAtLeast(5)
+                        totalHit = maxOf(totalHit, dmg)
+                        combatantByUid[victim.id] = victim.copy(
+                            hp = (victim.hp - dmg).coerceAtLeast(0),
+                            traps = victim.traps - matchingTraps.toSet(),
+                            shields = if (matchingShield != null) victim.shields - matchingShield else victim.shields
+                        )
+                    }
+                    enemy = nextEnemy.copy(
+                        blades = nextEnemy.blades - matchingBlades.toSet(),
+                        weaknesses = if (weakness != null) nextEnemy.weaknesses.drop(1) else nextEnemy.weaknesses
+                    )
+                    val summary = "${enemy.name} blasted all Wizards with ${chosen.name} (~$totalHit dmg)!"
+                    logEntries.add(summary)
+                    roundEvents.add(
+                        CoopRoundEvent(
+                            fromPlayer = false,
+                            casterUid = "enemy_0",
+                            casterName = enemy.name,
+                            casterSlot = 0,
+                            targetSlot = mutableSlots[livingTeammates.first().id]?.slotIndex ?: 0,
+                            school = chosen.school.name,
+                            spellName = chosen.name,
+                            spellKind = chosen.kind.name,
+                            fizzled = false,
+                            amount = totalHit,
+                            isHeal = false,
+                            summaryText = summary,
+                            enemyHpAfter = enemy.hp,
+                            playerHpsAfter = snapshotHps()
+                        )
+                    )
+                } else {
+                    val chosenTarget = livingTeammates.random()
+                    val (updatedVictim, updatedEnemies, fx) = applySpellEffectForEnemy(
+                        enemy = spentEnemy,
+                        player = chosenTarget,
+                        enemies = listOf(enemy),
+                        spell = chosen
+                    )
+                    enemy = updatedEnemies.first()
+                    combatantByUid[chosenTarget.id] = updatedVictim
+                    val targetSlot = mutableSlots[chosenTarget.id]?.slotIndex ?: 0
+                    val targetedSummary = if (livingTeammates.size > 1 && !fx.isHeal) {
+                        "${fx.summaryText} -> ${chosenTarget.name}"
+                    } else fx.summaryText
+                    logEntries.add(targetedSummary)
+                    roundEvents.add(
+                        CoopRoundEvent(
+                            fromPlayer = false,
+                            casterUid = "enemy_0",
+                            casterName = enemy.name,
+                            casterSlot = 0,
+                            targetSlot = targetSlot,
+                            school = chosen.school.name,
+                            spellName = chosen.name,
+                            spellKind = chosen.kind.name,
+                            fizzled = false,
+                            amount = fx.amount,
+                            isHeal = fx.isHeal,
+                            summaryText = targetedSummary,
+                            enemyHpAfter = enemy.hp,
+                            playerHpsAfter = snapshotHps()
+                        )
+                    )
+                }
+            }
+        }
+
+        // Check Defeat after enemy turn
+        if (combatantByUid.values.none { it.isAlive }) {
+            return buildTerminalBattleUpdates(
+                battle = battle,
+                enemyTemplate = enemyTemplate,
+                enemy = enemy,
+                mutableSlots = mutableSlots,
+                combatantByUid = combatantByUid,
+                roundEvents = roundEvents,
+                logEntries = logEntries,
+                terminalStatus = "defeat"
+            )
+        }
+
+        // 3. Tick over-time effects & grant next round pips
+        enemy = tickOverTimes(enemy)
+        combatantByUid.keys.toList().forEach { uid ->
+            combatantByUid[uid]?.let { combatantByUid[uid] = tickOverTimes(it) }
+        }
+
+        if (!enemy.isAlive) {
+            return buildTerminalBattleUpdates(
+                battle = battle,
+                enemyTemplate = enemyTemplate,
+                enemy = enemy,
+                mutableSlots = mutableSlots,
+                combatantByUid = combatantByUid,
+                roundEvents = roundEvents,
+                logEntries = logEntries,
+                terminalStatus = "victory"
+            )
+        }
+        if (combatantByUid.values.none { it.isAlive }) {
+            return buildTerminalBattleUpdates(
+                battle = battle,
+                enemyTemplate = enemyTemplate,
+                enemy = enemy,
+                mutableSlots = mutableSlots,
+                combatantByUid = combatantByUid,
+                roundEvents = roundEvents,
+                logEntries = logEntries,
+                terminalStatus = "defeat"
+            )
+        }
+
+        enemy = grantRoundPip(enemy, if (enemy.isBoss) 45 else 20)
+        combatantByUid.keys.toList().forEach { uid ->
+            val slot = mutableSlots[uid]
+            val c = combatantByUid[uid]
+            if (slot != null && c != null && c.isAlive) {
+                combatantByUid[uid] = grantRoundPip(c, slot.powerPipChance.toInt())
+            }
+        }
+
+        val updatedPlayersMap = mutableSlots.mapValues { (uid, oldSlot) ->
+            val c = combatantByUid[uid] ?: oldSlot.toCombatantState()
+            oldSlot.copy(
+                hp = c.hp.toLong(),
+                regularPips = c.regularPips.toLong(),
+                powerPips = c.powerPips.toLong(),
+                blades = c.blades,
+                traps = c.traps,
+                shields = c.shields,
+                weaknesses = c.weaknesses,
+                overTimes = c.overTimes
+            ).toMap()
+        }
+
+        val mergedLog = (logEntries.asReversed() + battle.combatLog).take(16)
+        return mapOf(
+            "enemyHp" to enemy.hp.toLong(),
+            "enemyMaxHp" to enemy.maxHp.toLong(),
+            "enemyRegularPips" to enemy.regularPips.toLong(),
+            "enemyPowerPips" to enemy.powerPips.toLong(),
+            "enemyEffects" to CoopEnemyEffects(
+                blades = enemy.blades,
+                traps = enemy.traps,
+                shields = enemy.shields,
+                weaknesses = enemy.weaknesses,
+                overTimes = enemy.overTimes
+            ).toMap(),
+            "round" to (battle.round + 1L),
+            "status" to "active",
+            "joinable" to (battle.participantIds.size < 4),
+            "players" to updatedPlayersMap,
+            "pendingActions" to emptyMap<String, Any>(),
+            "combatLog" to mergedLog,
+            "lastRoundSeq" to (battle.lastRoundSeq + 1L),
+            "lastRoundEvents" to roundEvents.take(10).map { it.toMap() }
+        )
+    }
+
+    private fun buildTerminalBattleUpdates(
+        battle: CoopDuelBattle,
+        enemyTemplate: EnemyTemplate,
+        enemy: CombatantState,
+        mutableSlots: Map<String, CoopPlayerSlot>,
+        combatantByUid: Map<String, CombatantState>,
+        roundEvents: List<CoopRoundEvent>,
+        logEntries: List<String>,
+        terminalStatus: String
+    ): Map<String, Any> {
+        val updatedPlayersMap = mutableSlots.mapValues { (uid, oldSlot) ->
+            val c = combatantByUid[uid] ?: oldSlot.toCombatantState()
+            oldSlot.copy(
+                hp = c.hp.toLong(),
+                regularPips = c.regularPips.toLong(),
+                powerPips = c.powerPips.toLong(),
+                blades = c.blades,
+                traps = c.traps,
+                shields = c.shields,
+                weaknesses = c.weaknesses,
+                overTimes = c.overTimes
+            ).toMap()
+        }
+        val isWin = terminalStatus == "victory"
+        val droppedGear = if (isWin) rollGearDrop(enemyTemplate) else null
+        val droppedFurn = if (isWin) rollBonusDrop(enemyTemplate.furnitureDrops) else null
+        val droppedCastle = if (isWin) rollBonusDrop(enemyTemplate.castleDrops) else null
+        val mergedLog = (logEntries.asReversed() + battle.combatLog).take(16)
+
+        return buildMap {
+            put("enemyHp", enemy.hp.toLong().coerceAtLeast(0L))
+            put("enemyMaxHp", enemy.maxHp.toLong())
+            put("enemyRegularPips", enemy.regularPips.toLong())
+            put("enemyPowerPips", enemy.powerPips.toLong())
+            put(
+                "enemyEffects",
+                CoopEnemyEffects(
+                    blades = enemy.blades,
+                    traps = enemy.traps,
+                    shields = enemy.shields,
+                    weaknesses = enemy.weaknesses,
+                    overTimes = enemy.overTimes
+                ).toMap()
+            )
+            put("round", battle.round + 1L)
+            put("status", terminalStatus)
+            put("joinable", false)
+            put("players", updatedPlayersMap)
+            put("pendingActions", emptyMap<String, Any>())
+            put("combatLog", mergedLog)
+            put("lastRoundSeq", battle.lastRoundSeq + 1L)
+            put("lastRoundEvents", roundEvents.take(10).map { it.toMap() })
+            put("xpReward", if (isWin) enemyTemplate.xpReward.toLong() else 0L)
+            put("goldReward", if (isWin) enemyTemplate.goldReward.toLong() else 0L)
+            if (isWin && enemyTemplate.tcDropId != null) put("tcRewardId", enemyTemplate.tcDropId)
+            if (droppedGear != null) put("gearDropId", droppedGear)
+            if (droppedFurn != null) put("furnitureDropId", droppedFurn)
+            if (droppedCastle != null) put("castleDropId", droppedCastle)
+        }
     }
 
     private fun rollGearDrop(template: EnemyTemplate): String? {

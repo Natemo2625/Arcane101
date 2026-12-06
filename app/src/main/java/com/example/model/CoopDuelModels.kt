@@ -1,0 +1,473 @@
+package com.example.model
+
+import com.example.combat.BladeEffect
+import com.example.combat.CombatantState
+import com.example.combat.OverTimeEffect
+import com.example.combat.ShieldEffect
+import com.example.combat.TrapEffect
+import com.example.combat.WeaknessEffect
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
+
+data class CoopPlayerSlot(
+    val userId: String = "",
+    val wizardName: String = "",
+    val school: String = MagicSchool.FIRE.name,
+    val level: Long = 1L,
+    val hp: Long = 440L,
+    val maxHp: Long = 440L,
+    val regularPips: Long = 1L,
+    val powerPips: Long = 0L,
+    val powerPipChance: Long = 10L,
+    val accuracyBonus: Long = 0L,
+    val damageBonusPercent: Long = 0L,
+    val masterySchool: String? = null,
+    val schoolDamageBonuses: Map<String, Long> = emptyMap(),
+    val slotIndex: Int = 0,
+    val skinToneIndex: Int = 1,
+    val hairStyleIndex: Int = 0,
+    val hairColorIndex: Int = 1,
+    val hatStyleIndex: Int = 0,
+    val robeTrimColorIndex: Int = 0,
+    val blades: List<BladeEffect> = emptyList(),
+    val traps: List<TrapEffect> = emptyList(),
+    val shields: List<ShieldEffect> = emptyList(),
+    val weaknesses: List<WeaknessEffect> = emptyList(),
+    val overTimes: List<OverTimeEffect> = emptyList()
+) {
+    val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+
+    val appearance: WizardAppearance
+        get() = WizardAppearance(
+            skinToneIndex = skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex),
+            hairStyleIndex = hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex),
+            hairColorIndex = hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex),
+            hatStyleIndex = hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex),
+            robeTrimColorIndex = robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex)
+        )
+
+    fun toCombatantState(): CombatantState = CombatantState(
+        id = userId,
+        name = wizardName,
+        school = magicSchool,
+        hp = hp.toInt().coerceAtLeast(0),
+        maxHp = maxHp.toInt().coerceAtLeast(1),
+        regularPips = regularPips.toInt().coerceAtLeast(0),
+        powerPips = powerPips.toInt().coerceAtLeast(0),
+        accuracyBonus = accuracyBonus.toInt(),
+        damageBonusPercent = damageBonusPercent.toInt(),
+        masterySchool = masterySchool?.takeIf { it.isNotBlank() }?.let { MagicSchool.fromRaw(it) },
+        schoolDamageBonuses = schoolDamageBonuses.entries.associate { (k, v) ->
+            MagicSchool.fromRaw(k) to v.toInt()
+        },
+        isPlayer = true,
+        isBoss = false,
+        blades = blades,
+        traps = traps,
+        shields = shields,
+        weaknesses = weaknesses,
+        overTimes = overTimes
+    )
+
+    fun toMap(): Map<String, Any> = buildMap {
+        put("userId", userId)
+        put("wizardName", wizardName)
+        put("school", school)
+        put("level", level)
+        put("hp", hp)
+        put("maxHp", maxHp)
+        put("regularPips", regularPips)
+        put("powerPips", powerPips)
+        put("powerPipChance", powerPipChance)
+        put("accuracyBonus", accuracyBonus)
+        put("damageBonusPercent", damageBonusPercent)
+        if (!masterySchool.isNullOrBlank()) put("masterySchool", masterySchool)
+        put("schoolDamageBonuses", schoolDamageBonuses)
+        put("slotIndex", slotIndex.toLong())
+        put("skinToneIndex", skinToneIndex.toLong())
+        put("hairStyleIndex", hairStyleIndex.toLong())
+        put("hairColorIndex", hairColorIndex.toLong())
+        put("hatStyleIndex", hatStyleIndex.toLong())
+        put("robeTrimColorIndex", robeTrimColorIndex.toLong())
+        put("blades", blades.map { CoopEffectCodec.bladeToMap(it) })
+        put("traps", traps.map { CoopEffectCodec.trapToMap(it) })
+        put("shields", shields.map { CoopEffectCodec.shieldToMap(it) })
+        put("weaknesses", weaknesses.map { CoopEffectCodec.weaknessToMap(it) })
+        put("overTimes", overTimes.map { CoopEffectCodec.overTimeToMap(it) })
+    }
+
+    companion object {
+        fun fromCombatant(c: CombatantState, save: WizardSave, slotIndex: Int): CoopPlayerSlot =
+            CoopPlayerSlot(
+                userId = save.userId,
+                wizardName = save.wizardName,
+                school = save.school,
+                level = save.level,
+                hp = c.hp.toLong(),
+                maxHp = c.maxHp.toLong(),
+                regularPips = c.regularPips.toLong(),
+                powerPips = c.powerPips.toLong(),
+                powerPipChance = save.powerPipChance,
+                accuracyBonus = c.accuracyBonus.toLong(),
+                damageBonusPercent = c.damageBonusPercent.toLong(),
+                masterySchool = c.masterySchool?.name,
+                schoolDamageBonuses = c.schoolDamageBonuses.entries.associate { (k, v) -> k.name to v.toLong() },
+                slotIndex = slotIndex,
+                skinToneIndex = save.skinToneIndex.toInt(),
+                hairStyleIndex = save.hairStyleIndex.toInt(),
+                hairColorIndex = save.hairColorIndex.toInt(),
+                hatStyleIndex = save.hatStyleIndex.toInt(),
+                robeTrimColorIndex = save.robeTrimColorIndex.toInt(),
+                blades = c.blades,
+                traps = c.traps,
+                shields = c.shields,
+                weaknesses = c.weaknesses,
+                overTimes = c.overTimes
+            )
+
+        @Suppress("UNCHECKED_CAST")
+        fun fromMap(map: Map<String, Any?>): CoopPlayerSlot {
+            val dmgMap = (map["schoolDamageBonuses"] as? Map<String, Any?>).orEmpty()
+                .mapValues { (_, v) -> (v as? Number)?.toLong() ?: 0L }
+            return CoopPlayerSlot(
+                userId = map["userId"] as? String ?: "",
+                wizardName = map["wizardName"] as? String ?: "Wizard",
+                school = map["school"] as? String ?: MagicSchool.FIRE.name,
+                level = (map["level"] as? Number)?.toLong() ?: 1L,
+                hp = (map["hp"] as? Number)?.toLong() ?: 440L,
+                maxHp = (map["maxHp"] as? Number)?.toLong() ?: 440L,
+                regularPips = (map["regularPips"] as? Number)?.toLong() ?: 1L,
+                powerPips = (map["powerPips"] as? Number)?.toLong() ?: 0L,
+                powerPipChance = (map["powerPipChance"] as? Number)?.toLong() ?: 10L,
+                accuracyBonus = (map["accuracyBonus"] as? Number)?.toLong() ?: 0L,
+                damageBonusPercent = (map["damageBonusPercent"] as? Number)?.toLong() ?: 0L,
+                masterySchool = map["masterySchool"] as? String,
+                schoolDamageBonuses = dmgMap,
+                slotIndex = (map["slotIndex"] as? Number)?.toInt() ?: 0,
+                skinToneIndex = (map["skinToneIndex"] as? Number)?.toInt() ?: 1,
+                hairStyleIndex = (map["hairStyleIndex"] as? Number)?.toInt() ?: 0,
+                hairColorIndex = (map["hairColorIndex"] as? Number)?.toInt() ?: 1,
+                hatStyleIndex = (map["hatStyleIndex"] as? Number)?.toInt() ?: 0,
+                robeTrimColorIndex = (map["robeTrimColorIndex"] as? Number)?.toInt() ?: 0,
+                blades = CoopEffectCodec.parseBlades(map["blades"]),
+                traps = CoopEffectCodec.parseTraps(map["traps"]),
+                shields = CoopEffectCodec.parseShields(map["shields"]),
+                weaknesses = CoopEffectCodec.parseWeaknesses(map["weaknesses"]),
+                overTimes = CoopEffectCodec.parseOverTimes(map["overTimes"])
+            )
+        }
+    }
+}
+
+data class CoopRoundAction(
+    val round: Long = 1L,
+    val type: String = "cast",
+    val spellId: String = "",
+    val targetEnemyIndex: Int = 0
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "round" to round,
+        "type" to type,
+        "spellId" to spellId,
+        "targetEnemyIndex" to targetEnemyIndex.toLong()
+    )
+
+    companion object {
+        fun fromMap(map: Map<String, Any?>): CoopRoundAction = CoopRoundAction(
+            round = (map["round"] as? Number)?.toLong() ?: 1L,
+            type = map["type"] as? String ?: "pass",
+            spellId = map["spellId"] as? String ?: "",
+            targetEnemyIndex = (map["targetEnemyIndex"] as? Number)?.toInt() ?: 0
+        )
+    }
+}
+
+data class CoopRoundEvent(
+    val fromPlayer: Boolean = true,
+    val casterUid: String = "",
+    val casterName: String = "",
+    val casterSlot: Int = 0,
+    val targetSlot: Int = 0,
+    val school: String = MagicSchool.FIRE.name,
+    val spellName: String = "",
+    val spellKind: String = SpellKind.DAMAGE.name,
+    val fizzled: Boolean = false,
+    val amount: Int = 0,
+    val isHeal: Boolean = false,
+    val summaryText: String = "",
+    val enemyHpAfter: Int = 0,
+    val playerHpsAfter: Map<String, Int> = emptyMap()
+) {
+    val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+    val kindEnum: SpellKind
+        get() = runCatching { SpellKind.valueOf(spellKind) }.getOrDefault(SpellKind.DAMAGE)
+
+    fun toMap(): Map<String, Any> = mapOf(
+        "fromPlayer" to fromPlayer,
+        "casterUid" to casterUid,
+        "casterName" to casterName,
+        "casterSlot" to casterSlot.toLong(),
+        "targetSlot" to targetSlot.toLong(),
+        "school" to school,
+        "spellName" to spellName,
+        "spellKind" to spellKind,
+        "fizzled" to fizzled,
+        "amount" to amount.toLong(),
+        "isHeal" to isHeal,
+        "summaryText" to summaryText,
+        "enemyHpAfter" to enemyHpAfter.toLong(),
+        "playerHpsAfter" to playerHpsAfter.mapValues { it.value.toLong() }
+    )
+
+    companion object {
+        @Suppress("UNCHECKED_CAST")
+        fun fromMap(map: Map<String, Any?>): CoopRoundEvent {
+            val hps = (map["playerHpsAfter"] as? Map<String, Any?>).orEmpty()
+                .mapValues { (_, v) -> (v as? Number)?.toInt() ?: 0 }
+            return CoopRoundEvent(
+                fromPlayer = map["fromPlayer"] as? Boolean ?: true,
+                casterUid = map["casterUid"] as? String ?: "",
+                casterName = map["casterName"] as? String ?: "",
+                casterSlot = (map["casterSlot"] as? Number)?.toInt() ?: 0,
+                targetSlot = (map["targetSlot"] as? Number)?.toInt() ?: 0,
+                school = map["school"] as? String ?: MagicSchool.FIRE.name,
+                spellName = map["spellName"] as? String ?: "",
+                spellKind = map["spellKind"] as? String ?: SpellKind.DAMAGE.name,
+                fizzled = map["fizzled"] as? Boolean ?: false,
+                amount = (map["amount"] as? Number)?.toInt() ?: 0,
+                isHeal = map["isHeal"] as? Boolean ?: false,
+                summaryText = map["summaryText"] as? String ?: "",
+                enemyHpAfter = (map["enemyHpAfter"] as? Number)?.toInt() ?: 0,
+                playerHpsAfter = hps
+            )
+        }
+    }
+}
+
+data class CoopEnemyEffects(
+    val blades: List<BladeEffect> = emptyList(),
+    val traps: List<TrapEffect> = emptyList(),
+    val shields: List<ShieldEffect> = emptyList(),
+    val weaknesses: List<WeaknessEffect> = emptyList(),
+    val overTimes: List<OverTimeEffect> = emptyList()
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "blades" to blades.map { CoopEffectCodec.bladeToMap(it) },
+        "traps" to traps.map { CoopEffectCodec.trapToMap(it) },
+        "shields" to shields.map { CoopEffectCodec.shieldToMap(it) },
+        "weaknesses" to weaknesses.map { CoopEffectCodec.weaknessToMap(it) },
+        "overTimes" to overTimes.map { CoopEffectCodec.overTimeToMap(it) }
+    )
+
+    companion object {
+        fun fromMap(map: Map<String, Any?>?): CoopEnemyEffects {
+            if (map == null) return CoopEnemyEffects()
+            return CoopEnemyEffects(
+                blades = CoopEffectCodec.parseBlades(map["blades"]),
+                traps = CoopEffectCodec.parseTraps(map["traps"]),
+                shields = CoopEffectCodec.parseShields(map["shields"]),
+                weaknesses = CoopEffectCodec.parseWeaknesses(map["weaknesses"]),
+                overTimes = CoopEffectCodec.parseOverTimes(map["overTimes"])
+            )
+        }
+    }
+}
+
+data class CoopDuelBattle(
+    val id: String = "",
+    val hostId: String = "",
+    val zoneName: String = "",
+    val enemyId: String = "",
+    val enemyName: String = "",
+    val enemySchool: String = MagicSchool.DEATH.name,
+    val enemyIsBoss: Boolean = false,
+    val enemyHp: Long = 350L,
+    val enemyMaxHp: Long = 350L,
+    val enemyRegularPips: Long = 1L,
+    val enemyPowerPips: Long = 0L,
+    val enemyEffects: CoopEnemyEffects = CoopEnemyEffects(),
+    val round: Long = 1L,
+    val status: String = "active",
+    val joinable: Boolean = true,
+    val maxPlayers: Int = 4,
+    val participantIds: List<String> = emptyList(),
+    val players: Map<String, CoopPlayerSlot> = emptyMap(),
+    val pendingActions: Map<String, CoopRoundAction> = emptyMap(),
+    val combatLog: List<String> = emptyList(),
+    val lastRoundSeq: Long = 0L,
+    val lastRoundEvents: List<CoopRoundEvent> = emptyList(),
+    val claimedByIds: List<String> = emptyList(),
+    val xpReward: Long = 0L,
+    val goldReward: Long = 0L,
+    val tcRewardId: String? = null,
+    val gearDropId: String? = null,
+    val furnitureDropId: String? = null,
+    val castleDropId: String? = null,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+) {
+    val enemyMagicSchool: MagicSchool get() = MagicSchool.fromRaw(enemySchool)
+    val orderedPlayers: List<CoopPlayerSlot>
+        get() = players.values.sortedBy { it.slotIndex }
+
+    val hostName: String
+        get() = players[hostId]?.wizardName ?: orderedPlayers.firstOrNull()?.wizardName ?: "Wizard"
+
+    fun toEnemyCombatant(): CombatantState = CombatantState(
+        id = "enemy_0",
+        name = enemyName,
+        school = enemyMagicSchool,
+        hp = enemyHp.toInt().coerceAtLeast(0),
+        maxHp = enemyMaxHp.toInt().coerceAtLeast(1),
+        regularPips = enemyRegularPips.toInt().coerceAtLeast(0),
+        powerPips = enemyPowerPips.toInt().coerceAtLeast(0),
+        isPlayer = false,
+        isBoss = enemyIsBoss,
+        blades = enemyEffects.blades,
+        traps = enemyEffects.traps,
+        shields = enemyEffects.shields,
+        weaknesses = enemyEffects.weaknesses,
+        overTimes = enemyEffects.overTimes
+    )
+
+    companion object {
+        @Suppress("UNCHECKED_CAST")
+        fun fromSnapshot(doc: DocumentSnapshot): CoopDuelBattle? {
+            val data = doc.data ?: return null
+            val participantsRaw = (data["participantIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            val playersRaw = (data["players"] as? Map<String, Any?>).orEmpty()
+            val parsedPlayers = playersRaw.mapNotNull { (k, v) ->
+                (v as? Map<String, Any?>)?.let { k to CoopPlayerSlot.fromMap(it) }
+            }.toMap()
+            val actionsRaw = (data["pendingActions"] as? Map<String, Any?>).orEmpty()
+            val parsedActions = actionsRaw.mapNotNull { (k, v) ->
+                (v as? Map<String, Any?>)?.let { k to CoopRoundAction.fromMap(it) }
+            }.toMap()
+            val eventsRaw = (data["lastRoundEvents"] as? List<*>).orEmpty()
+            val parsedEvents = eventsRaw.mapNotNull { (it as? Map<String, Any?>)?.let(CoopRoundEvent::fromMap) }
+            val logRaw = (data["combatLog"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            val claimedRaw = (data["claimedByIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+
+            return CoopDuelBattle(
+                id = doc.id,
+                hostId = data["hostId"] as? String ?: "",
+                zoneName = data["zoneName"] as? String ?: "Astral Realm",
+                enemyId = data["enemyId"] as? String ?: "lost_soul",
+                enemyName = data["enemyName"] as? String ?: "Enemy",
+                enemySchool = data["enemySchool"] as? String ?: MagicSchool.DEATH.name,
+                enemyIsBoss = data["enemyIsBoss"] as? Boolean ?: false,
+                enemyHp = (data["enemyHp"] as? Number)?.toLong() ?: 350L,
+                enemyMaxHp = (data["enemyMaxHp"] as? Number)?.toLong() ?: 350L,
+                enemyRegularPips = (data["enemyRegularPips"] as? Number)?.toLong() ?: 1L,
+                enemyPowerPips = (data["enemyPowerPips"] as? Number)?.toLong() ?: 0L,
+                enemyEffects = CoopEnemyEffects.fromMap(data["enemyEffects"] as? Map<String, Any?>),
+                round = (data["round"] as? Number)?.toLong() ?: 1L,
+                status = data["status"] as? String ?: "active",
+                joinable = data["joinable"] as? Boolean ?: true,
+                maxPlayers = (data["maxPlayers"] as? Number)?.toInt() ?: 4,
+                participantIds = participantsRaw,
+                players = parsedPlayers,
+                pendingActions = parsedActions,
+                combatLog = logRaw,
+                lastRoundSeq = (data["lastRoundSeq"] as? Number)?.toLong() ?: 0L,
+                lastRoundEvents = parsedEvents,
+                claimedByIds = claimedRaw,
+                xpReward = (data["xpReward"] as? Number)?.toLong() ?: 0L,
+                goldReward = (data["goldReward"] as? Number)?.toLong() ?: 0L,
+                tcRewardId = data["tcRewardId"] as? String,
+                gearDropId = data["gearDropId"] as? String,
+                furnitureDropId = data["furnitureDropId"] as? String,
+                castleDropId = data["castleDropId"] as? String,
+                createdAt = doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+                updatedAt = doc.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            )
+        }
+    }
+}
+
+private object CoopEffectCodec {
+    fun bladeToMap(b: BladeEffect): Map<String, Any> = buildMap {
+        put("id", b.id)
+        if (b.school != null) put("school", b.school.name)
+        put("percent", b.percent.toLong())
+        put("label", b.label)
+    }
+
+    fun trapToMap(t: TrapEffect): Map<String, Any> = buildMap {
+        put("id", t.id)
+        if (t.school != null) put("school", t.school.name)
+        put("percent", t.percent.toLong())
+        put("label", t.label)
+    }
+
+    fun shieldToMap(s: ShieldEffect): Map<String, Any> = buildMap {
+        put("id", s.id)
+        if (s.school != null) put("school", s.school.name)
+        put("percent", s.percent.toLong())
+        put("label", s.label)
+    }
+
+    fun weaknessToMap(w: WeaknessEffect): Map<String, Any> = mapOf(
+        "id" to w.id,
+        "percent" to w.percent.toLong()
+    )
+
+    fun overTimeToMap(o: OverTimeEffect): Map<String, Any> = mapOf(
+        "id" to o.id,
+        "isHeal" to o.isHeal,
+        "school" to o.school.name,
+        "perTick" to o.perTick.toLong(),
+        "remainingTicks" to o.remainingTicks.toLong(),
+        "label" to o.label
+    )
+
+    fun parseBlades(raw: Any?): List<BladeEffect> = (raw as? List<*>).orEmpty().mapNotNull { item ->
+        val m = item as? Map<*, *> ?: return@mapNotNull null
+        BladeEffect(
+            id = m["id"] as? String ?: "",
+            school = (m["school"] as? String)?.let { MagicSchool.fromRaw(it) },
+            percent = (m["percent"] as? Number)?.toInt() ?: 0,
+            label = m["label"] as? String ?: ""
+        )
+    }
+
+    fun parseTraps(raw: Any?): List<TrapEffect> = (raw as? List<*>).orEmpty().mapNotNull { item ->
+        val m = item as? Map<*, *> ?: return@mapNotNull null
+        TrapEffect(
+            id = m["id"] as? String ?: "",
+            school = (m["school"] as? String)?.let { MagicSchool.fromRaw(it) },
+            percent = (m["percent"] as? Number)?.toInt() ?: 0,
+            label = m["label"] as? String ?: ""
+        )
+    }
+
+    fun parseShields(raw: Any?): List<ShieldEffect> = (raw as? List<*>).orEmpty().mapNotNull { item ->
+        val m = item as? Map<*, *> ?: return@mapNotNull null
+        ShieldEffect(
+            id = m["id"] as? String ?: "",
+            school = (m["school"] as? String)?.let { MagicSchool.fromRaw(it) },
+            percent = (m["percent"] as? Number)?.toInt() ?: 0,
+            label = m["label"] as? String ?: ""
+        )
+    }
+
+    fun parseWeaknesses(raw: Any?): List<WeaknessEffect> = (raw as? List<*>).orEmpty().mapNotNull { item ->
+        val m = item as? Map<*, *> ?: return@mapNotNull null
+        WeaknessEffect(
+            id = m["id"] as? String ?: "",
+            percent = (m["percent"] as? Number)?.toInt() ?: 0
+        )
+    }
+
+    fun parseOverTimes(raw: Any?): List<OverTimeEffect> = (raw as? List<*>).orEmpty().mapNotNull { item ->
+        val m = item as? Map<*, *> ?: return@mapNotNull null
+        OverTimeEffect(
+            id = m["id"] as? String ?: "",
+            isHeal = m["isHeal"] as? Boolean ?: false,
+            school = MagicSchool.fromRaw(m["school"] as? String),
+            perTick = (m["perTick"] as? Number)?.toInt() ?: 0,
+            remainingTicks = (m["remainingTicks"] as? Number)?.toInt() ?: 0,
+            label = m["label"] as? String ?: ""
+        )
+    }
+}

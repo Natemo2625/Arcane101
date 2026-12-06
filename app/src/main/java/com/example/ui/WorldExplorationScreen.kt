@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.CastleItem
+import com.example.model.CoopDuelBattle
 import com.example.model.EnemyTemplate
 import com.example.model.FurnitureItem
 import com.example.model.GearItem
@@ -108,6 +109,7 @@ import com.example.ui.theme.AstralGold
 import com.example.ui.theme.HealthCrimson
 import com.example.ui.theme.LifeEmerald
 import com.example.ui.theme.ManaCyan
+import com.example.viewmodel.UiState
 import com.example.viewmodel.WizardViewModel
 import com.example.world3d.NearbyInteraction
 import com.example.world3d.SpiralWorldRenderer
@@ -141,7 +143,9 @@ fun WorldExplorationScreen(
     onOpenSpellbook: () -> Unit,
     onOpenSocialHub: () -> Unit,
     onSwitchWizard: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    openBattlesState: UiState<List<CoopDuelBattle>> = UiState.Success(emptyList()),
+    onJoinBattle: (CoopDuelBattle) -> Unit = {}
 ) {
     var currentZone by remember { mutableStateOf(worldState.zone) }
     var nearby by remember { mutableStateOf<NearbyInteraction?>(null) }
@@ -150,11 +154,23 @@ fun WorldExplorationScreen(
     var shopModeTab by remember { mutableIntStateOf(0) } // 0=Gear&Pins, 1=Castles&Furniture, 2=Sell
     var showHousingDialog by remember { mutableStateOf(false) }
     var showSpiralDoor by remember { mutableStateOf(false) }
+    var showOpenBattlesDialog by remember { mutableStateOf(false) }
     var showWardrobe by remember { mutableStateOf(false) }
     var showSpellTrainer by remember { mutableStateOf(false) }
     var trainerSchool by remember(wizard.magicSchool) { mutableStateOf(wizard.magicSchool) }
     var shopSlotFilter by remember { mutableStateOf<GearSlot?>(null) }
     var draftAppearance by remember(wizard.appearance) { mutableStateOf(wizard.appearance) }
+
+    val joinableBattles = remember(openBattlesState, wizard.userId) {
+        (openBattlesState as? UiState.Success)?.data
+            ?.filter {
+                it.status == "active" &&
+                    it.joinable &&
+                    it.participantIds.size < 4 &&
+                    !it.participantIds.contains(wizard.userId)
+            }
+            ?: emptyList()
+    }
 
     var questExpanded by remember { mutableStateOf(false) }
     var questDistanceMeters by remember { mutableFloatStateOf(0f) }
@@ -484,8 +500,17 @@ fun WorldExplorationScreen(
                     }
                 }
 
-                // Quick Action Strip: Heal, Housing/Decor, Shop, Train, Look
+                // Quick Action Strip: Heal, Housing/Decor, Battles, Shop, Train, Look
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HudMiniActionChip(
+                        icon = Icons.Filled.SportsKabaddi,
+                        label = "Battles (${joinableBattles.size})",
+                        tint = if (joinableBattles.isNotEmpty()) HealthCrimson else MaterialTheme.colorScheme.onSurface,
+                        bg = if (joinableBattles.isNotEmpty()) HealthCrimson.copy(alpha = 0.22f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+                        onClick = { showOpenBattlesDialog = true },
+                        modifier = Modifier.testTag("open_battles_button")
+                    )
                     if (currentZone == SpiralZone.WIZARD_COMMONS) {
                         HudMiniActionChip(
                             icon = Icons.Filled.LocalHospital,
@@ -805,6 +830,18 @@ fun WorldExplorationScreen(
                     TextButton(onClick = { activeNpc = null }) { Text("Close") }
                 }
             }
+        )
+    }
+
+    if (showOpenBattlesDialog) {
+        JoinActiveBattlesDialog(
+            wizard = wizard,
+            openBattlesState = openBattlesState,
+            onJoinBattle = { battle ->
+                showOpenBattlesDialog = false
+                onJoinBattle(battle)
+            },
+            onDismiss = { showOpenBattlesDialog = false }
         )
     }
 
@@ -1765,4 +1802,95 @@ private fun VirtualThumbstick(
             )
         }
     }
+}
+
+@Composable
+private fun JoinActiveBattlesDialog(
+    wizard: WizardSave,
+    openBattlesState: UiState<List<CoopDuelBattle>>,
+    onJoinBattle: (CoopDuelBattle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.88f)
+            .widthIn(max = 680.dp),
+        title = { Text("Join Active Co-op Battles (Up to 4 Wizards)", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 260.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                when (openBattlesState) {
+                    UiState.Loading -> Text("Scanning the Spiral for active Duel Circles...", style = MaterialTheme.typography.bodyMedium)
+                    is UiState.Error -> Text(openBattlesState.message, color = MaterialTheme.colorScheme.error)
+                    is UiState.Success -> {
+                        val joinable = openBattlesState.data.filter {
+                            it.status == "active" &&
+                                it.joinable &&
+                                it.participantIds.size < 4 &&
+                                !it.participantIds.contains(wizard.userId)
+                        }
+                        if (joinable.isEmpty()) {
+                            EmptyStateCard(
+                                title = "No Open Battles to Join",
+                                subtitle = "Start a duel in any realm or wait for another wizard to enter a Duel Circle."
+                            )
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(joinable, key = { it.id }) { battle ->
+                                    val enemySchool = battle.enemyMagicSchool
+                                    Card(
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                        border = BorderStroke(1.dp, enemySchool.accentColor.copy(alpha = 0.7f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = battle.enemyName + if (battle.enemyIsBoss) " (Boss)" else "",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = enemySchool.accentColor,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = "Host: ${battle.hostName} • ${battle.zoneName} • Round ${battle.round}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = "${battle.participantIds.size}/4 Wizards • ${battle.enemyHp}/${battle.enemyMaxHp} Enemy HP",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ManaCyan
+                                                )
+                                            }
+                                            Button(
+                                                onClick = { onJoinBattle(battle) },
+                                                modifier = Modifier
+                                                    .heightIn(min = 44.dp)
+                                                    .testTag("join_battle_${battle.id}")
+                                            ) {
+                                                Text("Join")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }

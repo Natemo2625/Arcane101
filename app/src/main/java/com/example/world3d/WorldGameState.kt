@@ -13,6 +13,14 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
+data class DuelAvatarRenderInfo(
+    val userId: String,
+    val school: MagicSchool,
+    val appearance: WizardAppearance,
+    val slotIndex: Int,
+    val isAlive: Boolean = true
+)
+
 sealed interface NearbyInteraction {
     data class TalkNpc(val npc: WorldNpc) : NearbyInteraction
     data class EnterDuel(val spawn: WorldEnemySpawn) : NearbyInteraction
@@ -48,14 +56,17 @@ class WorldGameState {
     @Volatile var previewPetId: String = "pet_imp"
     @Volatile var previewYawOffset: Float = 0f
 
-    // Duel Arena animation state
+    // Duel Arena animation state (up to 4 teammates)
     @Volatile var duelMode: Boolean = false
+    @Volatile var duelTeammates: List<DuelAvatarRenderInfo> = emptyList()
     @Volatile var duelEnemyId: String = "lost_soul"
     @Volatile var duelEnemySchool: MagicSchool = MagicSchool.DEATH
     @Volatile var duelEnemyIsBoss: Boolean = false
     @Volatile var duelAnimActive: Boolean = false
     @Volatile var duelAnimProgress: Float = -1f
     @Volatile var duelAnimFromPlayer: Boolean = true
+    @Volatile var duelAnimCasterSlot: Int = 0
+    @Volatile var duelAnimTargetSlot: Int = 0
     @Volatile var duelAnimSchool: MagicSchool = MagicSchool.FIRE
     @Volatile var duelAnimKind: com.example.model.SpellKind = com.example.model.SpellKind.DAMAGE
     @Volatile var duelAnimFizzled: Boolean = false
@@ -150,9 +161,13 @@ class WorldGameState {
         spellKind: com.example.model.SpellKind,
         fizzled: Boolean,
         amount: Int,
-        isHeal: Boolean
+        isHeal: Boolean,
+        casterSlot: Int = 0,
+        targetSlot: Int = 0
     ) {
         duelAnimFromPlayer = fromPlayer
+        duelAnimCasterSlot = casterSlot
+        duelAnimTargetSlot = targetSlot
         duelAnimSchool = school
         duelAnimKind = spellKind
         duelAnimFizzled = fizzled

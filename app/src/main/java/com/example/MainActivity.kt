@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.CoopBattleRepository
 import com.example.data.SocialRepository
 import com.example.data.WizardRepository
 import com.example.ui.AuthScreen
@@ -169,7 +170,7 @@ private fun AuthenticatedGameHost(
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val dbId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
-                WizardViewModel(WizardRepository(db), currentUserId)
+                WizardViewModel(WizardRepository(db), CoopBattleRepository(db), currentUserId)
             }
         }
     )
@@ -193,6 +194,7 @@ private fun AuthenticatedGameHost(
     val isCreatingWizard by wizardViewModel.isCreatingWizard.collectAsStateWithLifecycle()
 
     val activeDuel by wizardViewModel.activeDuel.collectAsStateWithLifecycle()
+    val openBattlesState by wizardViewModel.openBattlesState.collectAsStateWithLifecycle()
     val bannerMessage by wizardViewModel.bannerMessage.collectAsStateWithLifecycle()
     val isBusy by wizardViewModel.isBusy.collectAsStateWithLifecycle()
     val trackedQuestId by wizardViewModel.trackedQuestId.collectAsStateWithLifecycle()
@@ -307,6 +309,7 @@ private fun AuthenticatedGameHost(
                             onToggleDiscard = { wizardViewModel.toggleDiscardMode() },
                             onDrawTreasureCard = { wizardViewModel.drawTreasureCardInDuel() },
                             onPassTurn = { wizardViewModel.passDuelTurn() },
+                            onForceResolveRound = { wizardViewModel.forceResolveCoopRoundNow() },
                             onEquipGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
                             onExitDuel = { fled -> wizardViewModel.exitDuel(fled) }
                         )
@@ -334,7 +337,9 @@ private fun AuthenticatedGameHost(
                                 onOpenSpellbook = { currentTab = GameTab.SPELLBOOK },
                                 onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB },
                                 onSwitchWizard = { wizardViewModel.enterWizardSelect() },
-                                onSignOut = onRequestSignOut
+                                onSignOut = onRequestSignOut,
+                                openBattlesState = openBattlesState,
+                                onJoinBattle = { battle -> wizardViewModel.joinCoopBattle(battle) }
                             )
 
                             GameTab.SPELLBOOK -> SpellbookScreen(
@@ -381,7 +386,9 @@ private fun AuthenticatedGameHost(
                                 onAcceptLiveTrade = { session -> socialViewModel.acceptTrade(activeWizard, session) },
                                 onCancelLiveTrade = { id -> socialViewModel.cancelTrade(id) },
                                 onBackToWorld = { currentTab = GameTab.WORLD },
-                                onOpenSpellbook = { currentTab = GameTab.SPELLBOOK }
+                                onOpenSpellbook = { currentTab = GameTab.SPELLBOOK },
+                                openBattlesState = openBattlesState,
+                                onJoinBattle = { battle -> wizardViewModel.joinCoopBattle(battle) }
                             )
                         }
                     }

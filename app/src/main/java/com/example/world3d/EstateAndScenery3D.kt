@@ -31,10 +31,9 @@ object EstateAndScenery3D {
         0.0f to 5.4f
     )
 
-    fun drawOutdoorWorldEnvironment(
+    fun drawOutdoorGround(
         ctx: WorldRenderContext,
-        zone: SpiralZone,
-        t: Float
+        zone: SpiralZone
     ) {
         val pr = zone.pathColor.first
         val pg = zone.pathColor.second
@@ -44,6 +43,13 @@ object EstateAndScenery3D {
         ctx.drawMesh(ctx.ringMesh, 0f, 0.06f, 0f, 4.3f, 1f, 4.3f, r = 0.85f, g = 0.72f, b = 0.30f, emissive = 0.25f)
         ctx.drawMesh(ctx.boxMesh, 0f, 0.01f, 0f, 3.8f, 0.04f, 38f, r = pr * 0.9f, g = pg * 0.9f, b = pb * 0.9f)
         ctx.drawMesh(ctx.boxMesh, 0f, 0.01f, 0f, 38f, 0.04f, 3.8f, r = pr * 0.9f, g = pg * 0.9f, b = pb * 0.9f)
+    }
+
+    fun drawOutdoorProps(
+        ctx: WorldRenderContext,
+        zone: SpiralZone,
+        t: Float
+    ) {
 
         // Central landmark per realm
         when (zone) {
@@ -115,21 +121,29 @@ object EstateAndScenery3D {
         }
     }
 
-    fun drawPrivateEstate(
+    fun drawPrivateEstateFloor(
         ctx: WorldRenderContext,
-        castleId: String,
-        placedFurnitureIds: List<String>,
-        t: Float
+        castleId: String
     ) {
         val castle = SpellCatalog.getCastle(castleId)
         val fl = castle.floorColor
-        val wl = castle.wallColor
         val ac = castle.accentColor
 
         // Inner grand hall floor & decorative border inlay
         ctx.drawMesh(ctx.cylinderMesh, 0f, 0.01f, 0f, 12.6f, 0.05f, 12.6f, r = fl.first, g = fl.second, b = fl.third)
         ctx.drawMesh(ctx.ringMesh, 0f, 0.05f, 0f, 11.4f, 1f, 11.4f, r = ac.first, g = ac.second, b = ac.third, emissive = 0.32f)
         ctx.drawMesh(ctx.ringMesh, 0f, 0.05f, 0f, 5.0f, 1f, 5.0f, r = ac.first, g = ac.second, b = ac.third, emissive = 0.28f)
+    }
+
+    fun drawPrivateEstateProps(
+        ctx: WorldRenderContext,
+        castleId: String,
+        placedFurnitureIds: List<String>,
+        t: Float
+    ) {
+        val castle = SpellCatalog.getCastle(castleId)
+        val wl = castle.wallColor
+        val ac = castle.accentColor
 
         // Octagonal Castle Columns & Back Wall Alcove
         for (i in 0 until 8) {

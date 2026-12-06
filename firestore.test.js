@@ -134,6 +134,9 @@ test("Unauthenticated users are denied across all collections", async () => {
   await assertFails(
     unauthDb.collection("trades").where("participantIds", "array-contains", ALICE_UID).get()
   );
+  await assertFails(
+    unauthDb.collection("duel_battles").where("joinable", "==", true).get()
+  );
 });
 
 test("Multi-wizard slots (/users/{uid}/wizards/{wid}) & AccountSettings (/users/{uid}/account/settings): owner CRUD succeeds; cross-user fails", async () => {
@@ -159,15 +162,29 @@ test("Multi-wizard slots (/users/{uid}/wizards/{wid}) & AccountSettings (/users/
     aliceDb.collection("users").doc(ALICE_UID).collection("wizards").get()
   );
 
-  // Update pin, castle, and placed furniture
+  // Update pin, castle, placed furniture, and drop gear with high accuracyBonus (e.g. 76%)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1").update({
+      equippedHatId: "hat_wyrmcrest",
+      equippedRobeId: "robe_eclipse_shroud",
+      equippedWandId: "wand_astral_eclipse",
+      equippedPetId: "pet_star_dragon",
       equippedPinId: "pin_mastery_storm",
       equippedCastleId: "castle_wyrmspire_citadel",
+      ownedGearIds: ["hat_apprentice", "hat_wyrmcrest", "robe_eclipse_shroud", "wand_astral_eclipse", "pet_star_dragon"],
       ownedCastleIds: ["castle_dorm", "castle_wyrmspire_citadel"],
       ownedFurnitureIds: ["furn_rug", "furn_orrery"],
       placedFurnitureIds: ["furn_rug", "furn_orrery"],
+      accuracyBonus: 76,
       updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Reject accuracyBonus > 100
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1").update({
+      accuracyBonus: 105,
+      updatedAt: new Date(Date.now() - 350),
     })
   );
 
@@ -454,6 +471,163 @@ test("TradeSession (/trades): two-player offer, mutual lock/completion succeed; 
     bobDb.collection("trades").doc("trade_1").update({
       partnerGold: 0,
       updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
+test("DuelBattle (/duel_battles): create, up to 3 joiners (4 max), rejecting 5th, action isolation, host resolution & reward claim", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const danaUid = "dana_wizard_04";
+  const eveUid = "eve_wizard_05";
+  const danaDb = testEnv.authenticatedContext(danaUid).firestore();
+  const eveDb = testEnv.authenticatedContext(eveUid).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  function playerSlot(uid, name, school, slotIndex) {
+    return {
+      userId: uid,
+      wizardName: name,
+      school,
+      level: 5,
+      hp: 600,
+      maxHp: 600,
+      regularPips: 1,
+      powerPips: 1,
+      accuracyBonus: 5,
+      damageBonusPercent: 10,
+      slotIndex,
+      skinToneIndex: 1,
+      hairStyleIndex: 0,
+      hairColorIndex: 1,
+      hatStyleIndex: 0,
+      robeTrimColorIndex: 0,
+    };
+  }
+
+  await assertSucceeds(
+    aliceDb.collection("duel_battles").doc("battle_1").set({
+      hostId: ALICE_UID,
+      zoneName: "Nightshade Hollow",
+      enemyId: "lost_soul",
+      enemyName: "Gloom Wraith",
+      enemySchool: "DEATH",
+      enemyIsBoss: false,
+      enemyHp: 350,
+      enemyMaxHp: 350,
+      enemyRegularPips: 1,
+      enemyPowerPips: 0,
+      enemyEffects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+      round: 1,
+      status: "active",
+      joinable: true,
+      maxPlayers: 4,
+      participantIds: [ALICE_UID],
+      players: { [ALICE_UID]: playerSlot(ALICE_UID, "Vespera", "FIRE", 0) },
+      pendingActions: {},
+      combatLog: ["Vespera entered the Duel Circle!"],
+      lastRoundSeq: 0,
+      lastRoundEvents: [],
+      claimedByIds: [],
+      xpReward: 0,
+      goldReward: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Filtered list query succeeds; unfiltered list fails
+  await assertSucceeds(
+    bobDb.collection("duel_battles").where("joinable", "==", true).get()
+  );
+  await assertFails(bobDb.collection("duel_battles").get());
+
+  // Join #1 (Bob -> 2/4), Join #2 (Charlie -> 3/4), Join #3 (Dana -> 4/4, joinable=false)
+  await assertSucceeds(
+    bobDb.collection("duel_battles").doc("battle_1").update({
+      participantIds: [ALICE_UID, BOB_UID],
+      [`players.${BOB_UID}`]: playerSlot(BOB_UID, "Frostweaver", "ICE", 1),
+      joinable: true,
+      combatLog: ["Frostweaver joined!", "Vespera entered the Duel Circle!"],
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+  await assertSucceeds(
+    charlieDb.collection("duel_battles").doc("battle_1").update({
+      participantIds: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      [`players.${CHARLIE_UID}`]: playerSlot(CHARLIE_UID, "Stormlord", "STORM", 2),
+      joinable: true,
+      updatedAt: new Date(Date.now() - 1400),
+    })
+  );
+  await assertSucceeds(
+    danaDb.collection("duel_battles").doc("battle_1").update({
+      participantIds: [ALICE_UID, BOB_UID, CHARLIE_UID, danaUid],
+      [`players.${danaUid}`]: playerSlot(danaUid, "Verdant", "LIFE", 3),
+      joinable: false,
+      updatedAt: new Date(Date.now() - 1300),
+    })
+  );
+
+  // 5th player (Eve) cannot join a 4-player battle
+  await assertFails(
+    eveDb.collection("duel_battles").doc("battle_1").update({
+      participantIds: [ALICE_UID, BOB_UID, CHARLIE_UID, danaUid, eveUid],
+      [`players.${eveUid}`]: playerSlot(eveUid, "Extra", "MYTH", 3),
+      updatedAt: new Date(Date.now() - 1200),
+    })
+  );
+
+  // Bob submits only his own pendingAction; cannot overwrite Alice's pendingAction
+  await assertSucceeds(
+    bobDb.collection("duel_battles").doc("battle_1").update({
+      [`pendingActions.${BOB_UID}`]: { round: 1, type: "cast", spellId: "frost_beetle", targetEnemyIndex: 0 },
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("duel_battles").doc("battle_1").update({
+      [`pendingActions.${ALICE_UID}`]: { round: 1, type: "pass", spellId: "", targetEnemyIndex: 0 },
+      updatedAt: new Date(Date.now() - 950),
+    })
+  );
+
+  // Non-host Bob cannot resolve the round; Host Alice resolves round -> victory
+  await assertFails(
+    bobDb.collection("duel_battles").doc("battle_1").update({
+      enemyHp: 0,
+      status: "victory",
+      lastRoundSeq: 1,
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("duel_battles").doc("battle_1").update({
+      enemyHp: 0,
+      status: "victory",
+      joinable: false,
+      round: 2,
+      pendingActions: {},
+      lastRoundSeq: 1,
+      lastRoundEvents: [{ fromPlayer: true, casterName: "Vespera", spellName: "Sunbird", amount: 350 }],
+      xpReward: 120,
+      goldReward: 85,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+
+  // Participants can mark claimedByIds after victory
+  await assertSucceeds(
+    bobDb.collection("duel_battles").doc("battle_1").update({
+      claimedByIds: [BOB_UID],
+      updatedAt: new Date(Date.now() - 600),
+    })
+  );
+  await assertFails(
+    eveDb.collection("duel_battles").doc("battle_1").update({
+      claimedByIds: [BOB_UID, eveUid],
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 });

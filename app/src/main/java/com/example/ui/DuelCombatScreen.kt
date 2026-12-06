@@ -37,10 +37,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Castle
 import androidx.compose.material.icons.filled.Chair
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Style
@@ -96,6 +100,7 @@ fun DuelCombatScreen(
     onToggleDiscard: () -> Unit,
     onDrawTreasureCard: () -> Unit,
     onPassTurn: () -> Unit,
+    onForceResolveRound: () -> Unit = {},
     onEquipGear: (GearItem) -> Unit,
     onExitDuel: (Boolean) -> Unit
 ) {
@@ -225,6 +230,102 @@ fun DuelCombatScreen(
                 }
             }
 
+            // CO-OP PARTY STRIP (up to 4 wizards at the Duel Circle)
+            if (duel.teammates.size > 1) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(duel.teammates) { _, tm ->
+                        val isMe = tm.userId == duel.player.id
+                        val isHit = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal &&
+                            (latestFx.spellKind == SpellKind.AOE_DAMAGE || tm.slotIndex == latestFx.targetSlot)
+                        val borderColor = when {
+                            isHit -> HealthCrimson
+                            tm.hasSubmittedAction -> LifeEmerald
+                            isMe -> AstralGold
+                            else -> tm.combatant.school.accentColor.copy(alpha = 0.7f)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isHit) HealthCrimson.copy(alpha = 0.30f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                            border = BorderStroke(if (isMe || isHit) 1.5.dp else 1.dp, borderColor),
+                            modifier = Modifier.testTag("party_member_chip_${tm.slotIndex}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(tm.combatant.school.primaryColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = tm.combatant.school.displayName.take(1),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = if (isMe) "${tm.combatant.name} (You)" else tm.combatant.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (!tm.combatant.isAlive) "Defeated" else "${tm.combatant.hp}/${tm.combatant.maxHp} HP",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (!tm.combatant.isAlive) HealthCrimson else LifeEmerald
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (tm.hasSubmittedAction) Icons.Filled.CheckCircle else Icons.Filled.HourglassTop,
+                                    contentDescription = if (tm.hasSubmittedAction) "Action Locked" else "Choosing Spell",
+                                    tint = if (tm.hasSubmittedAction) LifeEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (duel.battleId != null && duel.phase == DuelPhase.PLANNING) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, ManaCyan.copy(alpha = 0.55f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Groups,
+                                contentDescription = "Co-op Duel Open",
+                                tint = ManaCyan,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Open Duel Circle (1/4) • Up to 3 allies can join",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ManaCyan
+                            )
+                        }
+                    }
+                }
+            }
+
             // CENTER: Animated Spell Banner & Hit Impact Callout
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -306,7 +407,48 @@ fun DuelCombatScreen(
                 }
 
                 val selectedIdx = duel.selectedHandIndex
-                if (duel.phase == DuelPhase.PLANNING) {
+                if (duel.phase == DuelPhase.WAITING_TEAMMATES) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.86f),
+                        border = BorderStroke(1.dp, ManaCyan.copy(alpha = 0.7f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.HourglassTop,
+                                contentDescription = "Waiting for teammates",
+                                tint = ManaCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = duel.waitingSummary ?: "Spell locked! Waiting for teammates...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            if (duel.hostId == duel.player.id && duel.teammates.size > 1) {
+                                Button(
+                                    onClick = onForceResolveRound,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 38.dp)
+                                        .testTag("force_resolve_round_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = "Resolve Round Now",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Cast Now", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                } else if (duel.phase == DuelPhase.PLANNING) {
                     val prompt = when {
                         duel.discardMode -> "Discard Mode: Tap any card to discard it."
                         selectedIdx != null -> {
@@ -462,7 +604,11 @@ fun DuelCombatScreen(
                         )
                         Text(
                             text = if (duel.phase == DuelPhase.VICTORY) {
-                                "You vanquished ${duel.enemyTemplate.name}!"
+                                if (duel.teammates.size > 1) {
+                                    "Your ${duel.teammates.size}-wizard party vanquished ${duel.enemyTemplate.name}!"
+                                } else {
+                                    "You vanquished ${duel.enemyTemplate.name}!"
+                                }
                             } else {
                                 "${duel.enemyTemplate.name} overwhelmed your wards. Head back to the Starfall Fountain to recover!"
                             },

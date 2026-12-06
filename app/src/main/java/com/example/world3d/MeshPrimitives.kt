@@ -22,6 +22,8 @@ class WorldRenderContext {
     var uCameraPosLoc = 0
     var uEmissiveLoc = 0
     var uFogColorLoc = 0
+    var uPlayerCutoutLoc = 0
+    var uCameraForwardLoc = 0
 
     val projMatrix = FloatArray(16)
     val viewMatrix = FloatArray(16)
@@ -45,13 +47,13 @@ class WorldRenderContext {
             attribute vec3 aNormal;
             varying vec3 vNormal;
             varying vec3 vWorldPos;
-            varying float vDepth;
+            varying vec4 vClipPos;
             void main() {
                 vec4 worldPos = uModelMatrix * vec4(aPosition, 1.0);
                 gl_Position = uMVPMatrix * vec4(aPosition, 1.0);
                 vNormal = normalize((uModelMatrix * vec4(aNormal, 0.0)).xyz);
                 vWorldPos = worldPos.xyz;
-                vDepth = gl_Position.z;
+                vClipPos = gl_Position;
             }
         """.trimIndent()
 
@@ -62,9 +64,11 @@ class WorldRenderContext {
             uniform vec3 uCameraPos;
             uniform float uEmissive;
             uniform vec3 uFogColor;
+            uniform vec4 uPlayerCutout;
+            uniform vec3 uCameraForward;
             varying vec3 vNormal;
             varying vec3 vWorldPos;
-            varying float vDepth;
+            varying vec4 vClipPos;
             void main() {
                 vec3 N = normalize(vNormal);
                 vec3 L = normalize(uLightDir);
@@ -79,8 +83,23 @@ class WorldRenderContext {
                 float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.18;
 
                 vec3 lit = uColor.rgb * (ambient + diff * 0.72 + fillDiff + uEmissive) + vec3(spec + fresnel);
+                float vDepth = vClipPos.z;
                 float fogFactor = clamp((vDepth - 24.0) / 42.0, 0.0, 0.54);
-                gl_FragColor = vec4(mix(lit, uFogColor, fogFactor), uColor.a);
+                float outAlpha = uColor.a;
+
+                if (uPlayerCutout.w > 0.0 && vClipPos.w > 0.01 && vWorldPos.y > 0.14) {
+                    float fragForwardDist = dot(vWorldPos - uCameraPos, uCameraForward);
+                    if (fragForwardDist < uPlayerCutout.z - 0.35) {
+                        vec2 fragNdc = vClipPos.xy / vClipPos.w;
+                        vec2 delta = fragNdc - uPlayerCutout.xy;
+                        delta.x *= uPlayerCutout.w;
+                        float screenDist = length(delta);
+                        float fade = smoothstep(0.18, 0.52, screenDist);
+                        outAlpha *= mix(0.08, 1.0, fade);
+                    }
+                }
+
+                gl_FragColor = vec4(mix(lit, uFogColor, fogFactor), outAlpha);
             }
         """.trimIndent()
 
@@ -101,6 +120,8 @@ class WorldRenderContext {
         uCameraPosLoc = GLES20.glGetUniformLocation(programId, "uCameraPos")
         uEmissiveLoc = GLES20.glGetUniformLocation(programId, "uEmissive")
         uFogColorLoc = GLES20.glGetUniformLocation(programId, "uFogColor")
+        uPlayerCutoutLoc = GLES20.glGetUniformLocation(programId, "uPlayerCutout")
+        uCameraForwardLoc = GLES20.glGetUniformLocation(programId, "uCameraForward")
 
         boxMesh = createBoxMesh()
         cylinderMesh = createTaperedCylinderMesh(20, 1.0f, 1.0f)
@@ -109,6 +130,24 @@ class WorldRenderContext {
         sphereMesh = createSphereMesh(18, 12)
         ringMesh = createRingMesh(36, 0.78f, 1.0f)
         diamondMesh = createDiamondMesh()
+    }
+
+    fun setPlayerCutout(
+        ndcX: Float,
+        ndcY: Float,
+        forwardDist: Float,
+        aspect: Float,
+        fwdX: Float,
+        fwdY: Float,
+        fwdZ: Float
+    ) {
+        GLES20.glUniform4f(uPlayerCutoutLoc, ndcX, ndcY, forwardDist, aspect.coerceAtLeast(0.1f))
+        GLES20.glUniform3f(uCameraForwardLoc, fwdX, fwdY, fwdZ)
+    }
+
+    fun disablePlayerCutout() {
+        GLES20.glUniform4f(uPlayerCutoutLoc, 0f, 0f, 0f, 0f)
+        GLES20.glUniform3f(uCameraForwardLoc, 0f, 0f, -1f)
     }
 
     fun drawMesh(
