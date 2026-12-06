@@ -400,7 +400,8 @@ fun SpellbookScreen(
                             isOwned = isOwned,
                             canAfford = wizard.gold >= gear.goldCost,
                             onAction = { onBuyOrEquipGear(gear) },
-                            onSell = { onSellGear(gear.id) }
+                            onSell = { onSellGear(gear.id) },
+                            isSameSchoolPinBlocked = SpellCatalog.isSameSchoolPinRestricted(gear, wizard.magicSchool)
                         )
                     }
                 }
@@ -489,9 +490,14 @@ fun SpellbookScreen(
                 }
 
                 5 -> {
+                    val visibleQuests = SpellCatalog.quests.filter { q ->
+                        !q.isOptionalSpellQuest ||
+                            wizard.completedQuestIds.contains(q.id) ||
+                            (q.requiredSchool == wizard.magicSchool && wizard.level >= q.requiredLevel)
+                    }
                     val activeTracked = trackedQuestId
-                        ?: SpellCatalog.quests.firstOrNull { !wizard.completedQuestIds.contains(it.id) }?.id
-                    items(SpellCatalog.quests) { quest ->
+                        ?: visibleQuests.firstOrNull { !wizard.completedQuestIds.contains(it.id) }?.id
+                    items(visibleQuests, key = { it.id }) { quest ->
                         val done = wizard.completedQuestIds.contains(quest.id)
                         val isTracked = !done && quest.id == activeTracked
                         Card(
@@ -499,7 +505,11 @@ fun SpellbookScreen(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                             border = BorderStroke(
                                 width = if (isTracked) 1.5.dp else 1.dp,
-                                color = if (done) LifeEmerald else MaterialTheme.colorScheme.primary
+                                color = when {
+                                    done -> LifeEmerald
+                                    quest.isOptionalSpellQuest -> ManaCyan
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
                             )
                         ) {
                             Row(
@@ -509,7 +519,19 @@ fun SpellbookScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(quest.title, style = MaterialTheme.typography.titleMedium, color = if (done) LifeEmerald else MaterialTheme.colorScheme.primary)
+                                    if (quest.isOptionalSpellQuest) {
+                                        Text(
+                                            text = "OPTIONAL SPELL QUEST • ${quest.requiredSchool?.displayName?.uppercase() ?: ""} LV.${quest.requiredLevel}+",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ManaCyan
+                                        )
+                                    }
+                                    Text(
+                                        text = quest.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (done) LifeEmerald else if (quest.isOptionalSpellQuest) ManaCyan else MaterialTheme.colorScheme.primary
+                                    )
                                     Text("From ${quest.giverName} • Go to ${quest.targetZone.displayName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(quest.objectiveText, style = MaterialTheme.typography.bodySmall)
                                     val spellBonus = quest.rewardSpellId?.let { " • +Spell: ${SpellCatalog.getSpell(it).name}" } ?: ""
@@ -544,6 +566,7 @@ fun SpellTrainerRowCard(
     canAfford: Boolean,
     onTrain: () -> Unit
 ) {
+    val isQuestOnly = spell.id in SpellCatalog.questOnlySpellIds
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -575,8 +598,9 @@ fun SpellTrainerRowCard(
                     fontWeight = FontWeight.Bold,
                     color = spell.school.accentColor
                 )
+                val prefix = if (isQuestOnly) "Lv.${spell.unlockLevel} ${spell.school.displayName} Spell Quest Only" else "Lv.${spell.unlockLevel}"
                 Text(
-                    text = "Lv.${spell.unlockLevel} • ${spell.accuracy}% Acc • ${spell.description}",
+                    text = "$prefix • ${spell.accuracy}% Acc • ${spell.description}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -595,6 +619,21 @@ fun SpellTrainerRowCard(
                             Icon(Icons.Filled.CheckCircle, contentDescription = "Learned", tint = LifeEmerald, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Learned", style = MaterialTheme.typography.labelSmall, color = LifeEmerald)
+                        }
+                    }
+                }
+                isQuestOnly -> {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Lock, contentDescription = "Unlock via Lv.${spell.unlockLevel} ${spell.school.displayName} Quest", tint = AstralGold, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Lv.${spell.unlockLevel} Quest", style = MaterialTheme.typography.labelSmall, color = AstralGold)
                         }
                     }
                 }

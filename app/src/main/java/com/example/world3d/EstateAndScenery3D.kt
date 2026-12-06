@@ -39,10 +39,19 @@ object EstateAndScenery3D {
         val pg = zone.pathColor.second
         val pb = zone.pathColor.third
 
-        ctx.drawMesh(ctx.cylinderMesh, 0f, 0.02f, 0f, 4.4f, 0.06f, 4.4f, r = pr, g = pg, b = pb)
-        ctx.drawMesh(ctx.ringMesh, 0f, 0.06f, 0f, 4.3f, 1f, 4.3f, r = 0.85f, g = 0.72f, b = 0.30f, emissive = 0.25f)
-        ctx.drawMesh(ctx.boxMesh, 0f, 0.01f, 0f, 3.8f, 0.04f, 38f, r = pr * 0.9f, g = pg * 0.9f, b = pb * 0.9f)
-        ctx.drawMesh(ctx.boxMesh, 0f, 0.01f, 0f, 38f, 0.04f, 3.8f, r = pr * 0.9f, g = pg * 0.9f, b = pb * 0.9f)
+        // Central plaza inlaid medallion & grand stone crossroads spanning enlarged realms
+        ctx.drawMesh(ctx.cylinderMesh, 0f, 0.02f, 0f, 5.4f, 0.06f, 5.4f, r = pr, g = pg, b = pb)
+        ctx.drawMesh(ctx.ringMesh, 0f, 0.06f, 0f, 5.2f, 1f, 5.2f, r = 0.85f, g = 0.72f, b = 0.30f, emissive = 0.25f)
+        ctx.drawMesh(ctx.ringMesh, 0f, 0.05f, 0f, 16.5f, 1f, 16.5f, r = pr * 0.88f, g = pg * 0.88f, b = pb * 0.88f, emissive = 0.14f)
+        ctx.drawMesh(ctx.boxMesh, 0f, 0.01f, 0f, 4.4f, 0.04f, 68f, r = pr * 0.90f, g = pg * 0.90f, b = pb * 0.90f)
+        ctx.drawMesh(ctx.boxMesh, 0f, 0.01f, 0f, 68f, 0.04f, 4.4f, r = pr * 0.90f, g = pg * 0.90f, b = pb * 0.90f)
+        // Outer arena stone pads in each quadrant
+        for (qx in listOf(-18f, 18f)) {
+            for (qz in listOf(-18f, 18f)) {
+                ctx.drawMesh(ctx.cylinderMesh, qx, 0.015f, qz, 4.6f, 0.04f, 4.6f, r = pr * 0.82f, g = pg * 0.82f, b = pb * 0.82f)
+                ctx.drawMesh(ctx.ringMesh, qx, 0.04f, qz, 4.4f, 1f, 4.4f, r = 0.75f, g = 0.65f, b = 0.32f, emissive = 0.18f)
+            }
+        }
     }
 
     fun drawOutdoorProps(
@@ -89,33 +98,38 @@ object EstateAndScenery3D {
             else -> Unit
         }
 
-        // Corner realm props (trees / crystal spires / obelisks / gears)
-        val corners = listOf(-10f to -10f, 10f to -10f, -10f to 10f, 10f to 10f, -15f to -5f, 15f to 5f)
+        // Inner and outer ring realm props (trees / crystal spires / obelisks / gears)
+        val corners = listOf(
+            -11f to -11f, 11f to -11f, -11f to 11f, 11f to 11f,
+            -22f to -12f, 22f to -12f, -22f to 12f, 22f to 12f,
+            -12f to -22f, 12f to -22f, -12f to 22f, 12f to 22f,
+            -26f to -26f, 26f to -26f, -26f to 26f, 26f to 26f
+        )
         for ((idx, pos) in corners.withIndex()) {
             val (px, pz) = pos
             when (zone) {
                 SpiralZone.UNICORN_WAY, SpiralZone.WIZARD_COMMONS, SpiralZone.VERDANT_CANOPY -> {
-                    ctx.drawMesh(ctx.cylinderMesh, px, 0.9f, pz, 0.38f, 1.8f, 0.38f, r = 0.38f, g = 0.24f, b = 0.12f)
-                    ctx.drawMesh(ctx.sphereMesh, px, 2.2f, pz, 1.25f, 1.2f, 1.25f, r = 0.15f + (idx % 2) * 0.05f, g = 0.58f, b = 0.24f)
+                    ctx.drawMesh(ctx.cylinderMesh, px, 1.0f, pz, 0.40f, 2.0f, 0.40f, r = 0.36f, g = 0.23f, b = 0.12f)
+                    ctx.drawMesh(ctx.sphereMesh, px, 2.35f, pz, 1.35f, 1.25f, 1.35f, r = 0.14f + (idx % 2) * 0.05f, g = 0.56f, b = 0.24f)
                 }
                 SpiralZone.EMBER_FORGE -> {
-                    ctx.drawMesh(ctx.coneMesh, px, 1.4f, pz, 0.72f, 2.8f, 0.72f, r = 0.24f, g = 0.14f, b = 0.14f)
-                    ctx.drawMesh(ctx.diamondMesh, px, 2.95f, pz, 0.24f, 0.42f, 0.24f, rotY = t * 40f + idx, r = 1.0f, g = 0.44f, b = 0.10f, emissive = 0.85f)
+                    ctx.drawMesh(ctx.coneMesh, px, 1.4f, pz, 0.75f, 2.8f, 0.75f, r = 0.22f, g = 0.13f, b = 0.13f)
+                    ctx.drawMesh(ctx.diamondMesh, px, 2.95f, pz, 0.25f, 0.42f, 0.25f, rotY = t * 40f + idx, r = 1.0f, g = 0.44f, b = 0.10f, emissive = 0.85f)
                 }
                 SpiralZone.GLACIER_SPIRE -> {
-                    ctx.drawMesh(ctx.diamondMesh, px, 1.7f, pz, 0.58f, 1.9f, 0.58f, rotY = idx * 30f, r = 0.42f, g = 0.88f, b = 1.0f, emissive = 0.55f)
+                    ctx.drawMesh(ctx.diamondMesh, px, 1.7f, pz, 0.60f, 2.0f, 0.60f, rotY = idx * 30f, r = 0.42f, g = 0.88f, b = 1.0f, emissive = 0.55f)
                 }
                 SpiralZone.GILDED_DUNES -> {
-                    ctx.drawMesh(ctx.boxMesh, px, 1.6f, pz, 0.65f, 3.2f, 0.65f, r = 0.84f, g = 0.70f, b = 0.38f)
-                    ctx.drawMesh(ctx.coneMesh, px, 3.5f, pz, 0.65f, 0.75f, 0.65f, r = 1.0f, g = 0.84f, b = 0.26f, emissive = 0.35f)
+                    ctx.drawMesh(ctx.boxMesh, px, 1.6f, pz, 0.68f, 3.2f, 0.68f, r = 0.84f, g = 0.70f, b = 0.38f)
+                    ctx.drawMesh(ctx.coneMesh, px, 3.5f, pz, 0.68f, 0.75f, 0.68f, r = 1.0f, g = 0.84f, b = 0.26f, emissive = 0.35f)
                 }
                 SpiralZone.CLOCKWORK_FOUNDRY -> {
-                    ctx.drawMesh(ctx.cylinderMesh, px, 1.4f, pz, 0.5f, 2.8f, 0.5f, r = 0.54f, g = 0.40f, b = 0.22f)
-                    ctx.drawMesh(ctx.ringMesh, px, 2.8f, pz, 0.85f, 1f, 0.85f, rotY = t * 50f + idx * 45f, rotX = 90f, r = 0.96f, g = 0.78f, b = 0.24f, emissive = 0.45f)
+                    ctx.drawMesh(ctx.cylinderMesh, px, 1.4f, pz, 0.52f, 2.8f, 0.52f, r = 0.54f, g = 0.40f, b = 0.22f)
+                    ctx.drawMesh(ctx.ringMesh, px, 2.8f, pz, 0.88f, 1f, 0.88f, rotY = t * 50f + idx * 45f, rotX = 90f, r = 0.96f, g = 0.78f, b = 0.24f, emissive = 0.45f)
                 }
                 else -> {
-                    ctx.drawMesh(ctx.cylinderMesh, px, 1.5f, pz, 0.46f, 3.0f, 0.46f, r = 0.30f, g = 0.28f, b = 0.48f)
-                    ctx.drawMesh(ctx.sphereMesh, px, 3.2f, pz, 0.28f, 0.28f, 0.28f, r = 0.55f, g = 0.88f, b = 1.0f, emissive = 0.8f)
+                    ctx.drawMesh(ctx.cylinderMesh, px, 1.5f, pz, 0.48f, 3.0f, 0.48f, r = 0.30f, g = 0.28f, b = 0.48f)
+                    ctx.drawMesh(ctx.sphereMesh, px, 3.2f, pz, 0.30f, 0.30f, 0.30f, r = 0.55f, g = 0.88f, b = 1.0f, emissive = 0.8f)
                 }
             }
         }

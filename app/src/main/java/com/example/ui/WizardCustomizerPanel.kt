@@ -54,6 +54,9 @@ import com.example.world3d.WorldGameState
 fun WizardPreview3DCard(
     school: MagicSchool,
     appearance: WizardAppearance,
+    hatId: String = "hat_apprentice",
+    robeId: String = "robe_apprentice",
+    wandId: String = "wand_ember",
     petId: String = "pet_imp",
     badgeText: String = "${school.displayName} • ${appearance.hatStyleName}",
     modifier: Modifier = Modifier
@@ -63,13 +66,19 @@ fun WizardPreview3DCard(
             previewMode = true
             previewSchool = school
             previewAppearance = appearance
+            previewHatId = hatId
+            previewRobeId = robeId
+            previewWandId = wandId
             previewPetId = petId
         }
     }
 
-    LaunchedEffect(school, appearance, petId) {
+    LaunchedEffect(school, appearance, hatId, robeId, wandId, petId) {
         previewState.previewSchool = school
         previewState.previewAppearance = appearance
+        previewState.previewHatId = hatId
+        previewState.previewRobeId = robeId
+        previewState.previewWandId = wandId
         previewState.previewPetId = petId
     }
 
@@ -140,6 +149,9 @@ fun WizardCustomizerPanel(
     modifier: Modifier = Modifier,
     previewHeightDp: Int = 200,
     showPreviewCard: Boolean = true,
+    hatId: String = "hat_apprentice",
+    robeId: String = "robe_apprentice",
+    wandId: String = "wand_ember",
     petId: String = "pet_imp"
 ) {
     Column(
@@ -150,6 +162,9 @@ fun WizardCustomizerPanel(
             WizardPreview3DCard(
                 school = school,
                 appearance = appearance,
+                hatId = hatId,
+                robeId = robeId,
+                wandId = wandId,
                 petId = petId,
                 modifier = Modifier
                     .fillMaxWidth()

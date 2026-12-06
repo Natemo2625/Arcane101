@@ -13,12 +13,35 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
+enum class NameplateKind {
+    PLAYER,
+    TEAMMATE,
+    NPC,
+    ENEMY
+}
+
+data class ProjectedNameplate(
+    val id: String,
+    val label: String,
+    val subLabel: String = "",
+    val screenX: Float,
+    val screenY: Float,
+    val school: MagicSchool,
+    val isBoss: Boolean = false,
+    val kind: NameplateKind
+)
+
 data class DuelAvatarRenderInfo(
     val userId: String,
+    val wizardName: String = "Wizard",
     val school: MagicSchool,
     val appearance: WizardAppearance,
     val slotIndex: Int,
-    val isAlive: Boolean = true
+    val isAlive: Boolean = true,
+    val equippedHatId: String = "hat_apprentice",
+    val equippedRobeId: String = "robe_apprentice",
+    val equippedWandId: String = "wand_ember",
+    val equippedPetId: String = "pet_imp"
 )
 
 sealed interface NearbyInteraction {
@@ -38,11 +61,16 @@ class WorldGameState {
     @Volatile var moveInputY: Float = 0f
     @Volatile var walkCycle: Float = 0f
     @Volatile var walkSpeedNorm: Float = 0f
+    @Volatile var playerName: String = "Wizard"
     @Volatile var playerSchool: MagicSchool = MagicSchool.FIRE
     @Volatile var playerAppearance: WizardAppearance = WizardAppearance()
+    @Volatile var equippedHatId: String = "hat_apprentice"
+    @Volatile var equippedRobeId: String = "robe_apprentice"
+    @Volatile var equippedWandId: String = "wand_ember"
     @Volatile var equippedPetId: String = "pet_imp"
     @Volatile var equippedCastleId: String = "castle_dorm"
     @Volatile var placedFurnitureIds: List<String> = listOf("furn_rug")
+    @Volatile var projectedNameplates: List<ProjectedNameplate> = emptyList()
 
     // 3D Quest Waypoint Beacon
     @Volatile var questBeaconActive: Boolean = false
@@ -53,6 +81,9 @@ class WorldGameState {
     @Volatile var previewMode: Boolean = false
     @Volatile var previewSchool: MagicSchool = MagicSchool.FIRE
     @Volatile var previewAppearance: WizardAppearance = WizardAppearance()
+    @Volatile var previewHatId: String = "hat_apprentice"
+    @Volatile var previewRobeId: String = "robe_apprentice"
+    @Volatile var previewWandId: String = "wand_ember"
     @Volatile var previewPetId: String = "pet_imp"
     @Volatile var previewYawOffset: Float = 0f
 
@@ -86,7 +117,7 @@ class WorldGameState {
     ): NearbyInteraction? {
         val dt = dtSeconds.coerceIn(0f, 0.05f)
         val content = WorldData.getZoneContent(zone)
-        val limit = if (zone.isPrivateEstate) 12.5f else 19f
+        val limit = if (zone.isPrivateEstate) 12.5f else 33f
 
         val mag = hypot(moveInputX, moveInputY)
         if (mag > 0.08f) {

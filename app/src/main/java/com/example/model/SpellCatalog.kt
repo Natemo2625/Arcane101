@@ -122,7 +122,10 @@ data class QuestDef(
     val rewardGold: Int,
     val rewardTcId: String? = null,
     val rewardSpellId: String? = null,
-    val rewardFurnitureId: String? = null
+    val rewardFurnitureId: String? = null,
+    val requiredSchool: MagicSchool? = null,
+    val requiredLevel: Int = 1,
+    val isOptionalSpellQuest: Boolean = false
 )
 
 object SpellCatalog {
@@ -366,6 +369,26 @@ object SpellCatalog {
 
     fun getGear(id: String): GearItem = gearCatalog.firstOrNull { it.id == id } ?: gearCatalog.first()
 
+    fun isSameSchoolPinRestricted(gear: GearItem, wizardSchool: MagicSchool): Boolean =
+        gear.slot == GearSlot.PIN && gear.masterySchool == wizardSchool
+
+    val questOnlySpellIds: Set<String> = setOf(
+        // Fire
+        "fire_trap", "hephaestus", "efreet",
+        // Ice
+        "ice_trap", "ice_wyvern", "snow_angel",
+        // Storm
+        "storm_trap", "kraken", "leviathan",
+        // Myth
+        "myth_trap", "minotaur", "medusa",
+        // Life
+        "life_trap", "satyr", "rebirth",
+        // Death
+        "death_trap", "wraith", "dr_von",
+        // Balance
+        "hex", "hydra", "chimera"
+    )
+
     val castleCatalog: List<CastleItem> = listOf(
         CastleItem(
             id = "castle_dorm",
@@ -511,6 +534,7 @@ object SpellCatalog {
     fun getFurniture(id: String): FurnitureItem = furnitureCatalog.firstOrNull { it.id == id } ?: furnitureCatalog.first()
 
     val quests: List<QuestDef> = listOf(
+        // === MAIN REALM STORYLINE QUESTS (XP, Gold, Treasure Cards & Furniture) ===
         QuestDef(
             id = "quest_commons_welcome",
             title = "Welcome to the Astral Reach",
@@ -525,6 +549,18 @@ object SpellCatalog {
             rewardFurnitureId = "furn_bookshelf"
         ),
         QuestDef(
+            id = "quest_commons_tricksters",
+            title = "Mischief in Starfall Plaza",
+            giverName = "Archmage Aldric",
+            zoneName = "Starfall Plaza",
+            targetZone = SpiralZone.WIZARD_COMMONS,
+            objectiveText = "Subdue an Alley Trickster causing trouble near the outer courtyard.",
+            requiredEnemyId = "alley_trickster",
+            rewardXp = 190,
+            rewardGold = 210,
+            rewardTcId = "tc_balance_blade"
+        ),
+        QuestDef(
             id = "quest_unicorn_undead",
             title = "Shadows on Silverhorn Glade",
             giverName = "Lyris Dawnwatch",
@@ -537,6 +573,30 @@ object SpellCatalog {
             rewardTcId = "tc_meteor"
         ),
         QuestDef(
+            id = "quest_unicorn_spriggans",
+            title = "Thicket of Silverhorn",
+            giverName = "Lyris Dawnwatch",
+            zoneName = "Silverhorn Glade",
+            targetZone = SpiralZone.UNICORN_WAY,
+            objectiveText = "Defeat a Rogue Meadow Spriggan patrolling the outer glade.",
+            requiredEnemyId = "meadow_spriggan",
+            rewardXp = 260,
+            rewardGold = 270,
+            rewardTcId = "tc_satyr"
+        ),
+        QuestDef(
+            id = "quest_triton_sprites",
+            title = "Surges on the Causeway",
+            giverName = "Warden Vance",
+            zoneName = "Tempest Causeway",
+            targetZone = SpiralZone.TRITON_AVENUE,
+            objectiveText = "Dispel a Storm Sprite crackling above the canal arches.",
+            requiredEnemyId = "storm_sprite",
+            rewardXp = 310,
+            rewardGold = 330,
+            rewardTcId = "tc_storm_blade"
+        ),
+        QuestDef(
             id = "quest_triton_kraken",
             title = "Storm Over Tempest Causeway",
             giverName = "Warden Vance",
@@ -547,7 +607,6 @@ object SpellCatalog {
             rewardXp = 380,
             rewardGold = 400,
             rewardTcId = "tc_kraken",
-            rewardSpellId = "hex",
             rewardFurnitureId = "furn_crystal_globe"
         ),
         QuestDef(
@@ -560,8 +619,19 @@ object SpellCatalog {
             requiredEnemyId = "cinder_hound",
             rewardXp = 460,
             rewardGold = 450,
-            rewardTcId = "tc_meteor",
-            rewardSpellId = "fire_trap"
+            rewardTcId = "tc_meteor"
+        ),
+        QuestDef(
+            id = "quest_ember_elementals",
+            title = "Molten Crucible",
+            giverName = "Ignatius Ashveil",
+            zoneName = "Emberforge Bastion",
+            targetZone = SpiralZone.EMBER_FORGE,
+            objectiveText = "Extinguish an Ember Elemental near the outer lava vents.",
+            requiredEnemyId = "ember_elemental",
+            rewardXp = 550,
+            rewardGold = 510,
+            rewardTcId = "tc_dragon_ember"
         ),
         QuestDef(
             id = "quest_ember_boss",
@@ -574,7 +644,6 @@ object SpellCatalog {
             rewardXp = 680,
             rewardGold = 620,
             rewardTcId = "tc_dragon_ember",
-            rewardSpellId = "hephaestus",
             rewardFurnitureId = "furn_fire_brazier"
         ),
         QuestDef(
@@ -587,8 +656,19 @@ object SpellCatalog {
             requiredEnemyId = "glacier_yeti",
             rewardXp = 760,
             rewardGold = 700,
-            rewardTcId = "tc_tower_shield",
-            rewardSpellId = "ice_trap"
+            rewardTcId = "tc_tower_shield"
+        ),
+        QuestDef(
+            id = "quest_glacier_wisps",
+            title = "Shards of Winterlight",
+            giverName = "Lady Borealis",
+            zoneName = "Frostvault Citadel",
+            targetZone = SpiralZone.GLACIER_SPIRE,
+            objectiveText = "Shatter an Ice Wisp circling the outer permafrost obelisks.",
+            requiredEnemyId = "ice_wisp",
+            rewardXp = 840,
+            rewardGold = 770,
+            rewardTcId = "tc_frost_giant"
         ),
         QuestDef(
             id = "quest_glacier_boss",
@@ -600,8 +680,19 @@ object SpellCatalog {
             requiredEnemyId = "frost_monarch",
             rewardXp = 980,
             rewardGold = 900,
-            rewardTcId = "tc_frost_giant",
-            rewardSpellId = "ice_wyvern"
+            rewardTcId = "tc_frost_giant"
+        ),
+        QuestDef(
+            id = "quest_sanctum_acolytes",
+            title = "Intruders at the Observatory",
+            giverName = "Astronomer Selene",
+            zoneName = "Celestial Observatory",
+            targetZone = SpiralZone.SUNKEN_SANCTUM,
+            objectiveText = "Repel a Void Acolyte tampering with the starlight sextants.",
+            requiredEnemyId = "void_acolyte",
+            rewardXp = 1040,
+            rewardGold = 960,
+            rewardTcId = "tc_vampire"
         ),
         QuestDef(
             id = "quest_sanctum_sentinel",
@@ -613,8 +704,7 @@ object SpellCatalog {
             requiredEnemyId = "astral_construct",
             rewardXp = 1150,
             rewardGold = 1050,
-            rewardTcId = "tc_judgment",
-            rewardSpellId = "hydra"
+            rewardTcId = "tc_judgment"
         ),
         QuestDef(
             id = "quest_sanctum_wyrm",
@@ -626,22 +716,31 @@ object SpellCatalog {
             requiredEnemyId = "void_dragon",
             rewardXp = 1600,
             rewardGold = 1500,
-            rewardTcId = "tc_scarecrow",
-            rewardSpellId = "scarecrow"
+            rewardTcId = "tc_scarecrow"
         ),
-        // === 14 NEW REALM QUESTS ===
         QuestDef(
             id = "quest_canopy_dryads",
             title = "Blight in the Emerald Canopy",
-            giverName = "ElderSylva",
+            giverName = "Elder Sylva",
             zoneName = "Emerald Canopy",
             targetZone = SpiralZone.VERDANT_CANOPY,
             objectiveText = "Purify a Thorny Dryad tangled among the ancient canopy trees.",
             requiredEnemyId = "thorny_dryad",
             rewardXp = 1280,
             rewardGold = 1180,
-            rewardTcId = "tc_satyr",
-            rewardSpellId = "life_trap"
+            rewardTcId = "tc_satyr"
+        ),
+        QuestDef(
+            id = "quest_canopy_stalkers",
+            title = "Prowlers Beneath the Boughs",
+            giverName = "Elder Sylva",
+            zoneName = "Emerald Canopy",
+            targetZone = SpiralZone.VERDANT_CANOPY,
+            objectiveText = "Defeat a Canopy Stalker hiding in the deep jungle clearing.",
+            requiredEnemyId = "jungle_stalker",
+            rewardXp = 1420,
+            rewardGold = 1300,
+            rewardTcId = "tc_gnomes"
         ),
         QuestDef(
             id = "quest_canopy_boss",
@@ -654,7 +753,6 @@ object SpellCatalog {
             rewardXp = 1650,
             rewardGold = 1550,
             rewardTcId = "tc_gnomes",
-            rewardSpellId = "rebirth",
             rewardFurnitureId = "furn_moss_shrine"
         ),
         QuestDef(
@@ -667,8 +765,19 @@ object SpellCatalog {
             requiredEnemyId = "dune_sphinx",
             rewardXp = 1750,
             rewardGold = 1650,
-            rewardTcId = "tc_bladestorm",
-            rewardSpellId = "bladestorm"
+            rewardTcId = "tc_bladestorm"
+        ),
+        QuestDef(
+            id = "quest_dunes_golems",
+            title = "Awakened Sandstone",
+            giverName = "Vizier Kael",
+            zoneName = "Sunswept Dunes",
+            targetZone = SpiralZone.GILDED_DUNES,
+            objectiveText = "Topple a Sand Golem roaming the gilded oasis dunes.",
+            requiredEnemyId = "sand_golem",
+            rewardXp = 1920,
+            rewardGold = 1780,
+            rewardTcId = "tc_judgment"
         ),
         QuestDef(
             id = "quest_dunes_scarab",
@@ -681,7 +790,6 @@ object SpellCatalog {
             rewardXp = 2100,
             rewardGold = 1950,
             rewardTcId = "tc_judgment",
-            rewardSpellId = "chimera",
             rewardFurnitureId = "furn_pharaoh_urn"
         ),
         QuestDef(
@@ -694,8 +802,19 @@ object SpellCatalog {
             requiredEnemyId = "brass_automaton",
             rewardXp = 2250,
             rewardGold = 2100,
-            rewardTcId = "tc_dragon_ember",
-            rewardSpellId = "colossus_pact"
+            rewardTcId = "tc_dragon_ember"
+        ),
+        QuestDef(
+            id = "quest_foundry_sentinels",
+            title = "Overclocked Steam",
+            giverName = "Artificer Bram",
+            zoneName = "Gearwork Foundry",
+            targetZone = SpiralZone.CLOCKWORK_FOUNDRY,
+            objectiveText = "Shut down a Steam Sentinel guarding the eastern gear-bridge.",
+            requiredEnemyId = "steam_sentinel",
+            rewardXp = 2450,
+            rewardGold = 2280,
+            rewardTcId = "tc_bladestorm"
         ),
         QuestDef(
             id = "quest_foundry_overlord",
@@ -708,7 +827,6 @@ object SpellCatalog {
             rewardXp = 2700,
             rewardGold = 2500,
             rewardTcId = "tc_sun_serpent",
-            rewardSpellId = "medusa",
             rewardFurnitureId = "furn_orrery"
         ),
         QuestDef(
@@ -721,8 +839,19 @@ object SpellCatalog {
             requiredEnemyId = "marsh_banshee",
             rewardXp = 2850,
             rewardGold = 2650,
-            rewardTcId = "tc_feint",
-            rewardSpellId = "umbral_blade"
+            rewardTcId = "tc_feint"
+        ),
+        QuestDef(
+            id = "quest_shadowfen_reapers",
+            title = "Harvest of the Mire",
+            giverName = "Archivist Vesper",
+            zoneName = "Gloommarsh Keep",
+            targetZone = SpiralZone.SHADOWFEN_NECROPOLIS,
+            objectiveText = "Vanquish a Bog Reaper lurking along the sunken crypt wall.",
+            requiredEnemyId = "bog_reaper",
+            rewardXp = 3100,
+            rewardGold = 2850,
+            rewardTcId = "tc_scarecrow"
         ),
         QuestDef(
             id = "quest_shadowfen_lich",
@@ -735,7 +864,6 @@ object SpellCatalog {
             rewardXp = 3400,
             rewardGold = 3100,
             rewardTcId = "tc_scarecrow",
-            rewardSpellId = "dr_von",
             rewardFurnitureId = "furn_dragon_statue"
         ),
         QuestDef(
@@ -748,8 +876,19 @@ object SpellCatalog {
             requiredEnemyId = "tempest_serpent",
             rewardXp = 3550,
             rewardGold = 3250,
-            rewardTcId = "tc_storm_blade",
-            rewardSpellId = "galvanic_charm"
+            rewardTcId = "tc_storm_blade"
+        ),
+        QuestDef(
+            id = "quest_thunder_krakeling",
+            title = "Surge from the Trench",
+            giverName = "Captain Tempest",
+            zoneName = "Stormcrest Isles",
+            targetZone = SpiralZone.THUNDER_ARCHIPELAGO,
+            objectiveText = "Defeat a Reef Krakeling surging onto the lightning causeway.",
+            requiredEnemyId = "reef_krakeling",
+            rewardXp = 3820,
+            rewardGold = 3520,
+            rewardTcId = "tc_kraken"
         ),
         QuestDef(
             id = "quest_thunder_leviathan",
@@ -762,7 +901,6 @@ object SpellCatalog {
             rewardXp = 4100,
             rewardGold = 3800,
             rewardTcId = "tc_storm_owl",
-            rewardSpellId = "leviathan",
             rewardFurnitureId = "furn_storm_coil"
         ),
         QuestDef(
@@ -775,8 +913,19 @@ object SpellCatalog {
             requiredEnemyId = "eclipse_weaver",
             rewardXp = 4400,
             rewardGold = 4000,
-            rewardTcId = "tc_sun_serpent",
-            rewardSpellId = "ignite_aura"
+            rewardTcId = "tc_sun_serpent"
+        ),
+        QuestDef(
+            id = "quest_aether_comet",
+            title = "Blaze of the Falling Star",
+            giverName = "Grand Oracle Lyra",
+            zoneName = "Aether Zenith",
+            targetZone = SpiralZone.ASTRAL_NEXUS,
+            objectiveText = "Shatter a Comet Colossus guarding the eastern zenith ring.",
+            requiredEnemyId = "comet_colossus",
+            rewardXp = 4650,
+            rewardGold = 4250,
+            rewardTcId = "tc_dragon_ember"
         ),
         QuestDef(
             id = "quest_aether_archon",
@@ -788,8 +937,7 @@ object SpellCatalog {
             requiredEnemyId = "astral_archon",
             rewardXp = 4900,
             rewardGold = 4500,
-            rewardTcId = "tc_gnomes",
-            rewardSpellId = "snow_angel"
+            rewardTcId = "tc_gnomes"
         ),
         QuestDef(
             id = "quest_aether_titan",
@@ -802,8 +950,337 @@ object SpellCatalog {
             rewardXp = 6200,
             rewardGold = 5800,
             rewardTcId = "tc_storm_owl",
-            rewardSpellId = "sabertooth",
             rewardFurnitureId = "furn_aether_altar"
+        ),
+
+        // === OPTIONAL SCHOOL-MATCHED, LEVEL-GATED SPELL QUESTS ===
+        // FIRE
+        QuestDef(
+            id = "quest_spell_fire_1",
+            title = "Spark of the Cinder Trap",
+            giverName = "Ignatius Ashveil",
+            zoneName = "Silverhorn Glade",
+            targetZone = SpiralZone.UNICORN_WAY,
+            objectiveText = "[Optional Fire Lv.2 Spell Quest] Defeat a Gloom Pixie to unlock Cinder Trap.",
+            requiredEnemyId = "dark_fairy",
+            rewardXp = 220,
+            rewardGold = 180,
+            rewardSpellId = "fire_trap",
+            requiredSchool = MagicSchool.FIRE,
+            requiredLevel = 2,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_fire_2",
+            title = "Trial of the Pyre Wyrm",
+            giverName = "Ignatius Ashveil",
+            zoneName = "Emberforge Bastion",
+            targetZone = SpiralZone.EMBER_FORGE,
+            objectiveText = "[Optional Fire Lv.5 Spell Quest] Vanquish the Obsidian Colossus to unlock Pyre Wyrm.",
+            requiredEnemyId = "obsidian_knight",
+            rewardXp = 650,
+            rewardGold = 500,
+            rewardSpellId = "hephaestus",
+            requiredSchool = MagicSchool.FIRE,
+            requiredLevel = 5,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_fire_3",
+            title = "Summon the Ashen Efreet",
+            giverName = "Ignatius Ashveil",
+            zoneName = "Celestial Observatory",
+            targetZone = SpiralZone.SUNKEN_SANCTUM,
+            objectiveText = "[Optional Fire Lv.8 Spell Quest] Defeat the Eclipse Wyrm to unlock Ashen Efreet.",
+            requiredEnemyId = "void_dragon",
+            rewardXp = 1200,
+            rewardGold = 900,
+            rewardSpellId = "efreet",
+            requiredSchool = MagicSchool.FIRE,
+            requiredLevel = 8,
+            isOptionalSpellQuest = true
+        ),
+
+        // ICE
+        QuestDef(
+            id = "quest_spell_ice_1",
+            title = "Chill of the Frost Trap",
+            giverName = "Lady Borealis",
+            zoneName = "Silverhorn Glade",
+            targetZone = SpiralZone.UNICORN_WAY,
+            objectiveText = "[Optional Ice Lv.2 Spell Quest] Defeat a Blighted Husk to unlock Frost Trap.",
+            requiredEnemyId = "rotting_fodder",
+            rewardXp = 220,
+            rewardGold = 180,
+            rewardSpellId = "ice_trap",
+            requiredSchool = MagicSchool.ICE,
+            requiredLevel = 2,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_ice_2",
+            title = "Wings of the Glacier Wyvern",
+            giverName = "Lady Borealis",
+            zoneName = "Frostvault Citadel",
+            targetZone = SpiralZone.GLACIER_SPIRE,
+            objectiveText = "[Optional Ice Lv.5 Spell Quest] Defeat a Rime Stalker to unlock Glacier Wyvern.",
+            requiredEnemyId = "glacier_yeti",
+            rewardXp = 650,
+            rewardGold = 500,
+            rewardSpellId = "ice_wyvern",
+            requiredSchool = MagicSchool.ICE,
+            requiredLevel = 5,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_ice_3",
+            title = "Hymn of the Permafrost Seraph",
+            giverName = "Lady Borealis",
+            zoneName = "Frostvault Citadel",
+            targetZone = SpiralZone.GLACIER_SPIRE,
+            objectiveText = "[Optional Ice Lv.8 Spell Quest] Defeat the Boreal Archon to unlock Permafrost Seraph.",
+            requiredEnemyId = "frost_monarch",
+            rewardXp = 1200,
+            rewardGold = 900,
+            rewardSpellId = "snow_angel",
+            requiredSchool = MagicSchool.ICE,
+            requiredLevel = 8,
+            isOptionalSpellQuest = true
+        ),
+
+        // STORM
+        QuestDef(
+            id = "quest_spell_storm_1",
+            title = "Arc of the Spark Trap",
+            giverName = "Captain Tempest",
+            zoneName = "Tempest Causeway",
+            targetZone = SpiralZone.TRITON_AVENUE,
+            objectiveText = "[Optional Storm Lv.2 Spell Quest] Defeat a Barnacle Wraith to unlock Spark Trap.",
+            requiredEnemyId = "skeletal_pirate",
+            rewardXp = 220,
+            rewardGold = 180,
+            rewardSpellId = "storm_trap",
+            requiredSchool = MagicSchool.STORM,
+            requiredLevel = 2,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_storm_2",
+            title = "Call of the Abyssal Kraken",
+            giverName = "Captain Tempest",
+            zoneName = "Tempest Causeway",
+            targetZone = SpiralZone.TRITON_AVENUE,
+            objectiveText = "[Optional Storm Lv.5 Spell Quest] Defeat the Abyssal Tidecaller to unlock Abyssal Kraken.",
+            requiredEnemyId = "kraken_cultist",
+            rewardXp = 650,
+            rewardGold = 500,
+            rewardSpellId = "kraken",
+            requiredSchool = MagicSchool.STORM,
+            requiredLevel = 5,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_storm_3",
+            title = "Maelstrom of the Leviathan",
+            giverName = "Captain Tempest",
+            zoneName = "Stormcrest Isles",
+            targetZone = SpiralZone.THUNDER_ARCHIPELAGO,
+            objectiveText = "[Optional Storm Lv.8 Spell Quest] Defeat a Tempest Sea Serpent to unlock Deepsea Leviathan.",
+            requiredEnemyId = "tempest_serpent",
+            rewardXp = 1200,
+            rewardGold = 900,
+            rewardSpellId = "leviathan",
+            requiredSchool = MagicSchool.STORM,
+            requiredLevel = 8,
+            isOptionalSpellQuest = true
+        ),
+
+        // MYTH
+        QuestDef(
+            id = "quest_spell_myth_1",
+            title = "Carving the Rune Trap",
+            giverName = "Artificer Bram",
+            zoneName = "Starfall Plaza",
+            targetZone = SpiralZone.WIZARD_COMMONS,
+            objectiveText = "[Optional Myth Lv.2 Spell Quest] Subdue an Alley Trickster to unlock Rune Trap.",
+            requiredEnemyId = "alley_trickster",
+            rewardXp = 220,
+            rewardGold = 180,
+            rewardSpellId = "myth_trap",
+            requiredSchool = MagicSchool.MYTH,
+            requiredLevel = 2,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_myth_2",
+            title = "Charge of the Labyrinth Bull",
+            giverName = "Artificer Bram",
+            zoneName = "Celestial Observatory",
+            targetZone = SpiralZone.SUNKEN_SANCTUM,
+            objectiveText = "[Optional Myth Lv.5 Spell Quest] Subdue a Starforged Sentinel to unlock Labyrinth Bull.",
+            requiredEnemyId = "astral_construct",
+            rewardXp = 650,
+            rewardGold = 500,
+            rewardSpellId = "minotaur",
+            requiredSchool = MagicSchool.MYTH,
+            requiredLevel = 5,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_myth_3",
+            title = "Gaze of the Gorgon Sovereign",
+            giverName = "Artificer Bram",
+            zoneName = "Gearwork Foundry",
+            targetZone = SpiralZone.CLOCKWORK_FOUNDRY,
+            objectiveText = "[Optional Myth Lv.8 Spell Quest] Disable a Brass Automaton to unlock Gorgon Sovereign.",
+            requiredEnemyId = "brass_automaton",
+            rewardXp = 1200,
+            rewardGold = 900,
+            rewardSpellId = "medusa",
+            requiredSchool = MagicSchool.MYTH,
+            requiredLevel = 8,
+            isOptionalSpellQuest = true
+        ),
+
+        // LIFE
+        QuestDef(
+            id = "quest_spell_life_1",
+            title = "Seed of the Briar Trap",
+            giverName = "Elder Sylva",
+            zoneName = "Silverhorn Glade",
+            targetZone = SpiralZone.UNICORN_WAY,
+            objectiveText = "[Optional Life Lv.2 Spell Quest] Defeat a Meadow Spriggan to unlock Briar Trap.",
+            requiredEnemyId = "meadow_spriggan",
+            rewardXp = 220,
+            rewardGold = 180,
+            rewardSpellId = "life_trap",
+            requiredSchool = MagicSchool.LIFE,
+            requiredLevel = 2,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_life_2",
+            title = "Gift of the Sylvan Blessing",
+            giverName = "Elder Sylva",
+            zoneName = "Emerald Canopy",
+            targetZone = SpiralZone.VERDANT_CANOPY,
+            objectiveText = "[Optional Life Lv.4 Spell Quest] Purify a Thorny Dryad to unlock Sylvan Blessing.",
+            requiredEnemyId = "thorny_dryad",
+            rewardXp = 620,
+            rewardGold = 480,
+            rewardSpellId = "satyr",
+            requiredSchool = MagicSchool.LIFE,
+            requiredLevel = 4,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_life_3",
+            title = "Hymn of Canopy Rebirth",
+            giverName = "Elder Sylva",
+            zoneName = "Emerald Canopy",
+            targetZone = SpiralZone.VERDANT_CANOPY,
+            objectiveText = "[Optional Life Lv.7 Spell Quest] Defeat the Elder Mossback to unlock Canopy Rebirth.",
+            requiredEnemyId = "mossback_golem",
+            rewardXp = 1150,
+            rewardGold = 860,
+            rewardSpellId = "rebirth",
+            requiredSchool = MagicSchool.LIFE,
+            requiredLevel = 7,
+            isOptionalSpellQuest = true
+        ),
+
+        // DEATH
+        QuestDef(
+            id = "quest_spell_death_1",
+            title = "Seal of the Gloom Trap",
+            giverName = "Archivist Vesper",
+            zoneName = "Silverhorn Glade",
+            targetZone = SpiralZone.UNICORN_WAY,
+            objectiveText = "[Optional Death Lv.2 Spell Quest] Defeat a Gloom Pixie to unlock Gloom Trap.",
+            requiredEnemyId = "dark_fairy",
+            rewardXp = 220,
+            rewardGold = 180,
+            rewardSpellId = "death_trap",
+            requiredSchool = MagicSchool.DEATH,
+            requiredLevel = 2,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_death_2",
+            title = "Pact of the Soul Reaper",
+            giverName = "Archivist Vesper",
+            zoneName = "Celestial Observatory",
+            targetZone = SpiralZone.SUNKEN_SANCTUM,
+            objectiveText = "[Optional Death Lv.5 Spell Quest] Repel a Void Acolyte to unlock Soul Reaper.",
+            requiredEnemyId = "void_acolyte",
+            rewardXp = 650,
+            rewardGold = 500,
+            rewardSpellId = "wraith",
+            requiredSchool = MagicSchool.DEATH,
+            requiredLevel = 5,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_death_3",
+            title = "Rite of the Crypt Sovereign",
+            giverName = "Archivist Vesper",
+            zoneName = "Gloommarsh Keep",
+            targetZone = SpiralZone.SHADOWFEN_NECROPOLIS,
+            objectiveText = "[Optional Death Lv.9 Spell Quest] Vanquish the Dread Lich to unlock Crypt Sovereign.",
+            requiredEnemyId = "dread_lich",
+            rewardXp = 1350,
+            rewardGold = 980,
+            rewardSpellId = "dr_von",
+            requiredSchool = MagicSchool.DEATH,
+            requiredLevel = 9,
+            isOptionalSpellQuest = true
+        ),
+
+        // BALANCE
+        QuestDef(
+            id = "quest_spell_balance_1",
+            title = "Seal of the Astral Curse",
+            giverName = "Archmage Aldric",
+            zoneName = "Tempest Causeway",
+            targetZone = SpiralZone.TRITON_AVENUE,
+            objectiveText = "[Optional Balance Lv.2 Spell Quest] Dispel a Storm Sprite to unlock Astral Curse.",
+            requiredEnemyId = "storm_sprite",
+            rewardXp = 220,
+            rewardGold = 180,
+            rewardSpellId = "hex",
+            requiredSchool = MagicSchool.BALANCE,
+            requiredLevel = 2,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_balance_2",
+            title = "Heads of the Triad Hydra",
+            giverName = "Astronomer Selene",
+            zoneName = "Celestial Observatory",
+            targetZone = SpiralZone.SUNKEN_SANCTUM,
+            objectiveText = "[Optional Balance Lv.5 Spell Quest] Subdue a Starforged Sentinel to unlock Triad Hydra.",
+            requiredEnemyId = "astral_construct",
+            rewardXp = 650,
+            rewardGold = 500,
+            rewardSpellId = "hydra",
+            requiredSchool = MagicSchool.BALANCE,
+            requiredLevel = 5,
+            isOptionalSpellQuest = true
+        ),
+        QuestDef(
+            id = "quest_spell_balance_3",
+            title = "Crown of the Astral Chimera",
+            giverName = "Vizier Kael",
+            zoneName = "Sunswept Dunes",
+            targetZone = SpiralZone.GILDED_DUNES,
+            objectiveText = "[Optional Balance Lv.8 Spell Quest] Best a Dune Sphinx to unlock Astral Chimera.",
+            requiredEnemyId = "dune_sphinx",
+            rewardXp = 1200,
+            rewardGold = 900,
+            rewardSpellId = "chimera",
+            requiredSchool = MagicSchool.BALANCE,
+            requiredLevel = 8,
+            isOptionalSpellQuest = true
         )
     )
 }

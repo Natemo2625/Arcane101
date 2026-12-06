@@ -624,17 +624,177 @@ object WorldData {
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_aether_altar", 42), EnemyBonusDrop("furn_dragon_statue", 22)),
             castleDrops = listOf(EnemyBonusDrop("castle_aether_sanctuary", 4))
+        ),
+
+        // === 12 ADDITIONAL REALM ENEMIES FOR REWORKED LARGER WORLDS ===
+        EnemyTemplate(
+            id = "alley_trickster",
+            name = "Alley Trickster",
+            school = MagicSchool.MYTH,
+            rank = 2,
+            maxHp = 290,
+            spellIds = listOf("blood_bat", "troll", "myth_blade"),
+            xpReward = 105,
+            goldReward = 95,
+            tcDropId = "tc_balance_blade",
+            gearDrops = listOf(EnemyGearDrop("wand_skyiron", 14), EnemyGearDrop("hat_archmage", 12)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_bookshelf", 16))
+        ),
+        EnemyTemplate(
+            id = "meadow_spriggan",
+            name = "Meadow Spriggan",
+            school = MagicSchool.LIFE,
+            rank = 3,
+            maxHp = 410,
+            spellIds = listOf("imp", "leprechaun", "life_blade", "sprite"),
+            xpReward = 155,
+            goldReward = 140,
+            tcDropId = "tc_satyr",
+            gearDrops = listOf(EnemyGearDrop("wand_jade", 18), EnemyGearDrop("robe_sunfire", 14)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_life_fountain", 16))
+        ),
+        EnemyTemplate(
+            id = "storm_sprite",
+            name = "Storm Sprite",
+            school = MagicSchool.STORM,
+            rank = 4,
+            maxHp = 520,
+            spellIds = listOf("lightning_bats", "storm_shark", "storm_blade"),
+            xpReward = 225,
+            goldReward = 210,
+            tcDropId = "tc_storm_blade",
+            gearDrops = listOf(EnemyGearDrop("pet_fennec", 18), EnemyGearDrop("wand_tidecaller", 16)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_crystal_globe", 20))
+        ),
+        EnemyTemplate(
+            id = "ember_elemental",
+            name = "Ember Elemental",
+            school = MagicSchool.FIRE,
+            rank = 5,
+            maxHp = 790,
+            spellIds = listOf("sunbird", "meteor_strike", "fire_blade"),
+            xpReward = 330,
+            goldReward = 310,
+            tcDropId = "tc_dragon_ember",
+            gearDrops = listOf(EnemyGearDrop("hat_emberforge", 22), EnemyGearDrop("robe_emberforge", 18)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_fire_brazier", 24))
+        ),
+        EnemyTemplate(
+            id = "ice_wisp",
+            name = "Glacier Wisp",
+            school = MagicSchool.ICE,
+            rank = 6,
+            maxHp = 960,
+            spellIds = listOf("blizzard", "ice_wyvern", "ice_blade", "tower_shield"),
+            xpReward = 400,
+            goldReward = 370,
+            tcDropId = "tc_frost_giant",
+            gearDrops = listOf(EnemyGearDrop("hat_boreal", 22), EnemyGearDrop("robe_glacier", 18)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_frost_statue", 24))
+        ),
+        EnemyTemplate(
+            id = "void_acolyte",
+            name = "Void Acolyte",
+            school = MagicSchool.DEATH,
+            rank = 7,
+            maxHp = 1190,
+            spellIds = listOf("vampire", "wraith", "death_blade", "weakness"),
+            xpReward = 520,
+            goldReward = 490,
+            tcDropId = "tc_vampire",
+            gearDrops = listOf(EnemyGearDrop("wand_eclipse", 22), EnemyGearDrop("pet_wyrm", 18)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_alchemy_table", 24))
+        ),
+        EnemyTemplate(
+            id = "jungle_stalker",
+            name = "Canopy Stalker",
+            school = MagicSchool.LIFE,
+            rank = 8,
+            maxHp = 1480,
+            spellIds = listOf("seraph", "centaur", "life_blade", "satyr"),
+            xpReward = 690,
+            goldReward = 650,
+            tcDropId = "tc_gnomes",
+            gearDrops = listOf(EnemyGearDrop("robe_spec_life", 16), EnemyGearDrop("wand_spec_life", 16)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_moss_shrine", 22))
+        ),
+        EnemyTemplate(
+            id = "sand_golem",
+            name = "Sandstone Golem",
+            school = MagicSchool.BALANCE,
+            rank = 9,
+            maxHp = 1720,
+            spellIds = listOf("sandstorm", "hydra", "balance_blade", "weakness"),
+            xpReward = 820,
+            goldReward = 770,
+            tcDropId = "tc_judgment",
+            gearDrops = listOf(EnemyGearDrop("robe_spec_balance", 16), EnemyGearDrop("wand_spec_balance", 16)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_pharaoh_urn", 22))
+        ),
+        EnemyTemplate(
+            id = "steam_sentinel",
+            name = "Steam Sentinel",
+            school = MagicSchool.MYTH,
+            rank = 10,
+            maxHp = 1960,
+            spellIds = listOf("humongofrog", "minotaur", "orthrus", "myth_blade"),
+            xpReward = 980,
+            goldReward = 920,
+            tcDropId = "tc_bladestorm",
+            gearDrops = listOf(EnemyGearDrop("robe_spec_myth", 16), EnemyGearDrop("wand_spec_myth", 16)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_orrery", 24))
+        ),
+        EnemyTemplate(
+            id = "bog_reaper",
+            name = "Bog Reaper",
+            school = MagicSchool.DEATH,
+            rank = 11,
+            maxHp = 2240,
+            spellIds = listOf("wraith", "scarecrow", "death_blade", "feint"),
+            xpReward = 1140,
+            goldReward = 1070,
+            tcDropId = "tc_scarecrow",
+            gearDrops = listOf(EnemyGearDrop("robe_spec_death", 18), EnemyGearDrop("hat_wyrmcrest", 16)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_dragon_statue", 22))
+        ),
+        EnemyTemplate(
+            id = "reef_krakeling",
+            name = "Reef Krakeling",
+            school = MagicSchool.STORM,
+            rank = 12,
+            maxHp = 2520,
+            spellIds = listOf("tempest", "kraken", "storm_lord", "storm_blade"),
+            xpReward = 1350,
+            goldReward = 1270,
+            tcDropId = "tc_kraken",
+            gearDrops = listOf(EnemyGearDrop("robe_spec_storm", 18), EnemyGearDrop("wand_spec_storm", 18)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_storm_coil", 24))
+        ),
+        EnemyTemplate(
+            id = "comet_colossus",
+            name = "Comet Colossus",
+            school = MagicSchool.FIRE,
+            rank = 13,
+            maxHp = 2900,
+            spellIds = listOf("meteor_strike", "fire_dragon", "efreet", "ignite_aura"),
+            xpReward = 1650,
+            goldReward = 1550,
+            tcDropId = "tc_sun_serpent",
+            gearDrops = listOf(EnemyGearDrop("wand_spec_fire", 20), EnemyGearDrop("robe_spec_fire", 18)),
+            furnitureDrops = listOf(EnemyBonusDrop("furn_obsidian_throne", 24))
         )
     ).associateBy { it.id }
 
     fun getZoneContent(zone: SpiralZone): ZoneContent = when (zone) {
         SpiralZone.WIZARD_COMMONS -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-10f, -12f, 4.5f, 11f, true, Triple(0.75f, 0.72f, 0.68f), Triple(0.22f, 0.35f, 0.78f)),
-                WorldBuilding(11f, -11f, 4.8f, 12f, true, Triple(0.72f, 0.68f, 0.65f), Triple(0.75f, 0.25f, 0.25f)),
-                WorldBuilding(-13f, 8f, 5.2f, 6.5f, false, Triple(0.55f, 0.42f, 0.32f), Triple(0.65f, 0.48f, 0.18f)),
-                WorldBuilding(13f, 9f, 5.0f, 7.0f, false, Triple(0.48f, 0.45f, 0.58f), Triple(0.45f, 0.25f, 0.68f)),
-                WorldBuilding(0f, -18f, 6.5f, 15f, true, Triple(0.80f, 0.78f, 0.74f), Triple(0.85f, 0.68f, 0.22f))
+                WorldBuilding(-18f, -18f, 5.2f, 12.5f, true, Triple(0.75f, 0.72f, 0.68f), Triple(0.22f, 0.35f, 0.78f)),
+                WorldBuilding(18f, -18f, 5.4f, 13.0f, true, Triple(0.72f, 0.68f, 0.65f), Triple(0.75f, 0.25f, 0.25f)),
+                WorldBuilding(-20f, 14f, 6.0f, 7.5f, false, Triple(0.55f, 0.42f, 0.32f), Triple(0.65f, 0.48f, 0.18f)),
+                WorldBuilding(20f, 15f, 5.6f, 8.0f, false, Triple(0.48f, 0.45f, 0.58f), Triple(0.45f, 0.25f, 0.68f)),
+                WorldBuilding(0f, -26f, 7.5f, 17f, true, Triple(0.80f, 0.78f, 0.74f), Triple(0.85f, 0.68f, 0.22f)),
+                WorldBuilding(-22f, 0f, 4.6f, 10f, true, Triple(0.70f, 0.68f, 0.64f), Triple(0.24f, 0.64f, 0.48f)),
+                WorldBuilding(22f, 2f, 4.6f, 10f, true, Triple(0.70f, 0.68f, 0.64f), Triple(0.82f, 0.52f, 0.20f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -643,8 +803,8 @@ object WorldData {
                     role = "Starfall Headmaster & Spell Trainer",
                     school = MagicSchool.BALANCE,
                     x = 0f,
-                    z = -6f,
-                    dialogue = "Welcome back, Wizard! Train spells across all 7 schools or step through the Astral Gate to explore 12 realms and visit your private Castle!",
+                    z = -7.5f,
+                    dialogue = "Welcome back, Wizard! Train foundation spells or take your School's Optional Spell Quests as you level up!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 0)
                 ),
@@ -653,9 +813,9 @@ object WorldData {
                     name = "Orin Brassbeard",
                     role = "Grand Exchange Merchant",
                     school = MagicSchool.MYTH,
-                    x = -7.5f,
-                    z = 4.5f,
-                    dialogue = "Buy School-Specific Sovereign Gear, Mastery Pins for cross-training, Castles, Furniture—or sell your extra Treasure Cards and drops for Gold!",
+                    x = -9.5f,
+                    z = 5.5f,
+                    dialogue = "Buy School-Specific Sovereign Gear, cross-school Mastery Pins, Castles, Furniture—or sell extra Treasure Cards & drops!",
                     opensShop = true,
                     appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 2, hairColorIndex = 3, hatStyleIndex = 2, robeTrimColorIndex = 0)
                 ),
@@ -664,24 +824,30 @@ object WorldData {
                     name = "Herald Lyra",
                     role = "Social Plaza & Trading Guide",
                     school = MagicSchool.LIFE,
-                    x = 7.5f,
-                    z = 4.5f,
+                    x = 9.5f,
+                    z = 5.5f,
                     dialogue = "Step into the Social Hub to chat in Starfall Plaza, add Wizards to your friends list, or trade Treasure Cards!",
                     opensSocial = true,
                     appearance = WizardAppearance(skinToneIndex = 3, hairStyleIndex = 3, hairColorIndex = 2, hatStyleIndex = 1, robeTrimColorIndex = 3)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("commons_duel_1", enemyTemplates.getValue("lost_soul"), 0f, 11f, 0.5f)
+                WorldEnemySpawn("commons_duel_1", enemyTemplates.getValue("lost_soul"), 0f, 13f, 0.8f),
+                WorldEnemySpawn("commons_duel_2", enemyTemplates.getValue("lost_soul"), -10f, 16f, 2.0f),
+                WorldEnemySpawn("commons_trick_1", enemyTemplates.getValue("alley_trickster"), 11f, 16f, 2.2f),
+                WorldEnemySpawn("commons_trick_2", enemyTemplates.getValue("alley_trickster"), -13f, -6f, 2.2f)
             ),
             portals = listOf(
-                WorldPortal("portal_to_unicorn", "Silverhorn Glade", SpiralZone.UNICORN_WAY, 0f, 18f, 0f, -12f),
-                WorldPortal("portal_to_triton", "Tempest Causeway", SpiralZone.TRITON_AVENUE, 16f, -2f, -12f, 0f),
-                WorldPortal("portal_to_sanctum", "Celestial Observatory", SpiralZone.SUNKEN_SANCTUM, -16f, -2f, 0f, -12f)
+                WorldPortal("portal_to_unicorn", "Silverhorn Glade", SpiralZone.UNICORN_WAY, 0f, 28f, 0f, -21f),
+                WorldPortal("portal_to_triton", "Tempest Causeway", SpiralZone.TRITON_AVENUE, 28f, -2f, -21f, 0f),
+                WorldPortal("portal_to_sanctum", "Celestial Observatory", SpiralZone.SUNKEN_SANCTUM, -28f, -2f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_c1", -4f, 0f, true),
-                WorldWisp("w_c2", 4f, 0f, false)
+                WorldWisp("w_c1", -5f, 0f, true),
+                WorldWisp("w_c2", 5f, 0f, false),
+                WorldWisp("w_c3", -15f, 8f, true),
+                WorldWisp("w_c4", 15f, 8f, false),
+                WorldWisp("w_c5", 0f, 21f, true)
             )
         )
 
@@ -709,10 +875,12 @@ object WorldData {
 
         SpiralZone.UNICORN_WAY -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-14f, -10f, 4.2f, 9f, true, Triple(0.76f, 0.74f, 0.70f), Triple(0.18f, 0.65f, 0.45f)),
-                WorldBuilding(14f, -8f, 4.2f, 9.5f, true, Triple(0.76f, 0.74f, 0.70f), Triple(0.25f, 0.58f, 0.85f)),
-                WorldBuilding(-12f, 12f, 4.0f, 5.5f, false, Triple(0.50f, 0.48f, 0.45f), Triple(0.32f, 0.55f, 0.32f)),
-                WorldBuilding(13f, 12f, 4.5f, 8.0f, true, Triple(0.65f, 0.62f, 0.60f), Triple(0.45f, 0.25f, 0.60f))
+                WorldBuilding(-21f, -18f, 4.8f, 10.5f, true, Triple(0.76f, 0.74f, 0.70f), Triple(0.18f, 0.65f, 0.45f)),
+                WorldBuilding(21f, -16f, 4.8f, 11.0f, true, Triple(0.76f, 0.74f, 0.70f), Triple(0.25f, 0.58f, 0.85f)),
+                WorldBuilding(-21f, 18f, 4.8f, 6.5f, false, Triple(0.50f, 0.48f, 0.45f), Triple(0.32f, 0.55f, 0.32f)),
+                WorldBuilding(21f, 18f, 5.0f, 9.5f, true, Triple(0.65f, 0.62f, 0.60f), Triple(0.45f, 0.25f, 0.60f)),
+                WorldBuilding(-24f, 1f, 4.5f, 8.5f, true, Triple(0.68f, 0.66f, 0.62f), Triple(0.22f, 0.72f, 0.48f)),
+                WorldBuilding(24f, 1f, 4.5f, 8.5f, false, Triple(0.62f, 0.56f, 0.48f), Triple(0.26f, 0.58f, 0.38f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -720,34 +888,40 @@ object WorldData {
                     name = "Lyris Dawnwatch",
                     role = "Silverhorn Glade Sentinel",
                     school = MagicSchool.MYTH,
-                    x = -3.5f,
-                    z = -9f,
-                    dialogue = "Gloom Pixies and Blighted Husks have overrun the meadow! Step onto a glowing Duel Circle to engage them.",
+                    x = -4.5f,
+                    z = -12f,
+                    dialogue = "Silverhorn Glade stretches far wider now! Gloom Pixies, Blighted Husks, and Meadow Spriggans roam the meadows.",
                     appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 1, hairColorIndex = 5, hatStyleIndex = 0, robeTrimColorIndex = 1)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("uw_fairy_1", enemyTemplates.getValue("dark_fairy"), -6f, 2f, 2.2f),
-                WorldEnemySpawn("uw_fodder_1", enemyTemplates.getValue("rotting_fodder"), 6.5f, 4f, 2.5f),
-                WorldEnemySpawn("uw_fairy_2", enemyTemplates.getValue("dark_fairy"), 0f, 12f, 1.8f)
+                WorldEnemySpawn("uw_fairy_1", enemyTemplates.getValue("dark_fairy"), -11f, -3f, 2.5f),
+                WorldEnemySpawn("uw_fairy_2", enemyTemplates.getValue("dark_fairy"), 11f, -2f, 2.5f),
+                WorldEnemySpawn("uw_fodder_1", enemyTemplates.getValue("rotting_fodder"), -10f, 11f, 2.8f),
+                WorldEnemySpawn("uw_fodder_2", enemyTemplates.getValue("rotting_fodder"), 10f, 12f, 2.8f),
+                WorldEnemySpawn("uw_sprig_1", enemyTemplates.getValue("meadow_spriggan"), 0f, 5f, 2.4f),
+                WorldEnemySpawn("uw_sprig_2", enemyTemplates.getValue("meadow_spriggan"), 0f, 18f, 2.2f)
             ),
             portals = listOf(
-                WorldPortal("portal_uw_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, -17f, 0f, 12f),
-                WorldPortal("portal_uw_triton", "Tempest Causeway", SpiralZone.TRITON_AVENUE, 0f, 18f, -12f, 0f)
+                WorldPortal("portal_uw_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, -28f, 0f, 21f),
+                WorldPortal("portal_uw_triton", "Tempest Causeway", SpiralZone.TRITON_AVENUE, 0f, 28f, -21f, 0f)
             ),
             wisps = listOf(
-                WorldWisp("w_u1", -8f, -4f, true),
-                WorldWisp("w_u2", 8f, -4f, false),
-                WorldWisp("w_u3", 0f, 5f, true),
-                WorldWisp("w_u4", -5f, 11f, false)
+                WorldWisp("w_u1", -14f, -9f, true),
+                WorldWisp("w_u2", 14f, -9f, false),
+                WorldWisp("w_u3", 0f, -2f, true),
+                WorldWisp("w_u4", -14f, 16f, false),
+                WorldWisp("w_u5", 14f, 16f, true),
+                WorldWisp("w_u6", 0f, 23f, false)
             )
         )
 
         SpiralZone.TRITON_AVENUE -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-14f, -13f, 5f, 12f, true, Triple(0.35f, 0.36f, 0.48f), Triple(0.48f, 0.22f, 0.78f)),
-                WorldBuilding(14f, -13f, 5f, 12f, true, Triple(0.35f, 0.36f, 0.48f), Triple(0.48f, 0.22f, 0.78f)),
-                WorldBuilding(14f, 10f, 6f, 14f, true, Triple(0.28f, 0.28f, 0.40f), Triple(0.88f, 0.70f, 0.20f))
+                WorldBuilding(-22f, -20f, 5.5f, 13.5f, true, Triple(0.35f, 0.36f, 0.48f), Triple(0.48f, 0.22f, 0.78f)),
+                WorldBuilding(22f, -20f, 5.5f, 13.5f, true, Triple(0.35f, 0.36f, 0.48f), Triple(0.48f, 0.22f, 0.78f)),
+                WorldBuilding(22f, 18f, 6.5f, 15.5f, true, Triple(0.28f, 0.28f, 0.40f), Triple(0.88f, 0.70f, 0.20f)),
+                WorldBuilding(-22f, 18f, 5.5f, 12.0f, true, Triple(0.32f, 0.34f, 0.46f), Triple(0.38f, 0.68f, 0.96f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -755,35 +929,41 @@ object WorldData {
                     name = "Warden Vance",
                     role = "Storm Canal Guardian",
                     school = MagicSchool.STORM,
-                    x = -8f,
-                    z = -4f,
-                    dialogue = "The Abyssal Tidecaller channels Storm magic ahead. Beyond lies Emberforge Bastion!",
+                    x = -11f,
+                    z = -7f,
+                    dialogue = "Barnacle Wraiths and Storm Sprites patrol the causeway. The Abyssal Tidecaller holds the far eastern tower!",
                     appearance = WizardAppearance(skinToneIndex = 4, hairStyleIndex = 4, hairColorIndex = 0, hatStyleIndex = 2, robeTrimColorIndex = 4)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("ta_pirate_1", enemyTemplates.getValue("skeletal_pirate"), -2f, 3f, 2.2f),
-                WorldEnemySpawn("ta_pirate_2", enemyTemplates.getValue("skeletal_pirate"), 4f, -6f, 2.0f),
-                WorldEnemySpawn("ta_boss_kraken", enemyTemplates.getValue("kraken_cultist"), 9f, 5f, 0.6f)
+                WorldEnemySpawn("ta_pirate_1", enemyTemplates.getValue("skeletal_pirate"), -9f, 5f, 2.5f),
+                WorldEnemySpawn("ta_pirate_2", enemyTemplates.getValue("skeletal_pirate"), 4f, -11f, 2.5f),
+                WorldEnemySpawn("ta_sprite_1", enemyTemplates.getValue("storm_sprite"), -4f, -12f, 2.4f),
+                WorldEnemySpawn("ta_sprite_2", enemyTemplates.getValue("storm_sprite"), 5f, 10f, 2.5f),
+                WorldEnemySpawn("ta_pirate_3", enemyTemplates.getValue("skeletal_pirate"), 11f, -6f, 2.4f),
+                WorldEnemySpawn("ta_boss_kraken", enemyTemplates.getValue("kraken_cultist"), 16f, 8f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_ta_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, -17f, 0f, 11f, -2f),
-                WorldPortal("portal_ta_unicorn", "Silverhorn Glade", SpiralZone.UNICORN_WAY, -10f, 15f, 0f, 12f),
-                WorldPortal("portal_ta_ember", "Emberforge Bastion", SpiralZone.EMBER_FORGE, 16f, 0f, 0f, -12f)
+                WorldPortal("portal_ta_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, -28f, 0f, 21f, -2f),
+                WorldPortal("portal_ta_unicorn", "Silverhorn Glade", SpiralZone.UNICORN_WAY, -16f, 26f, 0f, 21f),
+                WorldPortal("portal_ta_ember", "Emberforge Bastion", SpiralZone.EMBER_FORGE, 28f, 0f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_t1", -4f, -8f, true),
-                WorldWisp("w_t2", 2f, 8f, false),
-                WorldWisp("w_t3", 5f, 0f, true)
+                WorldWisp("w_t1", -14f, -12f, true),
+                WorldWisp("w_t2", 0f, 0f, false),
+                WorldWisp("w_t3", 12f, 14f, true),
+                WorldWisp("w_t4", -12f, 16f, false),
+                WorldWisp("w_t5", 16f, -12f, true)
             )
         )
 
         SpiralZone.EMBER_FORGE -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-13f, -12f, 5.2f, 13f, true, Triple(0.26f, 0.18f, 0.18f), Triple(0.90f, 0.34f, 0.12f)),
-                WorldBuilding(13f, -12f, 5.2f, 13f, true, Triple(0.26f, 0.18f, 0.18f), Triple(0.95f, 0.48f, 0.14f)),
-                WorldBuilding(-14f, 11f, 5.5f, 7.5f, false, Triple(0.32f, 0.20f, 0.16f), Triple(0.84f, 0.26f, 0.12f)),
-                WorldBuilding(14f, 11f, 6.0f, 14f, true, Triple(0.22f, 0.15f, 0.16f), Triple(0.98f, 0.65f, 0.18f))
+                WorldBuilding(-22f, -20f, 5.8f, 14f, true, Triple(0.26f, 0.18f, 0.18f), Triple(0.90f, 0.34f, 0.12f)),
+                WorldBuilding(22f, -20f, 5.8f, 14f, true, Triple(0.26f, 0.18f, 0.18f), Triple(0.95f, 0.48f, 0.14f)),
+                WorldBuilding(-22f, 19f, 6.0f, 8.5f, false, Triple(0.32f, 0.20f, 0.16f), Triple(0.84f, 0.26f, 0.12f)),
+                WorldBuilding(22f, 19f, 6.5f, 15.5f, true, Triple(0.22f, 0.15f, 0.16f), Triple(0.98f, 0.65f, 0.18f)),
+                WorldBuilding(-25f, 0f, 5.0f, 11f, true, Triple(0.28f, 0.17f, 0.16f), Triple(0.96f, 0.42f, 0.12f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -791,35 +971,41 @@ object WorldData {
                     name = "Ignatius Ashveil",
                     role = "Pyromancy Master & Spell Trainer",
                     school = MagicSchool.FIRE,
-                    x = -4.5f,
-                    z = -7f,
-                    dialogue = "The volcanic anvils of Emberforge test every Wizard's resolve!",
+                    x = -7.5f,
+                    z = -12f,
+                    dialogue = "The volcanic courtyard now spawns Ember Elementals alongside Cinder Hounds. Prove your Fire mastery!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 3, hairStyleIndex = 2, hairColorIndex = 6, hatStyleIndex = 1, robeTrimColorIndex = 2)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("ef_hound_1", enemyTemplates.getValue("cinder_hound"), -5f, 3f, 2.2f),
-                WorldEnemySpawn("ef_hound_2", enemyTemplates.getValue("cinder_hound"), 5f, -3f, 2.0f),
-                WorldEnemySpawn("ef_boss_knight", enemyTemplates.getValue("obsidian_knight"), 6f, 10f, 0.7f)
+                WorldEnemySpawn("ef_hound_1", enemyTemplates.getValue("cinder_hound"), -11f, -2f, 2.6f),
+                WorldEnemySpawn("ef_hound_2", enemyTemplates.getValue("cinder_hound"), 10f, -6f, 2.4f),
+                WorldEnemySpawn("ef_elem_1", enemyTemplates.getValue("ember_elemental"), -10f, 12f, 2.5f),
+                WorldEnemySpawn("ef_elem_2", enemyTemplates.getValue("ember_elemental"), 11f, 10f, 2.5f),
+                WorldEnemySpawn("ef_hound_3", enemyTemplates.getValue("cinder_hound"), 0f, 3f, 2.2f),
+                WorldEnemySpawn("ef_boss_knight", enemyTemplates.getValue("obsidian_knight"), 11f, 18f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_ef_triton", "Tempest Causeway", SpiralZone.TRITON_AVENUE, 0f, -17f, 11f, 0f),
-                WorldPortal("portal_ef_glacier", "Frostvault Citadel", SpiralZone.GLACIER_SPIRE, 0f, 18f, 0f, -12f)
+                WorldPortal("portal_ef_triton", "Tempest Causeway", SpiralZone.TRITON_AVENUE, 0f, -28f, 21f, 0f),
+                WorldPortal("portal_ef_glacier", "Frostvault Citadel", SpiralZone.GLACIER_SPIRE, 0f, 28f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_e1", -7f, -1f, true),
-                WorldWisp("w_e2", 7f, 3f, false),
-                WorldWisp("w_e3", -2f, 12f, true)
+                WorldWisp("w_e1", -14f, -9f, true),
+                WorldWisp("w_e2", 14f, -10f, false),
+                WorldWisp("w_e3", -4f, 18f, true),
+                WorldWisp("w_e4", 15f, 3f, false),
+                WorldWisp("w_e5", -16f, 4f, true)
             )
         )
 
         SpiralZone.GLACIER_SPIRE -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-13f, -11f, 4.8f, 13.5f, true, Triple(0.68f, 0.84f, 0.96f), Triple(0.24f, 0.65f, 0.95f)),
-                WorldBuilding(13f, -11f, 4.8f, 13.5f, true, Triple(0.68f, 0.84f, 0.96f), Triple(0.32f, 0.76f, 0.98f)),
-                WorldBuilding(-13f, 11f, 5.0f, 7.0f, false, Triple(0.54f, 0.70f, 0.85f), Triple(0.26f, 0.56f, 0.88f)),
-                WorldBuilding(14f, 10f, 5.8f, 15f, true, Triple(0.75f, 0.88f, 0.98f), Triple(0.85f, 0.94f, 1.0f))
+                WorldBuilding(-22f, -19f, 5.4f, 14.5f, true, Triple(0.68f, 0.84f, 0.96f), Triple(0.24f, 0.65f, 0.95f)),
+                WorldBuilding(22f, -19f, 5.4f, 14.5f, true, Triple(0.68f, 0.84f, 0.96f), Triple(0.32f, 0.76f, 0.98f)),
+                WorldBuilding(-22f, 19f, 5.5f, 8.0f, false, Triple(0.54f, 0.70f, 0.85f), Triple(0.26f, 0.56f, 0.88f)),
+                WorldBuilding(22f, 19f, 6.2f, 16.0f, true, Triple(0.75f, 0.88f, 0.98f), Triple(0.85f, 0.94f, 1.0f)),
+                WorldBuilding(-25f, 1f, 4.8f, 12.0f, true, Triple(0.64f, 0.80f, 0.94f), Triple(0.22f, 0.70f, 0.96f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -827,36 +1013,40 @@ object WorldData {
                     name = "Lady Borealis",
                     role = "Frostvault Sage & Spell Trainer",
                     school = MagicSchool.ICE,
-                    x = 4.5f,
-                    z = -7f,
-                    dialogue = "Chill winds guard the Boreal Archon's throne. Train Frost wards and high-rank spells!",
+                    x = 7.5f,
+                    z = -12f,
+                    dialogue = "Chill winds sweep the expanded glacier plaza! Beware Glacier Wisps and Rime Stalkers before challenging the Boreal Archon.",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 1)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("gs_yeti_1", enemyTemplates.getValue("glacier_yeti"), -5.5f, 2f, 2.3f),
-                WorldEnemySpawn("gs_yeti_2", enemyTemplates.getValue("glacier_yeti"), 5.5f, 4f, 2.1f),
-                WorldEnemySpawn("gs_boss_archon", enemyTemplates.getValue("frost_monarch"), 0f, 12f, 0.6f)
+                WorldEnemySpawn("gs_yeti_1", enemyTemplates.getValue("glacier_yeti"), -11f, -1f, 2.5f),
+                WorldEnemySpawn("gs_yeti_2", enemyTemplates.getValue("glacier_yeti"), 11f, 2f, 2.5f),
+                WorldEnemySpawn("gs_wisp_1", enemyTemplates.getValue("ice_wisp"), -10f, 13f, 2.5f),
+                WorldEnemySpawn("gs_wisp_2", enemyTemplates.getValue("ice_wisp"), 11f, 14f, 2.5f),
+                WorldEnemySpawn("gs_wisp_3", enemyTemplates.getValue("ice_wisp"), 0f, -6f, 2.2f),
+                WorldEnemySpawn("gs_boss_archon", enemyTemplates.getValue("frost_monarch"), 0f, 20f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_gs_ember", "Emberforge Bastion", SpiralZone.EMBER_FORGE, 0f, -17f, 0f, 12f),
-                WorldPortal("portal_gs_sanctum", "Celestial Observatory", SpiralZone.SUNKEN_SANCTUM, 16f, 0f, 0f, -12f)
+                WorldPortal("portal_gs_ember", "Emberforge Bastion", SpiralZone.EMBER_FORGE, 0f, -28f, 0f, 21f),
+                WorldPortal("portal_gs_sanctum", "Celestial Observatory", SpiralZone.SUNKEN_SANCTUM, 28f, 0f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_g1", -8f, -5f, true),
-                WorldWisp("w_g2", 8f, -3f, false),
-                WorldWisp("w_g3", -5f, 10f, true),
-                WorldWisp("w_g4", 6f, 10f, false)
+                WorldWisp("w_g1", -15f, -10f, true),
+                WorldWisp("w_g2", 15f, -8f, false),
+                WorldWisp("w_g3", -12f, 20f, true),
+                WorldWisp("w_g4", 12f, 20f, false),
+                WorldWisp("w_g5", 0f, 7f, true)
             )
         )
 
         SpiralZone.SUNKEN_SANCTUM -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-13f, -12f, 5.0f, 14f, true, Triple(0.30f, 0.28f, 0.50f), Triple(0.95f, 0.76f, 0.26f)),
-                WorldBuilding(13f, -12f, 5.0f, 14f, true, Triple(0.30f, 0.28f, 0.50f), Triple(0.55f, 0.34f, 0.92f)),
-                WorldBuilding(-14f, 10f, 5.4f, 8.0f, false, Triple(0.26f, 0.24f, 0.44f), Triple(0.86f, 0.68f, 0.25f)),
-                WorldBuilding(14f, 10f, 6.2f, 16f, true, Triple(0.24f, 0.22f, 0.42f), Triple(0.98f, 0.80f, 0.28f))
+                WorldBuilding(-22f, -20f, 5.5f, 15.0f, true, Triple(0.30f, 0.28f, 0.50f), Triple(0.95f, 0.76f, 0.26f)),
+                WorldBuilding(22f, -20f, 5.5f, 15.0f, true, Triple(0.30f, 0.28f, 0.50f), Triple(0.55f, 0.34f, 0.92f)),
+                WorldBuilding(-22f, 18f, 5.8f, 9.0f, false, Triple(0.26f, 0.24f, 0.44f), Triple(0.86f, 0.68f, 0.25f)),
+                WorldBuilding(22f, 18f, 6.6f, 17.0f, true, Triple(0.24f, 0.22f, 0.42f), Triple(0.98f, 0.80f, 0.28f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -865,35 +1055,40 @@ object WorldData {
                     role = "Grand Astral Trainer",
                     school = MagicSchool.BALANCE,
                     x = 0f,
-                    z = -7.5f,
-                    dialogue = "Beyond the Observatory lie the newly awakened Outer Realms, starting with Emerald Canopy!",
+                    z = -12f,
+                    dialogue = "Void Acolytes and Starforged Sentinels guard the grand observatory floor before the Eclipse Wyrm's perch.",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 3, hairColorIndex = 5, hatStyleIndex = 0, robeTrimColorIndex = 0)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("ss_sentinel_1", enemyTemplates.getValue("astral_construct"), -6f, 2.5f, 2.0f),
-                WorldEnemySpawn("ss_sentinel_2", enemyTemplates.getValue("astral_construct"), 6f, 2.5f, 2.0f),
-                WorldEnemySpawn("ss_boss_wyrm", enemyTemplates.getValue("void_dragon"), 0f, 12f, 0.7f)
+                WorldEnemySpawn("ss_sentinel_1", enemyTemplates.getValue("astral_construct"), -11f, 0f, 2.5f),
+                WorldEnemySpawn("ss_sentinel_2", enemyTemplates.getValue("astral_construct"), 11f, 0f, 2.5f),
+                WorldEnemySpawn("ss_acolyte_1", enemyTemplates.getValue("void_acolyte"), -12f, 13f, 2.5f),
+                WorldEnemySpawn("ss_acolyte_2", enemyTemplates.getValue("void_acolyte"), 12f, 13f, 2.5f),
+                WorldEnemySpawn("ss_acolyte_3", enemyTemplates.getValue("void_acolyte"), 0f, 6f, 2.2f),
+                WorldEnemySpawn("ss_boss_wyrm", enemyTemplates.getValue("void_dragon"), 0f, 20f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_ss_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, -17f, -11f, -2f),
-                WorldPortal("portal_ss_glacier", "Frostvault Citadel", SpiralZone.GLACIER_SPIRE, -16f, 0f, 11f, 0f),
-                WorldPortal("portal_ss_canopy", "Emerald Canopy", SpiralZone.VERDANT_CANOPY, 16f, 0f, 0f, -12f)
+                WorldPortal("portal_ss_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, -28f, -21f, -2f),
+                WorldPortal("portal_ss_glacier", "Frostvault Citadel", SpiralZone.GLACIER_SPIRE, -28f, 0f, 21f, 0f),
+                WorldPortal("portal_ss_canopy", "Emerald Canopy", SpiralZone.VERDANT_CANOPY, 28f, 0f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_s1", -8f, -4f, true),
-                WorldWisp("w_s2", 8f, -4f, false),
-                WorldWisp("w_s3", -4f, 8f, true),
-                WorldWisp("w_s4", 4f, 8f, false)
+                WorldWisp("w_s1", -15f, -8f, true),
+                WorldWisp("w_s2", 15f, -8f, false),
+                WorldWisp("w_s3", -10f, 20f, true),
+                WorldWisp("w_s4", 10f, 20f, false),
+                WorldWisp("w_s5", 0f, 13f, true)
             )
         )
 
         SpiralZone.VERDANT_CANOPY -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-13f, -12f, 5.2f, 12f, true, Triple(0.46f, 0.56f, 0.42f), Triple(0.14f, 0.74f, 0.42f)),
-                WorldBuilding(13f, -12f, 5.2f, 12f, true, Triple(0.46f, 0.56f, 0.42f), Triple(0.22f, 0.80f, 0.48f)),
-                WorldBuilding(14f, 11f, 5.8f, 13f, true, Triple(0.38f, 0.48f, 0.34f), Triple(0.92f, 0.76f, 0.24f))
+                WorldBuilding(-22f, -20f, 5.6f, 13.0f, true, Triple(0.46f, 0.56f, 0.42f), Triple(0.14f, 0.74f, 0.42f)),
+                WorldBuilding(22f, -20f, 5.6f, 13.0f, true, Triple(0.46f, 0.56f, 0.42f), Triple(0.22f, 0.80f, 0.48f)),
+                WorldBuilding(22f, 18f, 6.2f, 14.5f, true, Triple(0.38f, 0.48f, 0.34f), Triple(0.92f, 0.76f, 0.24f)),
+                WorldBuilding(-22f, 18f, 5.4f, 11.0f, true, Triple(0.40f, 0.52f, 0.36f), Triple(0.18f, 0.72f, 0.44f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -901,34 +1096,40 @@ object WorldData {
                     name = "Elder Sylva",
                     role = "Theurgist Arch-Druid",
                     school = MagicSchool.LIFE,
-                    x = -5f,
-                    z = -7f,
-                    dialogue = "The ancient boughs stir! Train Emerald Guardians or Rebirth before braving the Elder Mossback.",
+                    x = -8f,
+                    z = -12f,
+                    dialogue = "The ancient boughs sprawl across the jungle! Beware Thorny Dryads, Canopy Stalkers, and the Elder Mossback.",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 1, hairColorIndex = 2, hatStyleIndex = 1, robeTrimColorIndex = 3)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("vc_dryad_1", enemyTemplates.getValue("thorny_dryad"), -5.5f, 3f, 2.2f),
-                WorldEnemySpawn("vc_dryad_2", enemyTemplates.getValue("thorny_dryad"), 5.5f, -2f, 2.0f),
-                WorldEnemySpawn("vc_boss_moss", enemyTemplates.getValue("mossback_golem"), 0f, 11f, 0.6f)
+                WorldEnemySpawn("vc_dryad_1", enemyTemplates.getValue("thorny_dryad"), -11f, 0f, 2.5f),
+                WorldEnemySpawn("vc_dryad_2", enemyTemplates.getValue("thorny_dryad"), 11f, -3f, 2.5f),
+                WorldEnemySpawn("vc_stalker_1", enemyTemplates.getValue("jungle_stalker"), -11f, 13f, 2.5f),
+                WorldEnemySpawn("vc_stalker_2", enemyTemplates.getValue("jungle_stalker"), 11f, 13f, 2.5f),
+                WorldEnemySpawn("vc_dryad_3", enemyTemplates.getValue("thorny_dryad"), 0f, 6f, 2.2f),
+                WorldEnemySpawn("vc_boss_moss", enemyTemplates.getValue("mossback_golem"), 0f, 19f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_vc_sanctum", "Celestial Observatory", SpiralZone.SUNKEN_SANCTUM, 0f, -17f, 11f, 0f),
-                WorldPortal("portal_vc_dunes", "Sunswept Dunes", SpiralZone.GILDED_DUNES, 16f, 0f, 0f, -12f)
+                WorldPortal("portal_vc_sanctum", "Celestial Observatory", SpiralZone.SUNKEN_SANCTUM, 0f, -28f, 21f, 0f),
+                WorldPortal("portal_vc_dunes", "Sunswept Dunes", SpiralZone.GILDED_DUNES, 28f, 0f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_vc1", -8f, 0f, true),
-                WorldWisp("w_vc2", 8f, 2f, false),
-                WorldWisp("w_vc3", 0f, 6f, true)
+                WorldWisp("w_vc1", -15f, -4f, true),
+                WorldWisp("w_vc2", 15f, 3f, false),
+                WorldWisp("w_vc3", 0f, 11f, true),
+                WorldWisp("w_vc4", -12f, 20f, false),
+                WorldWisp("w_vc5", 12f, 20f, true)
             )
         )
 
         SpiralZone.GILDED_DUNES -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-13f, -12f, 5.8f, 11f, false, Triple(0.84f, 0.70f, 0.40f), Triple(0.96f, 0.78f, 0.24f)),
-                WorldBuilding(13f, -12f, 5.8f, 11f, false, Triple(0.84f, 0.70f, 0.40f), Triple(0.96f, 0.78f, 0.24f)),
-                WorldBuilding(13f, 11f, 6.2f, 15f, true, Triple(0.76f, 0.62f, 0.34f), Triple(0.98f, 0.84f, 0.30f))
+                WorldBuilding(-22f, -20f, 6.2f, 12.0f, false, Triple(0.84f, 0.70f, 0.40f), Triple(0.96f, 0.78f, 0.24f)),
+                WorldBuilding(22f, -20f, 6.2f, 12.0f, false, Triple(0.84f, 0.70f, 0.40f), Triple(0.96f, 0.78f, 0.24f)),
+                WorldBuilding(22f, 18f, 6.8f, 16.5f, true, Triple(0.76f, 0.62f, 0.34f), Triple(0.98f, 0.84f, 0.30f)),
+                WorldBuilding(-22f, 18f, 6.0f, 13.0f, false, Triple(0.80f, 0.66f, 0.36f), Triple(0.92f, 0.76f, 0.22f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -936,34 +1137,40 @@ object WorldData {
                     name = "Vizier Kael",
                     role = "Sorcerer of the Gilded Oasis",
                     school = MagicSchool.BALANCE,
-                    x = 5f,
-                    z = -7f,
-                    dialogue = "The Sunscarab Lord guards ancient pyramid relics. Arm yourself with a Balance or Mastery Pin!",
+                    x = 8f,
+                    z = -12f,
+                    dialogue = "Dune Sphinxes and Sandstone Golems guard the Sunscarab Lord's desert pyramid!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 3, hairStyleIndex = 0, hairColorIndex = 0, hatStyleIndex = 1, robeTrimColorIndex = 0)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("gd_sphinx_1", enemyTemplates.getValue("dune_sphinx"), -5.5f, 3f, 2.0f),
-                WorldEnemySpawn("gd_sphinx_2", enemyTemplates.getValue("dune_sphinx"), 6f, 2f, 2.0f),
-                WorldEnemySpawn("gd_boss_scarab", enemyTemplates.getValue("sunscarab_lord"), 0f, 11.5f, 0.6f)
+                WorldEnemySpawn("gd_sphinx_1", enemyTemplates.getValue("dune_sphinx"), -11f, 0f, 2.4f),
+                WorldEnemySpawn("gd_sphinx_2", enemyTemplates.getValue("dune_sphinx"), 11f, 0f, 2.4f),
+                WorldEnemySpawn("gd_golem_1", enemyTemplates.getValue("sand_golem"), -11f, 13f, 2.4f),
+                WorldEnemySpawn("gd_golem_2", enemyTemplates.getValue("sand_golem"), 11f, 13f, 2.4f),
+                WorldEnemySpawn("gd_golem_3", enemyTemplates.getValue("sand_golem"), 0f, -6f, 2.2f),
+                WorldEnemySpawn("gd_boss_scarab", enemyTemplates.getValue("sunscarab_lord"), 0f, 19.5f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_gd_canopy", "Emerald Canopy", SpiralZone.VERDANT_CANOPY, 0f, -17f, 11f, 0f),
-                WorldPortal("portal_gd_foundry", "Gearwork Foundry", SpiralZone.CLOCKWORK_FOUNDRY, 16f, 0f, 0f, -12f)
+                WorldPortal("portal_gd_canopy", "Emerald Canopy", SpiralZone.VERDANT_CANOPY, 0f, -28f, 21f, 0f),
+                WorldPortal("portal_gd_foundry", "Gearwork Foundry", SpiralZone.CLOCKWORK_FOUNDRY, 28f, 0f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_gd1", -7f, -3f, true),
-                WorldWisp("w_gd2", 7f, -3f, false),
-                WorldWisp("w_gd3", -4f, 9f, true)
+                WorldWisp("w_gd1", -15f, -8f, true),
+                WorldWisp("w_gd2", 15f, -8f, false),
+                WorldWisp("w_gd3", -12f, 19f, true),
+                WorldWisp("w_gd4", 12f, 19f, false),
+                WorldWisp("w_gd5", 0f, 7f, true)
             )
         )
 
         SpiralZone.CLOCKWORK_FOUNDRY -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-13f, -12f, 5.4f, 14f, true, Triple(0.56f, 0.42f, 0.24f), Triple(0.88f, 0.68f, 0.26f)),
-                WorldBuilding(13f, -12f, 5.4f, 14f, true, Triple(0.42f, 0.36f, 0.32f), Triple(0.45f, 0.78f, 0.96f)),
-                WorldBuilding(-13f, 11f, 5.2f, 8.5f, false, Triple(0.48f, 0.38f, 0.26f), Triple(0.92f, 0.56f, 0.20f))
+                WorldBuilding(-22f, -20f, 5.8f, 15.0f, true, Triple(0.56f, 0.42f, 0.24f), Triple(0.88f, 0.68f, 0.26f)),
+                WorldBuilding(22f, -20f, 5.8f, 15.0f, true, Triple(0.42f, 0.36f, 0.32f), Triple(0.45f, 0.78f, 0.96f)),
+                WorldBuilding(-22f, 18f, 5.6f, 9.5f, false, Triple(0.48f, 0.38f, 0.26f), Triple(0.92f, 0.56f, 0.20f)),
+                WorldBuilding(22f, 18f, 6.0f, 14.0f, true, Triple(0.52f, 0.40f, 0.24f), Triple(0.95f, 0.74f, 0.26f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -971,34 +1178,40 @@ object WorldData {
                     name = "Artificer Bram",
                     role = "Chrono Conjurer & Tinkerer",
                     school = MagicSchool.MYTH,
-                    x = -5f,
-                    z = -7f,
-                    dialogue = "The Clockwork Overlord holds Mythic & Fire Sovereign Wands—and rarely yields the Grand Gearwork Observatory Castle!",
+                    x = -8f,
+                    z = -12f,
+                    dialogue = "Brass Automatons and Steam Sentinels patrol the wide foundry floor around the Clockwork Overlord!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 2, hairColorIndex = 1, hatStyleIndex = 2, robeTrimColorIndex = 0)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("cf_auto_1", enemyTemplates.getValue("brass_automaton"), -5.5f, 2.5f, 2.2f),
-                WorldEnemySpawn("cf_auto_2", enemyTemplates.getValue("brass_automaton"), 5.5f, 2.5f, 2.2f),
-                WorldEnemySpawn("cf_boss_overlord", enemyTemplates.getValue("clockwork_overlord"), 0f, 12f, 0.6f)
+                WorldEnemySpawn("cf_auto_1", enemyTemplates.getValue("brass_automaton"), -11f, 0f, 2.5f),
+                WorldEnemySpawn("cf_auto_2", enemyTemplates.getValue("brass_automaton"), 11f, 0f, 2.5f),
+                WorldEnemySpawn("cf_steam_1", enemyTemplates.getValue("steam_sentinel"), -11f, 13f, 2.5f),
+                WorldEnemySpawn("cf_steam_2", enemyTemplates.getValue("steam_sentinel"), 11f, 13f, 2.5f),
+                WorldEnemySpawn("cf_steam_3", enemyTemplates.getValue("steam_sentinel"), 0f, -6f, 2.2f),
+                WorldEnemySpawn("cf_boss_overlord", enemyTemplates.getValue("clockwork_overlord"), 0f, 20f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_cf_dunes", "Sunswept Dunes", SpiralZone.GILDED_DUNES, 0f, -17f, 11f, 0f),
-                WorldPortal("portal_cf_shadow", "Gloommarsh Keep", SpiralZone.SHADOWFEN_NECROPOLIS, 16f, 0f, 0f, -12f)
+                WorldPortal("portal_cf_dunes", "Sunswept Dunes", SpiralZone.GILDED_DUNES, 0f, -28f, 21f, 0f),
+                WorldPortal("portal_cf_shadow", "Gloommarsh Keep", SpiralZone.SHADOWFEN_NECROPOLIS, 28f, 0f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_cf1", -8f, -1f, true),
-                WorldWisp("w_cf2", 8f, -1f, false),
-                WorldWisp("w_cf3", 0f, 6f, true)
+                WorldWisp("w_cf1", -15f, -5f, true),
+                WorldWisp("w_cf2", 15f, -5f, false),
+                WorldWisp("w_cf3", 0f, 8f, true),
+                WorldWisp("w_cf4", -12f, 20f, false),
+                WorldWisp("w_cf5", 12f, 20f, true)
             )
         )
 
         SpiralZone.SHADOWFEN_NECROPOLIS -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-13f, -12f, 5.2f, 14f, true, Triple(0.22f, 0.24f, 0.34f), Triple(0.48f, 0.26f, 0.72f)),
-                WorldBuilding(13f, -12f, 5.2f, 14f, true, Triple(0.22f, 0.24f, 0.34f), Triple(0.22f, 0.82f, 0.48f)),
-                WorldBuilding(13f, 11f, 5.8f, 15f, true, Triple(0.18f, 0.20f, 0.28f), Triple(0.74f, 0.36f, 0.96f))
+                WorldBuilding(-22f, -20f, 5.6f, 15.0f, true, Triple(0.22f, 0.24f, 0.34f), Triple(0.48f, 0.26f, 0.72f)),
+                WorldBuilding(22f, -20f, 5.6f, 15.0f, true, Triple(0.22f, 0.24f, 0.34f), Triple(0.22f, 0.82f, 0.48f)),
+                WorldBuilding(22f, 18f, 6.2f, 16.5f, true, Triple(0.18f, 0.20f, 0.28f), Triple(0.74f, 0.36f, 0.96f)),
+                WorldBuilding(-22f, 18f, 5.4f, 12.0f, true, Triple(0.20f, 0.22f, 0.32f), Triple(0.56f, 0.28f, 0.86f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -1006,34 +1219,40 @@ object WorldData {
                     name = "Archivist Vesper",
                     role = "Necromancy Lorekeeper",
                     school = MagicSchool.DEATH,
-                    x = 5f,
-                    z = -7f,
-                    dialogue = "Dread Lich rules this misty necropolis. Pair Death drain spells with Hex Gambit to endure!",
+                    x = 8f,
+                    z = -12f,
+                    dialogue = "Marsh Banshees and Bog Reapers haunt Gloommarsh Keep before the Dread Lich's sanctum.",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 4, hairColorIndex = 0, hatStyleIndex = 0, robeTrimColorIndex = 4)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("sf_banshee_1", enemyTemplates.getValue("marsh_banshee"), -5.5f, 3f, 2.2f),
-                WorldEnemySpawn("sf_banshee_2", enemyTemplates.getValue("marsh_banshee"), 5.5f, -2f, 2.0f),
-                WorldEnemySpawn("sf_boss_lich", enemyTemplates.getValue("dread_lich"), 0f, 12f, 0.6f)
+                WorldEnemySpawn("sf_banshee_1", enemyTemplates.getValue("marsh_banshee"), -11f, 0f, 2.5f),
+                WorldEnemySpawn("sf_banshee_2", enemyTemplates.getValue("marsh_banshee"), 11f, -3f, 2.5f),
+                WorldEnemySpawn("sf_reaper_1", enemyTemplates.getValue("bog_reaper"), -11f, 13f, 2.5f),
+                WorldEnemySpawn("sf_reaper_2", enemyTemplates.getValue("bog_reaper"), 11f, 13f, 2.5f),
+                WorldEnemySpawn("sf_reaper_3", enemyTemplates.getValue("bog_reaper"), 0f, 6f, 2.2f),
+                WorldEnemySpawn("sf_boss_lich", enemyTemplates.getValue("dread_lich"), 0f, 20f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_sf_foundry", "Gearwork Foundry", SpiralZone.CLOCKWORK_FOUNDRY, 0f, -17f, 11f, 0f),
-                WorldPortal("portal_sf_thunder", "Stormcrest Isles", SpiralZone.THUNDER_ARCHIPELAGO, 16f, 0f, 0f, -12f)
+                WorldPortal("portal_sf_foundry", "Gearwork Foundry", SpiralZone.CLOCKWORK_FOUNDRY, 0f, -28f, 21f, 0f),
+                WorldPortal("portal_sf_thunder", "Stormcrest Isles", SpiralZone.THUNDER_ARCHIPELAGO, 28f, 0f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_sf1", -7f, 0f, true),
-                WorldWisp("w_sf2", 7f, 0f, false),
-                WorldWisp("w_sf3", -4f, 9f, true)
+                WorldWisp("w_sf1", -15f, 0f, true),
+                WorldWisp("w_sf2", 15f, 0f, false),
+                WorldWisp("w_sf3", -10f, 19f, true),
+                WorldWisp("w_sf4", 10f, 19f, false),
+                WorldWisp("w_sf5", 0f, -6f, true)
             )
         )
 
         SpiralZone.THUNDER_ARCHIPELAGO -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-13f, -12f, 5.2f, 14f, true, Triple(0.24f, 0.28f, 0.48f), Triple(0.45f, 0.88f, 1.0f)),
-                WorldBuilding(13f, -12f, 5.2f, 14f, true, Triple(0.24f, 0.28f, 0.48f), Triple(1.0f, 0.84f, 0.28f)),
-                WorldBuilding(-13f, 11f, 5.6f, 13f, true, Triple(0.20f, 0.24f, 0.42f), Triple(0.65f, 0.34f, 0.98f))
+                WorldBuilding(-22f, -20f, 5.6f, 15.0f, true, Triple(0.24f, 0.28f, 0.48f), Triple(0.45f, 0.88f, 1.0f)),
+                WorldBuilding(22f, -20f, 5.6f, 15.0f, true, Triple(0.24f, 0.28f, 0.48f), Triple(1.0f, 0.84f, 0.28f)),
+                WorldBuilding(-22f, 18f, 6.0f, 14.0f, true, Triple(0.20f, 0.24f, 0.42f), Triple(0.65f, 0.34f, 0.98f)),
+                WorldBuilding(22f, 18f, 6.0f, 15.0f, true, Triple(0.22f, 0.26f, 0.46f), Triple(0.38f, 0.84f, 1.0f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -1041,35 +1260,40 @@ object WorldData {
                     name = "Captain Tempest",
                     role = "Diviner Admiral",
                     school = MagicSchool.STORM,
-                    x = -5f,
-                    z = -7f,
-                    dialogue = "The Storm Leviathan crashes at the cliff's edge! Beyond these isles waits the Aether Zenith.",
+                    x = -8f,
+                    z = -12f,
+                    dialogue = "Tempest Sea Serpents and Reef Krakelings swarm the causeway. Prepare before facing the Storm Leviathan!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 4, hairStyleIndex = 2, hairColorIndex = 5, hatStyleIndex = 2, robeTrimColorIndex = 4)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("ta_serpent_1", enemyTemplates.getValue("tempest_serpent"), -5.5f, 3f, 2.2f),
-                WorldEnemySpawn("ta_serpent_2", enemyTemplates.getValue("tempest_serpent"), 5.5f, 2f, 2.0f),
-                WorldEnemySpawn("ta_boss_leviathan", enemyTemplates.getValue("storm_leviathan"), 0f, 12f, 0.6f)
+                WorldEnemySpawn("ta_serpent_1", enemyTemplates.getValue("tempest_serpent"), -11f, 1f, 2.5f),
+                WorldEnemySpawn("ta_serpent_2", enemyTemplates.getValue("tempest_serpent"), 11f, 1f, 2.5f),
+                WorldEnemySpawn("ta_krak_1", enemyTemplates.getValue("reef_krakeling"), -11f, 14f, 2.5f),
+                WorldEnemySpawn("ta_krak_2", enemyTemplates.getValue("reef_krakeling"), 11f, 14f, 2.5f),
+                WorldEnemySpawn("ta_krak_3", enemyTemplates.getValue("reef_krakeling"), 0f, -6f, 2.2f),
+                WorldEnemySpawn("ta_boss_leviathan", enemyTemplates.getValue("storm_leviathan"), 0f, 20f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_th_shadow", "Gloommarsh Keep", SpiralZone.SHADOWFEN_NECROPOLIS, 0f, -17f, 11f, 0f),
-                WorldPortal("portal_th_aether", "Aether Zenith", SpiralZone.ASTRAL_NEXUS, 16f, 0f, 0f, -12f)
+                WorldPortal("portal_th_shadow", "Gloommarsh Keep", SpiralZone.SHADOWFEN_NECROPOLIS, 0f, -28f, 21f, 0f),
+                WorldPortal("portal_th_aether", "Aether Zenith", SpiralZone.ASTRAL_NEXUS, 28f, 0f, 0f, -21f)
             ),
             wisps = listOf(
-                WorldWisp("w_th1", -7f, -2f, true),
-                WorldWisp("w_th2", 7f, -2f, false),
-                WorldWisp("w_th3", 0f, 7f, true)
+                WorldWisp("w_th1", -15f, -6f, true),
+                WorldWisp("w_th2", 15f, -6f, false),
+                WorldWisp("w_th3", 0f, 10f, true),
+                WorldWisp("w_th4", -12f, 20f, false),
+                WorldWisp("w_th5", 12f, 20f, true)
             )
         )
 
         SpiralZone.ASTRAL_NEXUS -> ZoneContent(
             buildings = listOf(
-                WorldBuilding(-13f, -12f, 5.4f, 15f, true, Triple(0.28f, 0.24f, 0.56f), Triple(1.0f, 0.84f, 0.26f)),
-                WorldBuilding(13f, -12f, 5.4f, 15f, true, Triple(0.28f, 0.24f, 0.56f), Triple(0.45f, 0.88f, 1.0f)),
-                WorldBuilding(-13f, 11f, 5.4f, 14f, true, Triple(0.24f, 0.20f, 0.48f), Triple(0.84f, 0.42f, 1.0f)),
-                WorldBuilding(13f, 11f, 6.4f, 17f, true, Triple(0.32f, 0.28f, 0.62f), Triple(1.0f, 0.88f, 0.34f))
+                WorldBuilding(-22f, -20f, 5.8f, 16.0f, true, Triple(0.28f, 0.24f, 0.56f), Triple(1.0f, 0.84f, 0.26f)),
+                WorldBuilding(22f, -20f, 5.8f, 16.0f, true, Triple(0.28f, 0.24f, 0.56f), Triple(0.45f, 0.88f, 1.0f)),
+                WorldBuilding(-22f, 18f, 5.8f, 15.0f, true, Triple(0.24f, 0.20f, 0.48f), Triple(0.84f, 0.42f, 1.0f)),
+                WorldBuilding(22f, 18f, 6.8f, 18.0f, true, Triple(0.32f, 0.28f, 0.62f), Triple(1.0f, 0.88f, 0.34f))
             ),
             npcs = listOf(
                 WorldNpc(
@@ -1078,26 +1302,30 @@ object WorldData {
                     role = "Archmage of the Zenith",
                     school = MagicSchool.BALANCE,
                     x = 0f,
-                    z = -7.5f,
-                    dialogue = "You stand at the crown of the Astral Reach! Vanquish the Celestial Titan to forge your legend.",
+                    z = -12f,
+                    dialogue = "Eclipse Weavers, Comet Colossi, and the Astral Archon guard the path to the supreme Celestial Titan!",
                     opensSpellTrainer = true,
                     appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 0)
                 )
             ),
             enemies = listOf(
-                WorldEnemySpawn("an_weaver_1", enemyTemplates.getValue("eclipse_weaver"), -6.5f, 2f, 2.0f),
-                WorldEnemySpawn("an_archon_1", enemyTemplates.getValue("astral_archon"), 6.5f, 2f, 2.0f),
-                WorldEnemySpawn("an_boss_titan", enemyTemplates.getValue("celestial_titan"), 0f, 12.5f, 0.6f)
+                WorldEnemySpawn("an_weaver_1", enemyTemplates.getValue("eclipse_weaver"), -12f, -1f, 2.4f),
+                WorldEnemySpawn("an_comet_1", enemyTemplates.getValue("comet_colossus"), 12f, -1f, 2.4f),
+                WorldEnemySpawn("an_comet_2", enemyTemplates.getValue("comet_colossus"), -12f, 13f, 2.4f),
+                WorldEnemySpawn("an_archon_1", enemyTemplates.getValue("astral_archon"), 12f, 13f, 2.4f),
+                WorldEnemySpawn("an_weaver_2", enemyTemplates.getValue("eclipse_weaver"), 0f, 6f, 2.0f),
+                WorldEnemySpawn("an_boss_titan", enemyTemplates.getValue("celestial_titan"), 0f, 20.5f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_an_thunder", "Stormcrest Isles", SpiralZone.THUNDER_ARCHIPELAGO, 0f, -17f, 11f, 0f),
-                WorldPortal("portal_an_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, -16f, 0f, 0f, 2f)
+                WorldPortal("portal_an_thunder", "Stormcrest Isles", SpiralZone.THUNDER_ARCHIPELAGO, 0f, -28f, 21f, 0f),
+                WorldPortal("portal_an_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, -28f, 0f, 0f, 2f)
             ),
             wisps = listOf(
-                WorldWisp("w_an1", -8f, -5f, true),
-                WorldWisp("w_an2", 8f, -5f, false),
-                WorldWisp("w_an3", -5f, 8f, true),
-                WorldWisp("w_an4", 5f, 8f, false)
+                WorldWisp("w_an1", -15f, -9f, true),
+                WorldWisp("w_an2", 15f, -9f, false),
+                WorldWisp("w_an3", -11f, 19f, true),
+                WorldWisp("w_an4", 11f, 19f, false),
+                WorldWisp("w_an5", 0f, -2f, true)
             )
         )
     }

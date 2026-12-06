@@ -24,6 +24,10 @@ data class CoopPlayerSlot(
     val masterySchool: String? = null,
     val schoolDamageBonuses: Map<String, Long> = emptyMap(),
     val slotIndex: Int = 0,
+    val equippedHatId: String = "hat_apprentice",
+    val equippedRobeId: String = "robe_apprentice",
+    val equippedWandId: String = "wand_ember",
+    val equippedPetId: String = "pet_imp",
     val skinToneIndex: Int = 1,
     val hairStyleIndex: Int = 0,
     val hairColorIndex: Int = 1,
@@ -84,6 +88,10 @@ data class CoopPlayerSlot(
         if (!masterySchool.isNullOrBlank()) put("masterySchool", masterySchool)
         put("schoolDamageBonuses", schoolDamageBonuses)
         put("slotIndex", slotIndex.toLong())
+        put("equippedHatId", equippedHatId)
+        put("equippedRobeId", equippedRobeId)
+        put("equippedWandId", equippedWandId)
+        put("equippedPetId", equippedPetId)
         put("skinToneIndex", skinToneIndex.toLong())
         put("hairStyleIndex", hairStyleIndex.toLong())
         put("hairColorIndex", hairColorIndex.toLong())
@@ -113,6 +121,10 @@ data class CoopPlayerSlot(
                 masterySchool = c.masterySchool?.name,
                 schoolDamageBonuses = c.schoolDamageBonuses.entries.associate { (k, v) -> k.name to v.toLong() },
                 slotIndex = slotIndex,
+                equippedHatId = save.equippedHatId.ifBlank { "hat_apprentice" },
+                equippedRobeId = save.equippedRobeId.ifBlank { "robe_apprentice" },
+                equippedWandId = save.equippedWandId.ifBlank { "wand_ember" },
+                equippedPetId = save.equippedPetId.ifBlank { "pet_imp" },
                 skinToneIndex = save.skinToneIndex.toInt(),
                 hairStyleIndex = save.hairStyleIndex.toInt(),
                 hairColorIndex = save.hairColorIndex.toInt(),
@@ -144,6 +156,10 @@ data class CoopPlayerSlot(
                 masterySchool = map["masterySchool"] as? String,
                 schoolDamageBonuses = dmgMap,
                 slotIndex = (map["slotIndex"] as? Number)?.toInt() ?: 0,
+                equippedHatId = (map["equippedHatId"] as? String)?.ifBlank { "hat_apprentice" } ?: "hat_apprentice",
+                equippedRobeId = (map["equippedRobeId"] as? String)?.ifBlank { "robe_apprentice" } ?: "robe_apprentice",
+                equippedWandId = (map["equippedWandId"] as? String)?.ifBlank { "wand_ember" } ?: "wand_ember",
+                equippedPetId = (map["equippedPetId"] as? String)?.ifBlank { "pet_imp" } ?: "pet_imp",
                 skinToneIndex = (map["skinToneIndex"] as? Number)?.toInt() ?: 1,
                 hairStyleIndex = (map["hairStyleIndex"] as? Number)?.toInt() ?: 0,
                 hairColorIndex = (map["hairColorIndex"] as? Number)?.toInt() ?: 1,

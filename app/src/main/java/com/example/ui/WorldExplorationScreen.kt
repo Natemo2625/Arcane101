@@ -112,6 +112,7 @@ import com.example.ui.theme.ManaCyan
 import com.example.viewmodel.UiState
 import com.example.viewmodel.WizardViewModel
 import com.example.world3d.NearbyInteraction
+import com.example.world3d.ProjectedNameplate
 import com.example.world3d.SpiralWorldRenderer
 import com.example.world3d.WorldGameState
 import kotlinx.coroutines.delay
@@ -176,9 +177,14 @@ fun WorldExplorationScreen(
     var questDistanceMeters by remember { mutableFloatStateOf(0f) }
     var questArrowAngleDeg by remember { mutableFloatStateOf(0f) }
     var questDirectionStep by remember { mutableStateOf("") }
+    var nameplates by remember { mutableStateOf<List<ProjectedNameplate>>(emptyList()) }
 
-    val incompleteQuests = remember(wizard.completedQuestIds) {
-        SpellCatalog.quests.filterNot { wizard.completedQuestIds.contains(it.id) }
+    val incompleteQuests = remember(wizard.completedQuestIds, wizard.magicSchool, wizard.level) {
+        SpellCatalog.quests.filter { q ->
+            !wizard.completedQuestIds.contains(q.id) &&
+                (!q.isOptionalSpellQuest ||
+                    (q.requiredSchool == wizard.magicSchool && wizard.level >= q.requiredLevel))
+        }
     }
     val activeQuest: QuestDef? = remember(incompleteQuests, trackedQuestId) {
         incompleteQuests.firstOrNull { it.id == trackedQuestId } ?: incompleteQuests.firstOrNull()
@@ -198,6 +204,7 @@ fun WorldExplorationScreen(
                 }
                 nearby = interaction
                 currentZone = worldState.zone
+                nameplates = worldState.projectedNameplates
             }
 
             val q = latestActiveQuest
@@ -279,6 +286,11 @@ fun WorldExplorationScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+        }
+
+        // Overhead 3D Projected Nameplates for Player, NPCs & Enemies
+        if (nameplates.isNotEmpty()) {
+            ProjectedNameplateOverlay(nameplates = nameplates)
         }
 
         // LANDSCAPE TOP HUD: Left (Status + Quest Tracker), Right (Dorm/Gate/Switch/SignOut + Action Strip)
@@ -925,6 +937,9 @@ fun WorldExplorationScreen(
                     WizardPreview3DCard(
                         school = wizard.magicSchool,
                         appearance = draftAppearance,
+                        hatId = wizard.equippedHatId,
+                        robeId = wizard.equippedRobeId,
+                        wandId = wizard.equippedWandId,
                         petId = wizard.equippedPetId,
                         modifier = Modifier
                             .weight(0.7f)
@@ -1199,6 +1214,7 @@ fun WorldExplorationScreen(
                                         isEquipped = isEquipped,
                                         isOwned = isOwned,
                                         canAfford = wizard.gold >= gear.goldCost,
+                                        isSameSchoolPinBlocked = SpellCatalog.isSameSchoolPinRestricted(gear, wizard.magicSchool),
                                         onAction = { onBuyGear(gear) }
                                     )
                                 }
@@ -1362,7 +1378,8 @@ fun GearShopItemCard(
     isOwned: Boolean,
     canAfford: Boolean,
     onAction: () -> Unit,
-    onSell: (() -> Unit)? = null
+    onSell: (() -> Unit)? = null,
+    isSameSchoolPinBlocked: Boolean = false
 ) {
     val rarityColor = when (gear.rarity) {
         GearRarity.SOVEREIGN -> ManaCyan
@@ -1378,6 +1395,7 @@ fun GearShopItemCard(
             1.dp,
             when {
                 isEquipped -> MaterialTheme.colorScheme.primary
+                isSameSchoolPinBlocked -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                 gear.rarity == GearRarity.SOVEREIGN -> ManaCyan.copy(alpha = 0.75f)
                 gear.rarity == GearRarity.MYTHIC -> AstralGold.copy(alpha = 0.75f)
                 else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
@@ -1401,7 +1419,13 @@ fun GearShopItemCard(
                     Text(gear.rarity.label, style = MaterialTheme.typography.labelSmall, color = rarityColor)
                 }
                 Text(gear.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (gear.isDropOnly && !isOwned && gear.dropSourceHint.isNotBlank()) {
+                if (isSameSchoolPinBlocked) {
+                    Text(
+                        text = "Locked: Cannot buy or equip a Mastery Pin of your own school.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HealthCrimson
+                    )
+                } else if (gear.isDropOnly && !isOwned && gear.dropSourceHint.isNotBlank()) {
                     Text(gear.dropSourceHint, style = MaterialTheme.typography.labelSmall, color = AstralGold)
                 }
             }
@@ -1416,6 +1440,15 @@ fun GearShopItemCard(
                     }
                 }
                 when {
+                    isSameSchoolPinBlocked -> {
+                        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
+                            Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Lock, contentDescription = "Same-school pin blocked", tint = HealthCrimson, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("Own School", style = MaterialTheme.typography.labelSmall, color = HealthCrimson)
+                            }
+                        }
+                    }
                     isEquipped -> Text("Equipped", style = MaterialTheme.typography.labelSmall, color = LifeEmerald)
                     isOwned -> {
                         Button(onClick = onAction, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
@@ -1661,10 +1694,10 @@ private fun QuestTrackerHudCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = activeQuest.title,
+                        text = if (activeQuest.isOptionalSpellQuest) "[Spell Quest] ${activeQuest.title}" else activeQuest.title,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = AstralGold,
+                        color = if (activeQuest.isOptionalSpellQuest) ManaCyan else AstralGold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1686,6 +1719,14 @@ private fun QuestTrackerHudCard(
             }
 
             if (expanded) {
+                if (activeQuest.isOptionalSpellQuest) {
+                    Text(
+                        text = "Optional ${activeQuest.requiredSchool?.displayName ?: ""} Spell Quest • Lv.${activeQuest.requiredLevel}+",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ManaCyan
+                    )
+                }
                 Text(
                     text = "From ${activeQuest.giverName} • Zone: ${activeQuest.targetZone.displayName}",
                     style = MaterialTheme.typography.labelSmall,

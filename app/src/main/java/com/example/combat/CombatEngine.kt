@@ -27,7 +27,12 @@ object CombatEngine {
         pin: GearItem,
         powerPipChance: Int
     ): CombatantState {
-        val equipped = listOf(hat, robe, wand, pet, pin)
+        val effectivePin = if (SpellCatalog.isSameSchoolPinRestricted(pin, wizard.magicSchool)) {
+            SpellCatalog.getGear("pin_none")
+        } else {
+            pin
+        }
+        val equipped = listOf(hat, robe, wand, pet, effectivePin)
         val universalDmgBonus = equipped
             .filter { !it.isSchoolExclusive && it.slot != GearSlot.PIN }
             .sumOf { it.damageBonus }
@@ -37,11 +42,11 @@ object CombatEngine {
             schoolBonuses[item.school] = (schoolBonuses[item.school] ?: 0) + item.damageBonus
         }
 
-        val masterySchool = pin.masterySchool
+        val masterySchool = effectivePin.masterySchool
         if (masterySchool != null) {
             val primarySchoolBonus = schoolBonuses[wizard.magicSchool] ?: 0
             val channeledBonus = if (masterySchool != wizard.magicSchool) primarySchoolBonus else 0
-            schoolBonuses[masterySchool] = (schoolBonuses[masterySchool] ?: 0) + pin.damageBonus + channeledBonus
+            schoolBonuses[masterySchool] = (schoolBonuses[masterySchool] ?: 0) + effectivePin.damageBonus + channeledBonus
         }
 
         return CombatantState(
@@ -102,7 +107,11 @@ object CombatEngine {
                     combatant = player,
                     appearance = wizard.appearance,
                     slotIndex = 0,
-                    hasSubmittedAction = false
+                    hasSubmittedAction = false,
+                    equippedHatId = hat.id,
+                    equippedRobeId = robe.id,
+                    equippedWandId = wand.id,
+                    equippedPetId = pet.id
                 )
             ),
             enemies = listOf(enemy),

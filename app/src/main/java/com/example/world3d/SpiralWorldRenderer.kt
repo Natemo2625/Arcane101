@@ -29,6 +29,23 @@ class SpiralWorldRenderer(
     private val playerWorldPos = FloatArray(4)
     private val playerClipPos = FloatArray(4)
 
+    private val tmpWorld = FloatArray(4)
+    private val tmpClip = FloatArray(4)
+
+    private fun projectToScreen(wx: Float, wy: Float, wz: Float): Pair<Float, Float>? {
+        tmpWorld[0] = wx
+        tmpWorld[1] = wy
+        tmpWorld[2] = wz
+        tmpWorld[3] = 1f
+        Matrix.multiplyMV(tmpClip, 0, ctx.vpMatrix, 0, tmpWorld, 0)
+        val w = tmpClip[3]
+        if (w <= 0.05f) return null
+        val nx = (tmpClip[0] / w + 1f) * 0.5f
+        val ny = (1f - tmpClip[1] / w) * 0.5f
+        if (nx < -0.1f || nx > 1.1f || ny < -0.1f || ny > 1.1f) return null
+        return nx to ny
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -41,7 +58,7 @@ class SpiralWorldRenderer(
         viewportHeight = height.coerceAtLeast(1)
         GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
         val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        Matrix.perspectiveM(ctx.projMatrix, 0, 50f, aspect, 0.5f, 120f)
+        Matrix.perspectiveM(ctx.projMatrix, 0, 50f, aspect, 0.5f, 165f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -94,9 +111,13 @@ class SpiralWorldRenderer(
             school = school,
             appearance = state.previewAppearance,
             scale = 1.0f,
-            timeSec = t
+            timeSec = t,
+            equippedHatId = state.previewHatId,
+            equippedRobeId = state.previewRobeId,
+            equippedWandId = state.previewWandId
         )
         HumanAvatar3D.drawCompanionPet(ctx, 0f, 0f, spinYaw, state.previewPetId, t)
+        state.projectedNameplates = emptyList()
     }
 
     private fun renderWorldExploration(t: Float) {
@@ -130,12 +151,15 @@ class SpiralWorldRenderer(
         GLES20.glUniform3f(ctx.uFogColorLoc, sky.first, sky.second, sky.third)
 
         // 1. Flat ground disc & zone paths / estate floor
-        ctx.drawMesh(ctx.boxMesh, 0f, -0.05f, 0f, 64f, 0.1f, 64f, r = zone.groundPrimary.first, g = zone.groundPrimary.second, b = zone.groundPrimary.third)
+        val baseSize = if (zone.isPrivateEstate) 34f else 104f
+        ctx.drawMesh(ctx.boxMesh, 0f, -0.05f, 0f, baseSize, 0.1f, baseSize, r = zone.groundPrimary.first, g = zone.groundPrimary.second, b = zone.groundPrimary.third)
         if (zone.isPrivateEstate) {
             EstateAndScenery3D.drawPrivateEstateFloor(ctx, state.equippedCastleId)
         } else {
             EstateAndScenery3D.drawOutdoorGround(ctx, zone)
         }
+
+        val framePlates = mutableListOf<ProjectedNameplate>()
 
         // 2. Opaque Portals, Wisps, NPCs, Enemies, Quest Diamond, and Player Avatar + Companion Pet
         for (portal in content.portals) {
@@ -169,9 +193,28 @@ class SpiralWorldRenderer(
                 school = npc.school,
                 appearance = npc.appearance,
                 scale = 1.08f,
-                timeSec = t
+                timeSec = t,
+                equippedHatId = "hat_prof",
+                equippedRobeId = "robe_prof"
             )
             ctx.drawMesh(ctx.diamondMesh, npc.x, 2.48f + sin(t * 3f) * 0.08f, npc.z, 0.16f, 0.26f, 0.16f, rotY = t * 80f, r = 0.98f, g = 0.84f, b = 0.24f, emissive = 0.9f)
+            val dSq = (npc.x - state.playerX) * (npc.x - state.playerX) + (npc.z - state.playerZ) * (npc.z - state.playerZ)
+            if (dSq <= 26f * 26f) {
+                projectToScreen(npc.x, 2.78f, npc.z)?.let { (sx, sy) ->
+                    framePlates.add(
+                        ProjectedNameplate(
+                            id = "npc_${npc.id}",
+                            label = npc.name,
+                            subLabel = npc.role,
+                            screenX = sx,
+                            screenY = sy,
+                            school = npc.school,
+                            isBoss = false,
+                            kind = NameplateKind.NPC
+                        )
+                    )
+                }
+            }
         }
 
         for (spawn in content.enemies) {
@@ -192,6 +235,24 @@ class SpiralWorldRenderer(
                 t = t,
                 scale = if (spawn.enemy.isBoss) 1.25f else 0.96f
             )
+            val dSq = (ex - state.playerX) * (ex - state.playerX) + (ez - state.playerZ) * (ez - state.playerZ)
+            if (dSq <= 24f * 24f) {
+                val headY = if (spawn.enemy.isBoss) 2.90f else 2.28f
+                projectToScreen(ex, headY, ez)?.let { (sx, sy) ->
+                    framePlates.add(
+                        ProjectedNameplate(
+                            id = "enemy_${spawn.spawnId}",
+                            label = spawn.enemy.name,
+                            subLabel = if (spawn.enemy.isBoss) "Boss • Rk.${spawn.enemy.rank}" else "Rk.${spawn.enemy.rank}",
+                            screenX = sx,
+                            screenY = sy,
+                            school = spawn.enemy.school,
+                            isBoss = spawn.enemy.isBoss,
+                            kind = NameplateKind.ENEMY
+                        )
+                    )
+                }
+            }
         }
 
         if (state.questBeaconActive) {
@@ -215,9 +276,27 @@ class SpiralWorldRenderer(
             school = state.playerSchool,
             appearance = state.playerAppearance,
             scale = 1.0f,
-            timeSec = t
+            timeSec = t,
+            equippedHatId = state.equippedHatId,
+            equippedRobeId = state.equippedRobeId,
+            equippedWandId = state.equippedWandId
         )
         HumanAvatar3D.drawCompanionPet(ctx, state.playerX, state.playerZ, state.playerYaw, state.equippedPetId, t)
+        projectToScreen(state.playerX, 2.38f, state.playerZ)?.let { (sx, sy) ->
+            framePlates.add(
+                ProjectedNameplate(
+                    id = "player_local",
+                    label = state.playerName,
+                    subLabel = state.playerSchool.displayName,
+                    screenX = sx,
+                    screenY = sy,
+                    school = state.playerSchool,
+                    isBoss = false,
+                    kind = NameplateKind.PLAYER
+                )
+            )
+        }
+        state.projectedNameplates = framePlates
 
         // 3. Enable smooth radial see-through cutout around the player for structures/pillars in front of camera
         playerWorldPos[0] = state.playerX
@@ -367,6 +446,8 @@ class SpiralWorldRenderer(
             state.duelAnimKind in listOf(SpellKind.DAMAGE, SpellKind.AOE_DAMAGE, SpellKind.DOT, SpellKind.DRAIN, SpellKind.TRAP, SpellKind.WEAKNESS)
         val victimRecoil = if (p in 0.62f..0.94f && targetIsDamaged) sin(((p - 0.62f) / 0.32f) * PI).toFloat() else 0f
 
+        val duelPlates = mutableListOf<ProjectedNameplate>()
+
         wizards.forEachIndexed { idx, wiz ->
             val (wx, wz) = wizardCoord(idx)
             val wyaw = 180f - wx * 9f
@@ -394,8 +475,26 @@ class SpiralWorldRenderer(
                 scale = if (wiz.isAlive) 1.0f else 0.80f,
                 timeSec = t,
                 castPose = if (isCasting) casterPose else 0f,
-                hitRecoil = if (isHit) victimRecoil else 0f
+                hitRecoil = if (isHit) victimRecoil else 0f,
+                equippedHatId = wiz.equippedHatId,
+                equippedRobeId = wiz.equippedRobeId,
+                equippedWandId = wiz.equippedWandId
             )
+            HumanAvatar3D.drawCompanionPet(ctx, wx, wz, wyaw, wiz.equippedPetId, t)
+            projectToScreen(wx, 2.38f, wz)?.let { (sx, sy) ->
+                duelPlates.add(
+                    ProjectedNameplate(
+                        id = "duel_wiz_${wiz.slotIndex}",
+                        label = wiz.wizardName,
+                        subLabel = wiz.school.displayName,
+                        screenX = sx,
+                        screenY = sy,
+                        school = wiz.school,
+                        isBoss = false,
+                        kind = if (idx == 0) NameplateKind.PLAYER else NameplateKind.TEAMMATE
+                    )
+                )
+            }
         }
 
         EnemyModels3D.drawEnemyModel(
@@ -411,6 +510,23 @@ class SpiralWorldRenderer(
             castPose = if (!state.duelAnimFromPlayer) casterPose else 0f,
             hitRecoil = if (state.duelAnimFromPlayer) victimRecoil else 0f
         )
+        val enemyTemplate = WorldData.enemyTemplates[state.duelEnemyId]
+        val enemyHeadY = if (state.duelEnemyIsBoss) 2.98f else 2.44f
+        projectToScreen(0f, enemyHeadY, enemyZ)?.let { (sx, sy) ->
+            duelPlates.add(
+                ProjectedNameplate(
+                    id = "duel_enemy",
+                    label = enemyTemplate?.name ?: "Enemy",
+                    subLabel = if (state.duelEnemyIsBoss) "Boss • Rk.${enemyTemplate?.rank ?: 1}" else "Rk.${enemyTemplate?.rank ?: 1}",
+                    screenX = sx,
+                    screenY = sy,
+                    school = es,
+                    isBoss = state.duelEnemyIsBoss,
+                    kind = NameplateKind.ENEMY
+                )
+            )
+        }
+        state.projectedNameplates = duelPlates
 
         if (state.duelAnimActive && p >= 0f) {
             val (cWizX, cWizZ) = coordForSlot(state.duelAnimCasterSlot)

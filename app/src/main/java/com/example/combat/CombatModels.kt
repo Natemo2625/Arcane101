@@ -88,7 +88,11 @@ data class TeammateUiState(
     val combatant: CombatantState,
     val appearance: com.example.model.WizardAppearance,
     val slotIndex: Int,
-    val hasSubmittedAction: Boolean = false
+    val hasSubmittedAction: Boolean = false,
+    val equippedHatId: String = "hat_apprentice",
+    val equippedRobeId: String = "robe_apprentice",
+    val equippedWandId: String = "wand_ember",
+    val equippedPetId: String = "pet_imp"
 )
 
 data class CastFxEvent(

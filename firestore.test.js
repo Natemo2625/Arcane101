@@ -162,7 +162,8 @@ test("Multi-wizard slots (/users/{uid}/wizards/{wid}) & AccountSettings (/users/
     aliceDb.collection("users").doc(ALICE_UID).collection("wizards").get()
   );
 
-  // Update pin, castle, placed furniture, and drop gear with high accuracyBonus (e.g. 76%)
+  // Update pin, castle, placed furniture, >50 quests, and drop gear with high accuracyBonus (e.g. 76%)
+  const manyQuests = Array.from({ length: 65 }, (_, i) => `quest_${i + 1}`);
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1").update({
       equippedHatId: "hat_wyrmcrest",
@@ -171,6 +172,7 @@ test("Multi-wizard slots (/users/{uid}/wizards/{wid}) & AccountSettings (/users/
       equippedPetId: "pet_star_dragon",
       equippedPinId: "pin_mastery_storm",
       equippedCastleId: "castle_wyrmspire_citadel",
+      completedQuestIds: manyQuests,
       ownedGearIds: ["hat_apprentice", "hat_wyrmcrest", "robe_eclipse_shroud", "wand_astral_eclipse", "pet_star_dragon"],
       ownedCastleIds: ["castle_dorm", "castle_wyrmspire_citadel"],
       ownedFurnitureIds: ["furn_rug", "furn_orrery"],
@@ -498,6 +500,10 @@ test("DuelBattle (/duel_battles): create, up to 3 joiners (4 max), rejecting 5th
       accuracyBonus: 5,
       damageBonusPercent: 10,
       slotIndex,
+      equippedHatId: "hat_spec_fire",
+      equippedRobeId: "robe_spec_fire",
+      equippedWandId: "wand_spec_fire",
+      equippedPetId: "pet_phoenix",
       skinToneIndex: 1,
       hairStyleIndex: 0,
       hairColorIndex: 1,

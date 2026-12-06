@@ -8,12 +8,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -64,12 +66,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,6 +91,8 @@ import com.example.ui.theme.AstralGold
 import com.example.ui.theme.HealthCrimson
 import com.example.ui.theme.LifeEmerald
 import com.example.ui.theme.ManaCyan
+import com.example.world3d.NameplateKind
+import com.example.world3d.ProjectedNameplate
 import com.example.world3d.SpiralWorldRenderer
 import com.example.world3d.WorldGameState
 import kotlinx.coroutines.delay
@@ -109,10 +115,27 @@ fun DuelCombatScreen(
     }
 
     var impactVisible by remember { mutableStateOf(false) }
+    var sidePopupVisible by remember { mutableStateOf(false) }
+    var nameplates by remember { mutableStateOf<List<ProjectedNameplate>>(emptyList()) }
     val latestFx = duel.lastFx
+
+    LaunchedEffect(worldState) {
+        while (true) {
+            withFrameNanos {
+                nameplates = worldState.projectedNameplates
+            }
+            delay(16L)
+        }
+    }
+
     LaunchedEffect(latestFx?.eventId) {
         impactVisible = false
-        val fx = latestFx ?: return@LaunchedEffect
+        val fx = latestFx
+        if (fx == null) {
+            sidePopupVisible = false
+            return@LaunchedEffect
+        }
+        sidePopupVisible = true
         val isProjectedStrike = !fx.fizzled && fx.spellKind in listOf(
             SpellKind.DAMAGE,
             SpellKind.AOE_DAMAGE,
@@ -123,8 +146,10 @@ fun DuelCombatScreen(
         )
         delay(if (isProjectedStrike) 640L else 180L)
         impactVisible = true
-        delay(680L)
+        delay(1250L)
         impactVisible = false
+        delay(220L)
+        sidePopupVisible = false
     }
 
     val enemyTargetImpact = impactVisible && latestFx != null && (
@@ -170,6 +195,11 @@ fun DuelCombatScreen(
                 )
         )
 
+        // Overhead 3D Projected Nameplates (Players, Teammates & Enemy)
+        if (nameplates.isNotEmpty() && duel.phase != DuelPhase.VICTORY && duel.phase != DuelPhase.DEFEAT) {
+            ProjectedNameplateOverlay(nameplates = nameplates)
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -194,43 +224,6 @@ fun DuelCombatScreen(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
-                }
-
-                val hasActiveTeammates = duel.teammates.count { it.userId != duel.player.id } >= 1
-                val timerSec = duel.turnSecondsRemaining
-                if (hasActiveTeammates &&
-                    timerSec != null &&
-                    (duel.phase == DuelPhase.PLANNING || duel.phase == DuelPhase.WAITING_TEAMMATES)
-                ) {
-                    val urgent = timerSec <= 10
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (urgent) HealthCrimson.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (urgent) Color.White.copy(alpha = 0.85f) else ManaCyan.copy(alpha = 0.75f)
-                        ),
-                        modifier = Modifier.testTag("turn_timer_badge")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.HourglassTop,
-                                contentDescription = "Turn timer",
-                                tint = if (urgent) Color.White else ManaCyan,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "${timerSec}s",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (urgent) Color.White else ManaCyan
-                            )
-                        }
-                    }
                 }
 
                 Column(
@@ -363,86 +356,12 @@ fun DuelCombatScreen(
                 }
             }
 
-            // CENTER: Animated Spell Banner & Hit Impact Callout
+            // LOWER-CENTER: Planning Prompt / Waiting Teammates Chip (keeps dead center clean for Turn Timer)
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val fx = duel.lastFx
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AnimatedVisibility(
-                        visible = fx != null,
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(180))
-                    ) {
-                        if (fx != null) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (fx.fizzled) MaterialTheme.colorScheme.error.copy(alpha = 0.9f)
-                                else fx.school.primaryColor.copy(alpha = 0.92f),
-                                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.65f))
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = if (fx.fizzled) "FIZZLE!" else fx.spellName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = fx.summaryText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = impactVisible && fx != null,
-                        enter = scaleIn(initialScale = 0.55f, animationSpec = tween(160)) + fadeIn(tween(120)),
-                        exit = scaleOut(targetScale = 1.15f, animationSpec = tween(200)) + fadeOut(tween(200))
-                    ) {
-                        if (fx != null) {
-                            val badgeLabel = when {
-                                fx.fizzled -> "FIZZLE!"
-                                fx.isHeal -> "+${fx.amount} HP!"
-                                fx.amount > 0 -> "-${fx.amount} HP!"
-                                fx.spellKind == SpellKind.BLADE -> "CHARM ACTIVE!"
-                                fx.spellKind == SpellKind.SHIELD -> "WARD RAISED!"
-                                fx.spellKind == SpellKind.TRAP -> "TRAP SET!"
-                                else -> "HEXED!"
-                            }
-                            val badgeColor = when {
-                                fx.fizzled -> MaterialTheme.colorScheme.error
-                                fx.isHeal -> LifeEmerald
-                                fx.amount > 0 -> HealthCrimson
-                                else -> AstralGold
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = badgeColor.copy(alpha = 0.96f),
-                                border = BorderStroke(2.dp, Color.White)
-                            ) {
-                                Text(
-                                    text = badgeLabel,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
                 val selectedIdx = duel.selectedHandIndex
                 if (duel.phase == DuelPhase.WAITING_TEAMMATES) {
                     val secSuffix = duel.turnSecondsRemaining?.let { " • Auto-pass ${it}s" } ?: ""
@@ -603,6 +522,125 @@ fun DuelCombatScreen(
                             onClick = { onSelectCard(idx) },
                             modifier = Modifier.testTag("hand_card_$idx")
                         )
+                    }
+                }
+            }
+        }
+
+        // DEAD-CENTER: 30-Second Turn Timer (visible in BOTH solo and multi-player duels)
+        val timerSec = duel.turnSecondsRemaining
+        if (timerSec != null &&
+            (duel.phase == DuelPhase.PLANNING || duel.phase == DuelPhase.WAITING_TEAMMATES)
+        ) {
+            val urgent = timerSec <= 10
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = if (urgent) HealthCrimson.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                border = BorderStroke(
+                    width = 2.dp,
+                    color = if (urgent) Color.White else ManaCyan.copy(alpha = 0.9f)
+                ),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .testTag("turn_timer_badge")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.HourglassTop,
+                        contentDescription = "Turn timer",
+                        tint = if (urgent) Color.White else ManaCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "${timerSec}s",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (urgent) Color.White else ManaCyan
+                    )
+                }
+            }
+        }
+
+        // RIGHT SIDE: Auto-Fading Battle Action & Impact Pop-ups (out of center view)
+        val fx = duel.lastFx
+        AnimatedVisibility(
+            visible = sidePopupVisible && fx != null,
+            enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = tween(200)) { it / 2 },
+            exit = fadeOut(tween(420)),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .safeDrawingPadding()
+                .padding(end = 16.dp)
+        ) {
+            if (fx != null) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .widthIn(max = 260.dp)
+                        .testTag("battle_side_popup")
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (fx.fizzled) MaterialTheme.colorScheme.error.copy(alpha = 0.92f)
+                        else fx.school.primaryColor.copy(alpha = 0.92f),
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                text = if (fx.fizzled) "FIZZLE!" else fx.spellName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = fx.summaryText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = impactVisible,
+                        enter = scaleIn(initialScale = 0.6f, animationSpec = tween(160)) + fadeIn(tween(120)),
+                        exit = scaleOut(targetScale = 1.12f, animationSpec = tween(220)) + fadeOut(tween(220))
+                    ) {
+                        val badgeLabel = when {
+                            fx.fizzled -> "FIZZLE!"
+                            fx.isHeal -> "+${fx.amount} HP!"
+                            fx.amount > 0 -> "-${fx.amount} HP!"
+                            fx.spellKind == SpellKind.BLADE -> "CHARM ACTIVE!"
+                            fx.spellKind == SpellKind.SHIELD -> "WARD RAISED!"
+                            fx.spellKind == SpellKind.TRAP -> "TRAP SET!"
+                            else -> "HEXED!"
+                        }
+                        val badgeColor = when {
+                            fx.fizzled -> MaterialTheme.colorScheme.error
+                            fx.isHeal -> LifeEmerald
+                            fx.amount > 0 -> HealthCrimson
+                            else -> AstralGold
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = badgeColor.copy(alpha = 0.96f),
+                            border = BorderStroke(2.dp, Color.White)
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1065,6 +1103,60 @@ private fun DuelSpellCard(
                     color = if (spell.isTreasureCard) AstralGold else spell.school.accentColor,
                     fontWeight = FontWeight.Bold
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun ProjectedNameplateOverlay(nameplates: List<ProjectedNameplate>) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val wPx = constraints.maxWidth.toFloat()
+        val hPx = constraints.maxHeight.toFloat()
+        nameplates.forEach { plate ->
+            val borderCol = when {
+                plate.isBoss -> AstralGold
+                plate.kind == NameplateKind.ENEMY -> HealthCrimson.copy(alpha = 0.85f)
+                plate.kind == NameplateKind.NPC -> AstralGold.copy(alpha = 0.85f)
+                plate.kind == NameplateKind.PLAYER -> LifeEmerald.copy(alpha = 0.85f)
+                else -> plate.school.accentColor.copy(alpha = 0.85f)
+            }
+            val titleCol = when {
+                plate.isBoss -> AstralGold
+                plate.kind == NameplateKind.ENEMY -> Color(0xFFFFB4B4)
+                plate.kind == NameplateKind.NPC -> AstralGold
+                plate.kind == NameplateKind.PLAYER -> LifeEmerald
+                else -> plate.school.accentColor
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, borderCol),
+                modifier = Modifier.graphicsLayer {
+                    translationX = (plate.screenX * wPx) - (size.width * 0.5f)
+                    translationY = (plate.screenY * hPx) - size.height
+                }
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = plate.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = titleCol,
+                        maxLines = 1
+                    )
+                    if (plate.subLabel.isNotBlank()) {
+                        Text(
+                            text = plate.subLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }

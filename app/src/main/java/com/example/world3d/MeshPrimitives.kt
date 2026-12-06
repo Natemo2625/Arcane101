@@ -76,15 +76,25 @@ class WorldRenderContext {
                 vec3 H = normalize(L + V);
 
                 float hemi = N.y * 0.5 + 0.5;
-                vec3 ambient = mix(vec3(0.24, 0.22, 0.34), vec3(0.46, 0.48, 0.62), hemi);
+                vec3 ambient = mix(vec3(0.22, 0.21, 0.34), vec3(0.48, 0.50, 0.64), hemi);
                 float diff = max(dot(N, L), 0.0);
-                float fillDiff = max(dot(N, normalize(vec3(-0.5, 0.4, -0.6))), 0.0) * 0.22;
-                float spec = pow(max(dot(N, H), 0.0), 26.0) * 0.28;
-                float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.18;
+                float fillDiff = max(dot(N, normalize(vec3(-0.55, 0.42, -0.65))), 0.0) * 0.26;
+                float bounceDiff = max(dot(N, vec3(0.0, -1.0, 0.0)), 0.0) * 0.12;
+                float spec = pow(max(dot(N, H), 0.001), 30.0) * 0.30;
+                float fresnel = pow(max(1.0 - max(dot(N, V), 0.0), 0.001), 3.2) * 0.20;
 
-                vec3 lit = uColor.rgb * (ambient + diff * 0.72 + fillDiff + uEmissive) + vec3(spec + fresnel);
+                // Subtle organic stone/fabric micro-variation from world coordinates
+                float grain = sin(vWorldPos.x * 4.2 + vWorldPos.z * 3.1) * cos(vWorldPos.y * 3.7 - vWorldPos.z * 2.4);
+                float surfaceMod = 1.0 + grain * 0.032;
+                float aoGround = mix(0.90, 1.0, clamp(vWorldPos.y * 0.85, 0.0, 1.0));
+
+                vec3 keyTint = vec3(1.04, 1.00, 0.94);
+                vec3 lit = uColor.rgb * surfaceMod * aoGround * (ambient + diff * 0.76 * keyTint + fillDiff + bounceDiff + uEmissive)
+                    + vec3(spec) * mix(vec3(0.92, 0.94, 1.0), keyTint, 0.65)
+                    + uColor.rgb * fresnel * 0.55 + vec3(fresnel * 0.16);
+
                 float vDepth = vClipPos.z;
-                float fogFactor = clamp((vDepth - 24.0) / 42.0, 0.0, 0.54);
+                float fogFactor = clamp((vDepth - 38.0) / 58.0, 0.0, 0.48);
                 float outAlpha = uColor.a;
 
                 if (uPlayerCutout.w > 0.0 && vClipPos.w > 0.01 && vWorldPos.y > 0.14) {
@@ -124,11 +134,11 @@ class WorldRenderContext {
         uCameraForwardLoc = GLES20.glGetUniformLocation(programId, "uCameraForward")
 
         boxMesh = createBoxMesh()
-        cylinderMesh = createTaperedCylinderMesh(20, 1.0f, 1.0f)
-        skirtMesh = createTaperedCylinderMesh(20, 0.56f, 1.0f)
-        coneMesh = createConeMesh(20)
-        sphereMesh = createSphereMesh(18, 12)
-        ringMesh = createRingMesh(36, 0.78f, 1.0f)
+        cylinderMesh = createTaperedCylinderMesh(24, 1.0f, 1.0f)
+        skirtMesh = createTaperedCylinderMesh(24, 0.56f, 1.0f)
+        coneMesh = createConeMesh(24)
+        sphereMesh = createSphereMesh(22, 14)
+        ringMesh = createRingMesh(40, 0.78f, 1.0f)
         diamondMesh = createDiamondMesh()
     }
 

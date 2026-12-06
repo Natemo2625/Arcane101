@@ -349,6 +349,9 @@ fun WizardSelectScreen(
                     WizardPreview3DCard(
                         school = school,
                         appearance = selectedWizard.appearance,
+                        hatId = selectedWizard.equippedHatId,
+                        robeId = selectedWizard.equippedRobeId,
+                        wandId = selectedWizard.equippedWandId,
                         petId = selectedWizard.equippedPetId,
                         badgeText = "${selectedWizard.wizardName} • Lvl ${selectedWizard.level} ${school.title}",
                         modifier = Modifier

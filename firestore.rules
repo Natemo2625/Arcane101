@@ -69,7 +69,7 @@ service cloud.firestore {
              isStringList(data.learnedSpellIds, 1, 150) &&
              isStringList(data.deckSpellIds, 1, 40) &&
              isStringList(data.treasureCards, 0, 50) &&
-             isStringList(data.completedQuestIds, 0, 50) &&
+             isStringList(data.completedQuestIds, 0, 150) &&
              (!('ownedGearIds' in data) || isStringList(data.ownedGearIds, 0, 150)) &&
              (!('ownedCastleIds' in data) || isStringList(data.ownedCastleIds, 0, 20)) &&
              (!('ownedFurnitureIds' in data) || isStringList(data.ownedFurnitureIds, 0, 60)) &&
