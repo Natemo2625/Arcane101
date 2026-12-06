@@ -648,7 +648,6 @@ class WizardViewModel(
                 )
                 syncActiveTurnTimer()
                 attachCoopBattleObserver(joined.id, enemyTemplate)
-                _bannerMessage.value = "Joined ${joined.hostName}'s Duel Circle (${joined.participantIds.size}/4)!"
             }.onFailure { err ->
                 _bannerMessage.value = err.localizedMessage ?: "Unable to join battle."
             }

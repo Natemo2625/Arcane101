@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
@@ -78,6 +77,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.combat.CombatantState
 import com.example.combat.DuelPhase
@@ -116,8 +116,11 @@ fun DuelCombatScreen(
 
     var impactVisible by remember { mutableStateOf(false) }
     var sidePopupVisible by remember { mutableStateOf(false) }
+    var joinLogPopupVisible by remember { mutableStateOf(false) }
+    var joinLogText by remember { mutableStateOf<String?>(null) }
     var nameplates by remember { mutableStateOf<List<ProjectedNameplate>>(emptyList()) }
     val latestFx = duel.lastFx
+    val topLog = duel.combatLog.firstOrNull()
 
     LaunchedEffect(worldState) {
         while (true) {
@@ -126,6 +129,21 @@ fun DuelCombatScreen(
             }
             delay(16L)
         }
+    }
+
+    LaunchedEffect(topLog, latestFx?.eventId) {
+        if (topLog.isNullOrBlank()) {
+            joinLogPopupVisible = false
+            return@LaunchedEffect
+        }
+        if (latestFx != null && topLog == latestFx.summaryText) {
+            joinLogPopupVisible = false
+            return@LaunchedEffect
+        }
+        joinLogText = topLog
+        joinLogPopupVisible = true
+        delay(2200L)
+        joinLogPopupVisible = false
     }
 
     LaunchedEffect(latestFx?.eventId) {
@@ -325,35 +343,6 @@ fun DuelCombatScreen(
                         }
                     }
                 }
-            } else if (duel.battleId != null && duel.phase == DuelPhase.PLANNING) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Start
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                        border = BorderStroke(1.dp, ManaCyan.copy(alpha = 0.55f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Groups,
-                                contentDescription = "Co-op Duel Open",
-                                tint = ManaCyan,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Open Duel Circle (1/4) • Up to 3 allies can join",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ManaCyan
-                            )
-                        }
-                    }
-                }
             }
 
             // LOWER-CENTER: Planning Prompt / Waiting Teammates Chip (keeps dead center clean for Turn Timer)
@@ -406,14 +395,12 @@ fun DuelCombatScreen(
                             }
                         }
                     }
-                } else if (duel.phase == DuelPhase.PLANNING) {
-                    val prompt = when {
-                        duel.discardMode -> "Discard Mode: Tap any card to discard it."
-                        selectedIdx != null -> {
-                            val card = duel.hand.getOrNull(selectedIdx)
-                            "Selected ${card?.name}. Tap card again or tap Enemy to cast!"
-                        }
-                        else -> duel.combatLog.firstOrNull() ?: "Select a card to cast."
+                } else if (duel.phase == DuelPhase.PLANNING && (duel.discardMode || selectedIdx != null)) {
+                    val prompt = if (duel.discardMode) {
+                        "Discard Mode: Tap any card to discard it."
+                    } else {
+                        val card = duel.hand.getOrNull(selectedIdx!!)
+                        "Selected ${card?.name}. Tap card again or tap Enemy to cast!"
                     }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -421,9 +408,9 @@ fun DuelCombatScreen(
                     ) {
                         Text(
                             text = prompt,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                         )
                     }
                 }
@@ -565,81 +552,117 @@ fun DuelCombatScreen(
             }
         }
 
-        // RIGHT SIDE: Auto-Fading Battle Action & Impact Pop-ups (out of center view)
+        // RIGHT SIDE: Auto-Fading Joined Battle & Action Pop-ups (compact, out of center view)
         val fx = duel.lastFx
-        AnimatedVisibility(
-            visible = sidePopupVisible && fx != null,
-            enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = tween(200)) { it / 2 },
-            exit = fadeOut(tween(420)),
+        val showSidePopups = duel.phase != DuelPhase.VICTORY && duel.phase != DuelPhase.DEFEAT
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .safeDrawingPadding()
-                .padding(end = 16.dp)
+                .padding(end = 10.dp)
+                .widthIn(max = 195.dp)
         ) {
-            if (fx != null) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .widthIn(max = 260.dp)
-                        .testTag("battle_side_popup")
+            AnimatedVisibility(
+                visible = showSidePopups && joinLogPopupVisible && !joinLogText.isNullOrBlank(),
+                enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = tween(200)) { it / 2 },
+                exit = fadeOut(tween(420))
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, ManaCyan.copy(alpha = 0.75f)),
+                    modifier = Modifier.testTag("joined_battle_side_popup")
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (fx.fizzled) MaterialTheme.colorScheme.error.copy(alpha = 0.92f)
-                        else fx.school.primaryColor.copy(alpha = 0.92f),
-                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.7f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.End
-                        ) {
-                            Text(
-                                text = if (fx.fizzled) "FIZZLE!" else fx.spellName,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = fx.summaryText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
-                            )
-                        }
-                    }
+                    Text(
+                        text = joinLogText.orEmpty(),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+            }
 
-                    AnimatedVisibility(
-                        visible = impactVisible,
-                        enter = scaleIn(initialScale = 0.6f, animationSpec = tween(160)) + fadeIn(tween(120)),
-                        exit = scaleOut(targetScale = 1.12f, animationSpec = tween(220)) + fadeOut(tween(220))
+            AnimatedVisibility(
+                visible = showSidePopups && sidePopupVisible && fx != null,
+                enter = fadeIn(tween(180)) + slideInHorizontally(animationSpec = tween(200)) { it / 2 },
+                exit = fadeOut(tween(420))
+            ) {
+                if (fx != null) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.testTag("battle_side_popup")
                     ) {
-                        val badgeLabel = when {
-                            fx.fizzled -> "FIZZLE!"
-                            fx.isHeal -> "+${fx.amount} HP!"
-                            fx.amount > 0 -> "-${fx.amount} HP!"
-                            fx.spellKind == SpellKind.BLADE -> "CHARM ACTIVE!"
-                            fx.spellKind == SpellKind.SHIELD -> "WARD RAISED!"
-                            fx.spellKind == SpellKind.TRAP -> "TRAP SET!"
-                            else -> "HEXED!"
-                        }
-                        val badgeColor = when {
-                            fx.fizzled -> MaterialTheme.colorScheme.error
-                            fx.isHeal -> LifeEmerald
-                            fx.amount > 0 -> HealthCrimson
-                            else -> AstralGold
-                        }
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = badgeColor.copy(alpha = 0.96f),
-                            border = BorderStroke(2.dp, Color.White)
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (fx.fizzled) MaterialTheme.colorScheme.error.copy(alpha = 0.90f)
+                            else fx.school.primaryColor.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f))
                         ) {
-                            Text(
-                                text = badgeLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Text(
+                                    text = if (fx.fizzled) "FIZZLE!" else fx.spellName,
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = fx.summaryText,
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 12.sp,
+                                    color = Color.White.copy(alpha = 0.95f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = impactVisible,
+                            enter = scaleIn(initialScale = 0.6f, animationSpec = tween(160)) + fadeIn(tween(120)),
+                            exit = scaleOut(targetScale = 1.12f, animationSpec = tween(220)) + fadeOut(tween(220))
+                        ) {
+                            val badgeLabel = when {
+                                fx.fizzled -> "FIZZLE!"
+                                fx.isHeal -> "+${fx.amount} HP!"
+                                fx.amount > 0 -> "-${fx.amount} HP!"
+                                fx.spellKind == SpellKind.BLADE -> "CHARM ACTIVE!"
+                                fx.spellKind == SpellKind.SHIELD -> "WARD RAISED!"
+                                fx.spellKind == SpellKind.TRAP -> "TRAP SET!"
+                                else -> "HEXED!"
+                            }
+                            val badgeColor = when {
+                                fx.fizzled -> MaterialTheme.colorScheme.error
+                                fx.isHeal -> LifeEmerald
+                                fx.amount > 0 -> HealthCrimson
+                                else -> AstralGold
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = badgeColor.copy(alpha = 0.95f),
+                                border = BorderStroke(1.5.dp, Color.White)
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 }
