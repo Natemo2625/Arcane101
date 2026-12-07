@@ -490,15 +490,22 @@ fun SpellbookScreen(
                 }
 
                 5 -> {
+                    val activeMain = SpellCatalog.activeMainQuest(wizard.completedQuestIds)
+                    val completedSet = wizard.completedQuestIds.toSet()
+                    val unlockedIds = SpellCatalog.unlockedIncompleteQuests(
+                        completedQuestIds = wizard.completedQuestIds,
+                        school = wizard.magicSchool,
+                        level = wizard.level.toInt()
+                    ).map { it.id }.toSet()
                     val visibleQuests = SpellCatalog.quests.filter { q ->
-                        !q.isOptionalSpellQuest ||
-                            wizard.completedQuestIds.contains(q.id) ||
-                            (q.requiredSchool == wizard.magicSchool && wizard.level >= q.requiredLevel)
+                        completedSet.contains(q.id) || unlockedIds.contains(q.id)
                     }
-                    val activeTracked = trackedQuestId
-                        ?: visibleQuests.firstOrNull { !wizard.completedQuestIds.contains(it.id) }?.id
+                    val lockedMainCount = SpellCatalog.mainStoryQuests()
+                        .count { !completedSet.contains(it.id) && it.id != activeMain?.id }
+                    val activeTracked = trackedQuestId?.takeIf { unlockedIds.contains(it) }
+                        ?: visibleQuests.firstOrNull { !completedSet.contains(it.id) }?.id
                     items(visibleQuests, key = { it.id }) { quest ->
-                        val done = wizard.completedQuestIds.contains(quest.id)
+                        val done = completedSet.contains(quest.id)
                         val isTracked = !done && quest.id == activeTracked
                         Card(
                             shape = RoundedCornerShape(14.dp),
@@ -526,6 +533,13 @@ fun SpellbookScreen(
                                             fontWeight = FontWeight.Bold,
                                             color = ManaCyan
                                         )
+                                    } else if (!done) {
+                                        Text(
+                                            text = "ACTIVE MAIN STORY QUEST",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AstralGold
+                                        )
                                     }
                                     Text(
                                         text = quest.title,
@@ -546,6 +560,43 @@ fun SpellbookScreen(
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
                                         Text(if (isTracked) "Tracking" else "Track")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (lockedMainCount > 0) {
+                        item(key = "locked_main_quests_notice") {
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                                modifier = Modifier.testTag("locked_main_quests_notice")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = "Locked Storyline Quests",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Future Main Quests Locked ($lockedMainCount remaining)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Main storyline quests must be completed in order. Complete \"${activeMain?.title ?: "your active quest"}\" to unlock the next chapter.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }

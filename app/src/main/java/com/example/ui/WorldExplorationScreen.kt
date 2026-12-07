@@ -180,11 +180,11 @@ fun WorldExplorationScreen(
     var nameplates by remember { mutableStateOf<List<ProjectedNameplate>>(emptyList()) }
 
     val incompleteQuests = remember(wizard.completedQuestIds, wizard.magicSchool, wizard.level) {
-        SpellCatalog.quests.filter { q ->
-            !wizard.completedQuestIds.contains(q.id) &&
-                (!q.isOptionalSpellQuest ||
-                    (q.requiredSchool == wizard.magicSchool && wizard.level >= q.requiredLevel))
-        }
+        SpellCatalog.unlockedIncompleteQuests(
+            completedQuestIds = wizard.completedQuestIds,
+            school = wizard.magicSchool,
+            level = wizard.level.toInt()
+        )
     }
     val activeQuest: QuestDef? = remember(incompleteQuests, trackedQuestId) {
         incompleteQuests.firstOrNull { it.id == trackedQuestId } ?: incompleteQuests.firstOrNull()

@@ -1283,4 +1283,36 @@ object SpellCatalog {
             isOptionalSpellQuest = true
         )
     )
+
+    fun mainStoryQuests(): List<QuestDef> = quests.filter { !it.isOptionalSpellQuest }
+
+    fun activeMainQuest(completedQuestIds: List<String>): QuestDef? =
+        mainStoryQuests().firstOrNull { !completedQuestIds.contains(it.id) }
+
+    fun isQuestUnlocked(
+        quest: QuestDef,
+        completedQuestIds: List<String>,
+        school: MagicSchool,
+        level: Int
+    ): Boolean {
+        if (completedQuestIds.contains(quest.id)) return false
+        return if (quest.isOptionalSpellQuest) {
+            quest.requiredSchool == school && level >= quest.requiredLevel
+        } else {
+            activeMainQuest(completedQuestIds)?.id == quest.id
+        }
+    }
+
+    fun unlockedIncompleteQuests(
+        completedQuestIds: List<String>,
+        school: MagicSchool,
+        level: Int
+    ): List<QuestDef> = quests.filter { q ->
+        isQuestUnlocked(
+            quest = q,
+            completedQuestIds = completedQuestIds,
+            school = school,
+            level = level
+        )
+    }
 }

@@ -19,6 +19,7 @@ import com.example.model.FurnitureItem
 import com.example.model.GearItem
 import com.example.model.GearSlot
 import com.example.model.MagicSchool
+import com.example.model.QuestDef
 import com.example.model.SpiralZone
 import com.example.model.SpellCatalog
 import com.example.model.SpellDef
@@ -1509,31 +1510,57 @@ class WizardViewModel(
         var questBonusGold = 0L
         var questBonusXp = 0L
         val bannerParts = mutableListOf<String>()
+        val completedThisTurn = mutableListOf<String>()
 
-        SpellCatalog.quests.forEach { q ->
-            val meetsSchool = q.requiredSchool == null || q.requiredSchool == save.magicSchool
-            val meetsLevel = newLevel >= q.requiredLevel.toLong()
-            if (q.requiredEnemyId == duel.enemyTemplate.id &&
-                meetsSchool &&
-                meetsLevel &&
-                !nextQuests.contains(q.id) &&
-                nextQuests.size < 150
-            ) {
-                nextQuests.add(q.id)
-                questBonusGold += q.rewardGold
-                questBonusXp += q.rewardXp
-                if (q.rewardTcId != null && nextTreasure.size < 50) nextTreasure.add(q.rewardTcId)
-                val bonusSpellId = q.rewardSpellId
-                if (bonusSpellId != null && !nextLearned.contains(bonusSpellId) && nextLearned.size < 100) {
-                    nextLearned.add(bonusSpellId)
-                    unlockedSpellNames.add(SpellCatalog.getSpell(bonusSpellId).name)
-                }
-                val bonusFurnId = q.rewardFurnitureId
-                if (bonusFurnId != null && nextFurniture.size < 60) {
-                    nextFurniture.add(bonusFurnId)
-                    bannerParts.add("Quest Housing Trophy: ${SpellCatalog.getFurniture(bonusFurnId).name}")
+        fun awardQuest(q: QuestDef) {
+            nextQuests.add(q.id)
+            completedThisTurn.add(q.id)
+            questBonusGold += q.rewardGold
+            questBonusXp += q.rewardXp
+            if (q.rewardTcId != null && nextTreasure.size < 50) nextTreasure.add(q.rewardTcId)
+            val bonusSpellId = q.rewardSpellId
+            if (bonusSpellId != null && !nextLearned.contains(bonusSpellId) && nextLearned.size < 100) {
+                nextLearned.add(bonusSpellId)
+                unlockedSpellNames.add(SpellCatalog.getSpell(bonusSpellId).name)
+            }
+            val bonusFurnId = q.rewardFurnitureId
+            if (bonusFurnId != null && nextFurniture.size < 60) {
+                nextFurniture.add(bonusFurnId)
+                bannerParts.add("Quest Housing Trophy: ${SpellCatalog.getFurniture(bonusFurnId).name}")
+            }
+        }
+
+        // Main storyline quests must be completed strictly in order:
+        // beating a stronger/later quest enemy early (solo or carried) never completes future main quests.
+        val activeMain = SpellCatalog.activeMainQuest(save.completedQuestIds)
+        if (activeMain != null &&
+            activeMain.requiredEnemyId == duel.enemyTemplate.id &&
+            (activeMain.requiredSchool == null || activeMain.requiredSchool == save.magicSchool) &&
+            save.level >= activeMain.requiredLevel.toLong() &&
+            !nextQuests.contains(activeMain.id) &&
+            nextQuests.size < 150
+        ) {
+            awardQuest(activeMain)
+        }
+
+        // Optional school-matched spell quests only complete once already unlocked at the player's pre-battle level.
+        SpellCatalog.quests
+            .filter { it.isOptionalSpellQuest }
+            .forEach { q ->
+                val meetsSchool = q.requiredSchool == null || q.requiredSchool == save.magicSchool
+                val meetsLevel = save.level >= q.requiredLevel.toLong()
+                if (q.requiredEnemyId == duel.enemyTemplate.id &&
+                    meetsSchool &&
+                    meetsLevel &&
+                    !nextQuests.contains(q.id) &&
+                    nextQuests.size < 150
+                ) {
+                    awardQuest(q)
                 }
             }
+
+        if (_trackedQuestId.value != null && completedThisTurn.contains(_trackedQuestId.value)) {
+            _trackedQuestId.value = null
         }
 
         val nextOwnedGear = (save.ownedGearIds + listOf(
