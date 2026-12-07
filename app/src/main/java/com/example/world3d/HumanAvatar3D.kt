@@ -35,6 +35,10 @@ object HumanAvatar3D {
             "robe_spec_myth" -> RobeVisualStyle(0.76f, 0.56f, 0.18f, 0.26f, 0.48f, 0.86f, 3, 0.45f)
             "robe_spec_life" -> RobeVisualStyle(0.14f, 0.58f, 0.30f, 0.96f, 0.84f, 0.30f, 2, 0.42f)
             "robe_spec_death" -> RobeVisualStyle(0.16f, 0.15f, 0.24f, 0.68f, 0.28f, 0.96f, 1, 0.48f)
+            "robe_bazaar_ember" -> RobeVisualStyle(0.76f, 0.24f, 0.14f, 0.96f, 0.68f, 0.22f, 1, 0.24f)
+            "robe_bazaar_verdant" -> RobeVisualStyle(0.18f, 0.52f, 0.28f, 0.92f, 0.80f, 0.34f, 2, 0.24f)
+            "robe_relic_glacier" -> RobeVisualStyle(0.24f, 0.60f, 0.94f, 0.86f, 0.98f, 1.0f, 3, 0.56f)
+            "robe_relic_lich" -> RobeVisualStyle(0.14f, 0.12f, 0.24f, 0.78f, 0.30f, 1.0f, 1, 0.56f)
             "robe_spec_balance" -> RobeVisualStyle(0.78f, 0.60f, 0.28f, 0.20f, 0.42f, 0.78f, 3, 0.44f)
             else -> RobeVisualStyle(school.r, school.g, school.b, trim.r, trim.g, trim.b, 0, 0.12f)
         }
@@ -497,8 +501,8 @@ object HumanAvatar3D {
             "wand_frost", "wand_spec_ice" -> Triple(0.58f, 0.84f, 0.98f)
             "wand_jade", "wand_spec_life" -> Triple(0.30f, 0.44f, 0.20f)
             "wand_eclipse", "wand_spec_death", "wand_astral_eclipse" -> Triple(0.22f, 0.16f, 0.34f)
-            "wand_starforged", "wand_spec_myth", "wand_spec_balance", "wand_aether_scepter" -> Triple(0.84f, 0.66f, 0.22f)
-            "wand_tidecaller", "wand_spec_storm", "wand_skyiron" -> Triple(0.22f, 0.34f, 0.62f)
+            "wand_starforged", "wand_spec_myth", "wand_spec_balance", "wand_aether_scepter", "wand_relic_zenith" -> Triple(0.84f, 0.66f, 0.22f)
+            "wand_tidecaller", "wand_spec_storm", "wand_skyiron", "wand_bazaar_storm", "wand_relic_tempest" -> Triple(0.22f, 0.34f, 0.62f)
             else -> Triple(0.42f, 0.26f, 0.14f)
         }
 
@@ -512,7 +516,7 @@ object HumanAvatar3D {
         )
 
         when (wandId) {
-            "wand_tidecaller", "wand_spec_storm", "wand_skyiron" -> {
+            "wand_tidecaller", "wand_spec_storm", "wand_skyiron", "wand_bazaar_storm", "wand_relic_tempest" -> {
                 // Winged Trident / Sky-Lance Spearhead
                 ctx.drawLocal(
                     ctx.boxMesh, x, 0f, z, yaw, scale,
@@ -526,7 +530,7 @@ object HumanAvatar3D {
                     sx = 0.07f * gemScale, sy = 0.34f * gemScale, sz = 0.07f * gemScale,
                     r = 0.98f, g = 0.88f, b = 0.28f, emissive = 0.90f
                 )
-                if (wandId == "wand_tidecaller" || wandId == "wand_spec_storm") {
+                if (wandId == "wand_tidecaller" || wandId == "wand_spec_storm" || wandId == "wand_relic_tempest") {
                     for (s in listOf(-1f, 1f)) {
                         ctx.drawLocal(
                             ctx.coneMesh, x, 0f, z, yaw, scale,
@@ -597,7 +601,7 @@ object HumanAvatar3D {
                     r = 0.96f, g = 0.45f, b = 1.0f, emissive = 0.94f
                 )
             }
-            "wand_starforged", "wand_aether_scepter", "wand_spec_balance" -> {
+            "wand_starforged", "wand_aether_scepter", "wand_spec_balance", "wand_relic_zenith" -> {
                 // Spinning Astrolabe / Sun Khopesh Scepter
                 ctx.drawLocal(
                     ctx.ringMesh, x, 0f, z, yaw, scale,
@@ -655,7 +659,13 @@ object HumanAvatar3D {
         timeSec: Float
     ) {
         when (hatId) {
-            "hat_frostguard", "hat_spec_ice" -> {
+            "hat_bazaar_mage" -> {
+                // Spellweave Brim Hat with glowing astral ribbon
+                ctx.drawLocal(ctx.cylinderMesh, x, 0f, z, yaw, scale, 0f, headY + 0.20f, headZ, 0.50f, 0.055f, 0.50f, r = 0.22f, g = 0.26f, b = 0.48f)
+                ctx.drawLocal(ctx.cylinderMesh, x, 0f, z, yaw, scale, 0f, headY + 0.26f, headZ, 0.26f, 0.07f, 0.26f, r = 0.36f, g = 0.86f, b = 1.0f, emissive = 0.65f)
+                ctx.drawLocal(ctx.coneMesh, x, 0f, z, yaw, scale, 0f, headY + 0.55f, headZ - 0.03f, 0.27f, 0.60f, 0.27f, rotX = -10f, r = 0.28f, g = 0.34f, b = 0.62f)
+            }
+            "hat_frostguard", "hat_bazaar_frost", "hat_spec_ice" -> {
                 // Nordic Horned Permafrost Battlehelm
                 ctx.drawLocal(ctx.cylinderMesh, x, 0f, z, yaw, scale, 0f, headY + 0.14f, headZ, 0.28f, 0.18f, 0.28f, r = 0.36f, g = 0.66f, b = 0.92f)
                 ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, 0f, headY + 0.26f, headZ + 0.18f, 0.08f, 0.14f, 0.06f, r = 0.45f, g = 0.95f, b = 1.0f, emissive = 0.9f)
@@ -671,7 +681,7 @@ object HumanAvatar3D {
                 }
                 ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, 0f, headY + 0.22f, headZ + 0.22f, 0.06f, 0.10f, 0.05f, r = 0.78f, g = 0.34f, b = 1.0f, emissive = 0.92f)
             }
-            "hat_emberforge", "hat_spec_fire" -> {
+            "hat_emberforge", "hat_spec_fire", "hat_relic_helios" -> {
                 // Pyresteel / Helios Sun-Plume Warhelm
                 ctx.drawLocal(ctx.cylinderMesh, x, 0f, z, yaw, scale, 0f, headY + 0.16f, headZ, 0.28f, 0.18f, 0.28f, r = 0.28f, g = 0.14f, b = 0.14f)
                 ctx.drawLocal(ctx.boxMesh, x, 0f, z, yaw, scale, 0f, headY + 0.30f, headZ - 0.02f, 0.08f, 0.26f, 0.38f, r = 1.0f, g = 0.48f, b = 0.12f, emissive = 0.85f)
@@ -685,7 +695,7 @@ object HumanAvatar3D {
                 }
                 ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, 0f, headY + 0.28f, headZ + 0.18f, 0.07f, 0.14f, 0.05f, r = 0.45f, g = 0.92f, b = 1.0f, emissive = 0.92f)
             }
-            "hat_boreal", "hat_boreal_crown", "hat_celestial", "hat_wyrmcrest", "hat_spec_myth" -> {
+            "hat_boreal", "hat_boreal_crown", "hat_celestial", "hat_wyrmcrest", "hat_spec_myth", "hat_relic_chronos" -> {
                 // Floating Spire Crown & Crystal Diadem
                 ctx.drawLocal(ctx.ringMesh, x, 0f, z, yaw, scale, 0f, headY + 0.18f, headZ, 0.28f, 1f, 0.28f, r = 0.98f, g = 0.82f, b = 0.26f, emissive = 0.65f)
                 for (i in 0..3) {
@@ -822,6 +832,18 @@ object HumanAvatar3D {
                     )
                     ctx.drawLocal(ctx.sphereMesh, px, bob + 0.26f, pz, playerYaw, 1f, s * 0.07f, 0f, 0.16f, 0.045f, 0.045f, 0.03f, r = 0.45f, g = 0.95f, b = 1.0f, emissive = 0.95f)
                 }
+            }
+            "pet_bazaar_shade" -> {
+                ctx.drawLocal(ctx.sphereMesh, px, bob + 0.08f, pz, playerYaw, 1f, 0f, 0f, 0f, 0.20f, 0.24f, 0.20f, r = 0.24f, g = 0.16f, b = 0.40f, emissive = 0.45f)
+                for (s in listOf(-1f, 1f)) {
+                    ctx.drawLocal(ctx.coneMesh, px, bob + 0.30f, pz, playerYaw, 1f, s * 0.08f, 0f, 0f, 0.05f, 0.14f, 0.05f, rotZ = -s * 16f, r = 0.76f, g = 0.34f, b = 1.0f, emissive = 0.85f)
+                }
+                ctx.drawLocal(ctx.ringMesh, px, bob + 0.08f, pz, -t * 110f, 1f, 0f, 0f, 0f, 0.34f, 1f, 0.34f, r = 0.72f, g = 0.30f, b = 0.98f, emissive = 0.65f)
+            }
+            "pet_relic_sylvan" -> {
+                ctx.drawLocal(ctx.sphereMesh, px, bob + 0.08f, pz, playerYaw, 1f, 0f, 0f, 0f, 0.20f, 0.22f, 0.20f, r = 0.18f, g = 0.78f, b = 0.38f, emissive = 0.45f)
+                ctx.drawLocal(ctx.coneMesh, px, bob + 0.28f, pz, t * 70f, 1f, 0f, 0f, 0f, 0.14f, 0.18f, 0.14f, r = 0.34f, g = 0.96f, b = 0.52f, emissive = 0.65f)
+                ctx.drawLocal(ctx.ringMesh, px, bob + 0.08f, pz, t * 130f, 1f, 0f, 0f, 0f, 0.36f, 1f, 0.36f, r = 0.98f, g = 0.84f, b = 0.30f, emissive = 0.75f)
             }
             else -> {
                 ctx.drawLocal(ctx.sphereMesh, px, bob, pz, playerYaw, 1f, 0f, 0f, 0f, 0.20f, 0.24f, 0.20f, r = 0.95f, g = 0.36f, b = 0.18f, emissive = 0.35f)

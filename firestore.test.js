@@ -525,6 +525,18 @@ test("DuelBattle (/duel_battles): create, up to 3 joiners (4 max), rejecting 5th
       enemyRegularPips: 1,
       enemyPowerPips: 0,
       enemyEffects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+      enemies: [{
+        slotIndex: 0,
+        enemyId: "lost_soul",
+        name: "Gloom Wraith",
+        school: "DEATH",
+        isBoss: false,
+        hp: 350,
+        maxHp: 350,
+        regularPips: 1,
+        powerPips: 0,
+        effects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+      }],
       round: 1,
       status: "active",
       joinable: true,
@@ -549,11 +561,37 @@ test("DuelBattle (/duel_battles): create, up to 3 joiners (4 max), rejecting 5th
   );
   await assertFails(bobDb.collection("duel_battles").get());
 
-  // Join #1 (Bob -> 2/4), Join #2 (Charlie -> 3/4), Join #3 (Dana -> 4/4, joinable=false)
+  // Join #1 (Bob -> 2/4 adds reinforcement enemy), Join #2 (Charlie -> 3/4), Join #3 (Dana -> 4/4, joinable=false)
   await assertSucceeds(
     bobDb.collection("duel_battles").doc("battle_1").update({
       participantIds: [ALICE_UID, BOB_UID],
       [`players.${BOB_UID}`]: playerSlot(BOB_UID, "Frostweaver", "ICE", 1),
+      enemies: [
+        {
+          slotIndex: 0,
+          enemyId: "lost_soul",
+          name: "Gloom Wraith",
+          school: "DEATH",
+          isBoss: false,
+          hp: 350,
+          maxHp: 350,
+          regularPips: 1,
+          powerPips: 0,
+          effects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+        },
+        {
+          slotIndex: 1,
+          enemyId: "lost_soul",
+          name: "Gloom Wraith",
+          school: "DEATH",
+          isBoss: false,
+          hp: 350,
+          maxHp: 350,
+          regularPips: 1,
+          powerPips: 0,
+          effects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+        },
+      ],
       joinable: true,
       combatLog: ["Frostweaver joined!", "Vespera entered the Duel Circle!"],
       updatedAt: new Date(Date.now() - 1500),
@@ -611,6 +649,32 @@ test("DuelBattle (/duel_battles): create, up to 3 joiners (4 max), rejecting 5th
   await assertSucceeds(
     aliceDb.collection("duel_battles").doc("battle_1").update({
       enemyHp: 0,
+      enemies: [
+        {
+          slotIndex: 0,
+          enemyId: "lost_soul",
+          name: "Gloom Wraith",
+          school: "DEATH",
+          isBoss: false,
+          hp: 0,
+          maxHp: 350,
+          regularPips: 1,
+          powerPips: 0,
+          effects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+        },
+        {
+          slotIndex: 1,
+          enemyId: "lost_soul",
+          name: "Gloom Wraith",
+          school: "DEATH",
+          isBoss: false,
+          hp: 0,
+          maxHp: 350,
+          regularPips: 1,
+          powerPips: 0,
+          effects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+        },
+      ],
       status: "victory",
       joinable: false,
       round: 2,

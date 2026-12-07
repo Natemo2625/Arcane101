@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bolt
@@ -160,6 +161,7 @@ fun WorldExplorationScreen(
     var showSpellTrainer by remember { mutableStateOf(false) }
     var trainerSchool by remember(wizard.magicSchool) { mutableStateOf(wizard.magicSchool) }
     var shopSlotFilter by remember { mutableStateOf<GearSlot?>(null) }
+    var shopItemSpellsOnly by remember { mutableStateOf(false) }
     var draftAppearance by remember(wizard.appearance) { mutableStateOf(wizard.appearance) }
 
     val joinableBattles = remember(openBattlesState, wizard.userId) {
@@ -1187,6 +1189,21 @@ fun WorldExplorationScreen(
                                         label = { Text("All") }
                                     )
                                 }
+                                item {
+                                    FilterChip(
+                                        selected = shopItemSpellsOnly,
+                                        onClick = { shopItemSpellsOnly = !shopItemSpellsOnly },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.AutoAwesome,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        },
+                                        label = { Text("Item Spells") },
+                                        modifier = Modifier.testTag("bazaar_item_spells_filter")
+                                    )
+                                }
                                 items(GearSlot.entries) { slot ->
                                     FilterChip(
                                         selected = shopSlotFilter == slot,
@@ -1195,7 +1212,10 @@ fun WorldExplorationScreen(
                                     )
                                 }
                             }
-                            val filteredGear = SpellCatalog.gearCatalog.filter { shopSlotFilter == null || it.slot == shopSlotFilter }
+                            val filteredGear = SpellCatalog.gearCatalog.filter {
+                                (shopSlotFilter == null || it.slot == shopSlotFilter) &&
+                                    (!shopItemSpellsOnly || it.grantedSpellIds.isNotEmpty())
+                            }
                             LazyColumn(
                                 modifier = Modifier.heightIn(max = 215.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1419,6 +1439,40 @@ fun GearShopItemCard(
                     Text(gear.rarity.label, style = MaterialTheme.typography.labelSmall, color = rarityColor)
                 }
                 Text(gear.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (gear.grantedSpellIds.isNotEmpty()) {
+                    val grantedSummary = gear.grantedSpellIds
+                        .groupingBy { it }
+                        .eachCount()
+                        .entries
+                        .joinToString(" • ") { (spellId, qty) ->
+                            val s = SpellCatalog.getSpell(spellId)
+                            if (qty > 1) "${s.name} x$qty" else s.name
+                        }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = ManaCyan.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, ManaCyan.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.AutoAwesome,
+                                contentDescription = "Gear-exclusive spell",
+                                tint = ManaCyan,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Grants Item Spells: $grantedSummary",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ManaCyan,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
                 if (isSameSchoolPinBlocked) {
                     Text(
                         text = "Locked: Cannot buy or equip a Mastery Pin of your own school.",
@@ -1426,7 +1480,11 @@ fun GearShopItemCard(
                         color = HealthCrimson
                     )
                 } else if (gear.isDropOnly && !isOwned && gear.dropSourceHint.isNotBlank()) {
-                    Text(gear.dropSourceHint, style = MaterialTheme.typography.labelSmall, color = AstralGold)
+                    Text(
+                        text = "Drop Relic • ${gear.dropSourceHint}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AstralGold
+                    )
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))

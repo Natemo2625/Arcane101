@@ -54,6 +54,7 @@ data class CombatantState(
     val schoolDamageBonuses: Map<MagicSchool, Int> = emptyMap(),
     val isPlayer: Boolean = false,
     val isBoss: Boolean = false,
+    val templateId: String = "",
     val blades: List<BladeEffect> = emptyList(),
     val traps: List<TrapEffect> = emptyList(),
     val shields: List<ShieldEffect> = emptyList(),

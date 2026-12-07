@@ -326,8 +326,9 @@ object WorldData {
             goldReward = 410,
             tcDropId = "tc_dragon_ember",
             gearDrops = listOf(
-                EnemyGearDrop("robe_obsidian_plate", 46),
-                EnemyGearDrop("wand_obsidian", 24)
+                EnemyGearDrop("robe_obsidian_plate", 34),
+                EnemyGearDrop("hat_relic_helios", 24),
+                EnemyGearDrop("wand_obsidian", 20)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_obsidian_throne", 28))
         ),
@@ -359,8 +360,9 @@ object WorldData {
             goldReward = 520,
             tcDropId = "tc_frost_giant",
             gearDrops = listOf(
-                EnemyGearDrop("hat_boreal_crown", 42),
-                EnemyGearDrop("pet_frost_spirit", 30)
+                EnemyGearDrop("hat_boreal_crown", 30),
+                EnemyGearDrop("robe_relic_glacier", 24),
+                EnemyGearDrop("pet_frost_spirit", 24)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_frost_statue", 32)),
             castleDrops = listOf(EnemyBonusDrop("castle_clockwork_bastion", 3))
@@ -415,7 +417,8 @@ object WorldData {
             tcDropId = "tc_satyr",
             gearDrops = listOf(
                 EnemyGearDrop("hat_spec_life", 16),
-                EnemyGearDrop("wand_jade", 22)
+                EnemyGearDrop("wand_jade", 22),
+                EnemyGearDrop("pet_relic_sylvan", 14)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_moss_shrine", 25))
         ),
@@ -432,7 +435,8 @@ object WorldData {
             tcDropId = "tc_gnomes",
             gearDrops = listOf(
                 EnemyGearDrop("robe_spec_life", 24),
-                EnemyGearDrop("wand_spec_life", 22)
+                EnemyGearDrop("wand_spec_life", 22),
+                EnemyGearDrop("pet_relic_sylvan", 24)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_moss_shrine", 34), EnemyBonusDrop("furn_life_fountain", 20))
         ),
@@ -465,7 +469,8 @@ object WorldData {
             tcDropId = "tc_judgment",
             gearDrops = listOf(
                 EnemyGearDrop("robe_spec_balance", 26),
-                EnemyGearDrop("wand_spec_balance", 24)
+                EnemyGearDrop("wand_spec_balance", 24),
+                EnemyGearDrop("wand_relic_zenith", 22)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_pharaoh_urn", 35), EnemyBonusDrop("furn_throne", 18))
         ),
@@ -481,7 +486,8 @@ object WorldData {
             tcDropId = "tc_feint",
             gearDrops = listOf(
                 EnemyGearDrop("hat_spec_myth", 18),
-                EnemyGearDrop("pet_enchanted", 20)
+                EnemyGearDrop("pet_enchanted", 20),
+                EnemyGearDrop("hat_relic_chronos", 14)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_orrery", 26))
         ),
@@ -498,6 +504,7 @@ object WorldData {
             tcDropId = "tc_sun_serpent",
             gearDrops = listOf(
                 EnemyGearDrop("wand_spec_myth", 28),
+                EnemyGearDrop("hat_relic_chronos", 22),
                 EnemyGearDrop("wand_spec_fire", 20),
                 EnemyGearDrop("pet_brass_owl", 22)
             ),
@@ -516,7 +523,8 @@ object WorldData {
             tcDropId = "tc_vampire",
             gearDrops = listOf(
                 EnemyGearDrop("hat_spec_death", 18),
-                EnemyGearDrop("hat_wyrmcrest", 16)
+                EnemyGearDrop("hat_wyrmcrest", 16),
+                EnemyGearDrop("robe_relic_lich", 14)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_alchemy_table", 25))
         ),
@@ -533,7 +541,8 @@ object WorldData {
             tcDropId = "tc_scarecrow",
             gearDrops = listOf(
                 EnemyGearDrop("wand_spec_death", 28),
-                EnemyGearDrop("robe_spec_death", 24)
+                EnemyGearDrop("robe_spec_death", 24),
+                EnemyGearDrop("robe_relic_lich", 24)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_dragon_statue", 35)),
             castleDrops = listOf(EnemyBonusDrop("castle_wyrmspire_citadel", 4))
@@ -550,7 +559,8 @@ object WorldData {
             tcDropId = "tc_kraken",
             gearDrops = listOf(
                 EnemyGearDrop("hat_spec_storm", 18),
-                EnemyGearDrop("wand_tidecaller", 20)
+                EnemyGearDrop("wand_tidecaller", 20),
+                EnemyGearDrop("wand_relic_tempest", 16)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_storm_coil", 26))
         ),
@@ -567,7 +577,8 @@ object WorldData {
             tcDropId = "tc_storm_owl",
             gearDrops = listOf(
                 EnemyGearDrop("wand_spec_storm", 30),
-                EnemyGearDrop("robe_spec_storm", 24)
+                EnemyGearDrop("robe_spec_storm", 24),
+                EnemyGearDrop("wand_relic_tempest", 24)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_storm_coil", 38)),
             castleDrops = listOf(EnemyBonusDrop("castle_abyssal_palace", 4))
@@ -601,7 +612,8 @@ object WorldData {
             tcDropId = "tc_frost_giant",
             gearDrops = listOf(
                 EnemyGearDrop("robe_aether_vestment", 28),
-                EnemyGearDrop("robe_spec_ice", 26)
+                EnemyGearDrop("robe_spec_ice", 26),
+                EnemyGearDrop("robe_relic_glacier", 22)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_aether_altar", 32)),
             castleDrops = listOf(EnemyBonusDrop("castle_aether_sanctuary", 3))
@@ -618,9 +630,10 @@ object WorldData {
             goldReward = 2650,
             tcDropId = "tc_storm_owl",
             gearDrops = listOf(
-                EnemyGearDrop("wand_aether_scepter", 32),
-                EnemyGearDrop("robe_aether_vestment", 26),
-                EnemyGearDrop("pet_brass_owl", 22)
+                EnemyGearDrop("wand_aether_scepter", 26),
+                EnemyGearDrop("wand_relic_zenith", 24),
+                EnemyGearDrop("robe_aether_vestment", 22),
+                EnemyGearDrop("pet_brass_owl", 20)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_aether_altar", 42), EnemyBonusDrop("furn_dragon_statue", 22)),
             castleDrops = listOf(EnemyBonusDrop("castle_aether_sanctuary", 4))
@@ -780,7 +793,11 @@ object WorldData {
             xpReward = 1650,
             goldReward = 1550,
             tcDropId = "tc_sun_serpent",
-            gearDrops = listOf(EnemyGearDrop("wand_spec_fire", 20), EnemyGearDrop("robe_spec_fire", 18)),
+            gearDrops = listOf(
+                EnemyGearDrop("wand_spec_fire", 20),
+                EnemyGearDrop("robe_spec_fire", 18),
+                EnemyGearDrop("hat_relic_helios", 20)
+            ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_obsidian_throne", 24))
         )
     ).associateBy { it.id }
@@ -1357,5 +1374,30 @@ object WorldData {
             }
         }
         return currentContent.portals.firstOrNull()
+    }
+
+    /**
+     * When a teammate joins a co-op battle:
+     * - Regular battles add another copy of the host enemy.
+     * - Boss battles add the highest non-boss enemy in that zone (or just below the boss globally).
+     */
+    fun reinforcementEnemyFor(hostEnemy: EnemyTemplate, zoneName: String): EnemyTemplate {
+        if (!hostEnemy.isBoss) return hostEnemy
+        val zone = SpiralZone.entries.firstOrNull { it.displayName == zoneName }
+        val zoneNonBoss = zone?.let { z ->
+            getZoneContent(z).enemies
+                .map { it.enemy }
+                .filter { !it.isBoss && it.id != hostEnemy.id }
+                .maxByOrNull { it.rank * 100_000 + it.maxHp }
+        }
+        if (zoneNonBoss != null) return zoneNonBoss
+
+        return enemyTemplates.values
+            .filter { !it.isBoss && it.id != hostEnemy.id && it.rank <= hostEnemy.rank }
+            .maxByOrNull { it.rank * 100_000 + it.maxHp }
+            ?: enemyTemplates.values
+                .filter { !it.isBoss }
+                .maxByOrNull { it.rank * 100_000 + it.maxHp }
+            ?: hostEnemy
     }
 }

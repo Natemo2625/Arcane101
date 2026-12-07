@@ -212,33 +212,39 @@ data class CoopRoundEvent(
     val isHeal: Boolean = false,
     val summaryText: String = "",
     val enemyHpAfter: Int = 0,
+    val enemyHpsAfter: Map<String, Int> = emptyMap(),
     val playerHpsAfter: Map<String, Int> = emptyMap()
 ) {
     val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
     val kindEnum: SpellKind
         get() = runCatching { SpellKind.valueOf(spellKind) }.getOrDefault(SpellKind.DAMAGE)
 
-    fun toMap(): Map<String, Any> = mapOf(
-        "fromPlayer" to fromPlayer,
-        "casterUid" to casterUid,
-        "casterName" to casterName,
-        "casterSlot" to casterSlot.toLong(),
-        "targetSlot" to targetSlot.toLong(),
-        "school" to school,
-        "spellName" to spellName,
-        "spellKind" to spellKind,
-        "fizzled" to fizzled,
-        "amount" to amount.toLong(),
-        "isHeal" to isHeal,
-        "summaryText" to summaryText,
-        "enemyHpAfter" to enemyHpAfter.toLong(),
-        "playerHpsAfter" to playerHpsAfter.mapValues { it.value.toLong() }
-    )
+    fun toMap(): Map<String, Any> = buildMap {
+        put("fromPlayer", fromPlayer)
+        put("casterUid", casterUid)
+        put("casterName", casterName)
+        put("casterSlot", casterSlot.toLong())
+        put("targetSlot", targetSlot.toLong())
+        put("school", school)
+        put("spellName", spellName)
+        put("spellKind", spellKind)
+        put("fizzled", fizzled)
+        put("amount", amount.toLong())
+        put("isHeal", isHeal)
+        put("summaryText", summaryText)
+        put("enemyHpAfter", enemyHpAfter.toLong())
+        if (enemyHpsAfter.isNotEmpty()) {
+            put("enemyHpsAfter", enemyHpsAfter.mapValues { it.value.toLong() })
+        }
+        put("playerHpsAfter", playerHpsAfter.mapValues { it.value.toLong() })
+    }
 
     companion object {
         @Suppress("UNCHECKED_CAST")
         fun fromMap(map: Map<String, Any?>): CoopRoundEvent {
             val hps = (map["playerHpsAfter"] as? Map<String, Any?>).orEmpty()
+                .mapValues { (_, v) -> (v as? Number)?.toInt() ?: 0 }
+            val enemyHps = (map["enemyHpsAfter"] as? Map<String, Any?>).orEmpty()
                 .mapValues { (_, v) -> (v as? Number)?.toInt() ?: 0 }
             return CoopRoundEvent(
                 fromPlayer = map["fromPlayer"] as? Boolean ?: true,
@@ -254,6 +260,7 @@ data class CoopRoundEvent(
                 isHeal = map["isHeal"] as? Boolean ?: false,
                 summaryText = map["summaryText"] as? String ?: "",
                 enemyHpAfter = (map["enemyHpAfter"] as? Number)?.toInt() ?: 0,
+                enemyHpsAfter = enemyHps,
                 playerHpsAfter = hps
             )
         }
@@ -289,6 +296,99 @@ data class CoopEnemyEffects(
     }
 }
 
+data class CoopEnemySlot(
+    val slotIndex: Int = 0,
+    val enemyId: String = "lost_soul",
+    val name: String = "Enemy",
+    val school: String = MagicSchool.DEATH.name,
+    val isBoss: Boolean = false,
+    val hp: Long = 350L,
+    val maxHp: Long = 350L,
+    val regularPips: Long = 1L,
+    val powerPips: Long = 0L,
+    val effects: CoopEnemyEffects = CoopEnemyEffects()
+) {
+    val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+
+    fun toCombatantState(): CombatantState = CombatantState(
+        id = "enemy_$slotIndex",
+        name = name,
+        school = magicSchool,
+        hp = hp.toInt().coerceAtLeast(0),
+        maxHp = maxHp.toInt().coerceAtLeast(1),
+        regularPips = regularPips.toInt().coerceAtLeast(0),
+        powerPips = powerPips.toInt().coerceAtLeast(0),
+        isPlayer = false,
+        isBoss = isBoss,
+        templateId = enemyId,
+        blades = effects.blades,
+        traps = effects.traps,
+        shields = effects.shields,
+        weaknesses = effects.weaknesses,
+        overTimes = effects.overTimes
+    )
+
+    fun toMap(): Map<String, Any> = mapOf(
+        "slotIndex" to slotIndex.toLong(),
+        "enemyId" to enemyId,
+        "name" to name,
+        "school" to school,
+        "isBoss" to isBoss,
+        "hp" to hp,
+        "maxHp" to maxHp,
+        "regularPips" to regularPips,
+        "powerPips" to powerPips,
+        "effects" to effects.toMap()
+    )
+
+    companion object {
+        fun fromEnemyTemplate(enemy: EnemyTemplate, slotIndex: Int): CoopEnemySlot = CoopEnemySlot(
+            slotIndex = slotIndex,
+            enemyId = enemy.id,
+            name = enemy.name,
+            school = enemy.school.name,
+            isBoss = enemy.isBoss,
+            hp = enemy.maxHp.toLong(),
+            maxHp = enemy.maxHp.toLong(),
+            regularPips = if (enemy.isBoss) 2L else 1L,
+            powerPips = if (enemy.isBoss) 1L else 0L
+        )
+
+        fun fromCombatant(c: CombatantState, enemyId: String, slotIndex: Int): CoopEnemySlot = CoopEnemySlot(
+            slotIndex = slotIndex,
+            enemyId = enemyId,
+            name = c.name,
+            school = c.school.name,
+            isBoss = c.isBoss,
+            hp = c.hp.toLong().coerceAtLeast(0L),
+            maxHp = c.maxHp.toLong().coerceAtLeast(1L),
+            regularPips = c.regularPips.toLong().coerceAtLeast(0L),
+            powerPips = c.powerPips.toLong().coerceAtLeast(0L),
+            effects = CoopEnemyEffects(
+                blades = c.blades,
+                traps = c.traps,
+                shields = c.shields,
+                weaknesses = c.weaknesses,
+                overTimes = c.overTimes
+            )
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        fun fromMap(map: Map<String, Any?>, fallbackIndex: Int = 0): CoopEnemySlot = CoopEnemySlot(
+            slotIndex = (map["slotIndex"] as? Number)?.toInt() ?: fallbackIndex,
+            enemyId = map["enemyId"] as? String ?: "lost_soul",
+            name = map["name"] as? String ?: "Enemy",
+            school = map["school"] as? String ?: MagicSchool.DEATH.name,
+            isBoss = map["isBoss"] as? Boolean ?: false,
+            hp = (map["hp"] as? Number)?.toLong() ?: 350L,
+            maxHp = (map["maxHp"] as? Number)?.toLong() ?: 350L,
+            regularPips = (map["regularPips"] as? Number)?.toLong() ?: 1L,
+            powerPips = (map["powerPips"] as? Number)?.toLong() ?: 0L,
+            effects = CoopEnemyEffects.fromMap(map["effects"] as? Map<String, Any?>)
+        )
+    }
+}
+
 data class CoopDuelBattle(
     val id: String = "",
     val hostId: String = "",
@@ -302,6 +402,7 @@ data class CoopDuelBattle(
     val enemyRegularPips: Long = 1L,
     val enemyPowerPips: Long = 0L,
     val enemyEffects: CoopEnemyEffects = CoopEnemyEffects(),
+    val enemies: List<CoopEnemySlot> = emptyList(),
     val round: Long = 1L,
     val status: String = "active",
     val joinable: Boolean = true,
@@ -327,25 +428,32 @@ data class CoopDuelBattle(
     val orderedPlayers: List<CoopPlayerSlot>
         get() = participantIds.mapNotNull { players[it] }.sortedBy { it.slotIndex }
 
+    val orderedEnemies: List<CoopEnemySlot>
+        get() = if (enemies.isNotEmpty()) {
+            enemies.sortedBy { it.slotIndex }
+        } else {
+            listOf(
+                CoopEnemySlot(
+                    slotIndex = 0,
+                    enemyId = enemyId,
+                    name = enemyName,
+                    school = enemySchool,
+                    isBoss = enemyIsBoss,
+                    hp = enemyHp,
+                    maxHp = enemyMaxHp,
+                    regularPips = enemyRegularPips,
+                    powerPips = enemyPowerPips,
+                    effects = enemyEffects
+                )
+            )
+        }
+
     val hostName: String
         get() = players[hostId]?.wizardName ?: orderedPlayers.firstOrNull()?.wizardName ?: "Wizard"
 
-    fun toEnemyCombatant(): CombatantState = CombatantState(
-        id = "enemy_0",
-        name = enemyName,
-        school = enemyMagicSchool,
-        hp = enemyHp.toInt().coerceAtLeast(0),
-        maxHp = enemyMaxHp.toInt().coerceAtLeast(1),
-        regularPips = enemyRegularPips.toInt().coerceAtLeast(0),
-        powerPips = enemyPowerPips.toInt().coerceAtLeast(0),
-        isPlayer = false,
-        isBoss = enemyIsBoss,
-        blades = enemyEffects.blades,
-        traps = enemyEffects.traps,
-        shields = enemyEffects.shields,
-        weaknesses = enemyEffects.weaknesses,
-        overTimes = enemyEffects.overTimes
-    )
+    fun toEnemyCombatant(): CombatantState = orderedEnemies.first().toCombatantState()
+
+    fun toEnemyCombatants(): List<CombatantState> = orderedEnemies.map { it.toCombatantState() }
 
     companion object {
         @Suppress("UNCHECKED_CAST")
@@ -362,6 +470,10 @@ data class CoopDuelBattle(
             }.toMap()
             val eventsRaw = (data["lastRoundEvents"] as? List<*>).orEmpty()
             val parsedEvents = eventsRaw.mapNotNull { (it as? Map<String, Any?>)?.let(CoopRoundEvent::fromMap) }
+            val enemiesRaw = (data["enemies"] as? List<*>).orEmpty()
+            val parsedEnemies = enemiesRaw.mapIndexedNotNull { idx, item ->
+                (item as? Map<String, Any?>)?.let { CoopEnemySlot.fromMap(it, idx) }
+            }
             val logRaw = (data["combatLog"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
             val claimedRaw = (data["claimedByIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
 
@@ -378,6 +490,7 @@ data class CoopDuelBattle(
                 enemyRegularPips = (data["enemyRegularPips"] as? Number)?.toLong() ?: 1L,
                 enemyPowerPips = (data["enemyPowerPips"] as? Number)?.toLong() ?: 0L,
                 enemyEffects = CoopEnemyEffects.fromMap(data["enemyEffects"] as? Map<String, Any?>),
+                enemies = parsedEnemies,
                 round = (data["round"] as? Number)?.toLong() ?: 1L,
                 status = data["status"] as? String ?: "active",
                 joinable = data["joinable"] as? Boolean ?: true,

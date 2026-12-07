@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CheckCircle
@@ -95,6 +96,7 @@ fun SpellbookScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var trainerSchool by remember(wizard.magicSchool) { mutableStateOf(wizard.magicSchool) }
     var gearSlotFilter by remember { mutableStateOf<GearSlot?>(null) }
+    var gearItemSpellsOnly by remember { mutableStateOf(false) }
 
     val tabs = listOf(
         "Deck (${wizard.deckSpellIds.size}/40)",
@@ -189,6 +191,56 @@ fun SpellbookScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    val equippedGearSpells = SpellCatalog.grantedSpellsForGear(
+                        hatId = wizard.equippedHatId,
+                        robeId = wizard.equippedRobeId,
+                        wandId = wizard.equippedWandId,
+                        petId = wizard.equippedPetId,
+                        pinId = wizard.equippedPinId
+                    )
+                    if (equippedGearSpells.isNotEmpty()) {
+                        item {
+                            val groupedGearSpells = equippedGearSpells.groupingBy { it.id }.eachCount().entries.toList()
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = ManaCyan.copy(alpha = 0.10f)),
+                                border = BorderStroke(1.dp, ManaCyan.copy(alpha = 0.65f))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.AutoAwesome,
+                                            contentDescription = "Equipped Gear Spells",
+                                            tint = ManaCyan,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Equipped Gear Spells (Auto-Added to Battle Deck)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ManaCyan
+                                        )
+                                    }
+                                    groupedGearSpells.forEach { (spellId, qty) ->
+                                        val s = SpellCatalog.getSpell(spellId)
+                                        Text(
+                                            text = "• ${s.name}${if (qty > 1) " x$qty" else ""} (${s.pipCost} Pip, ${s.accuracy}% Acc) — ${s.description}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     items(wizard.learnedSpellIds.distinct()) { spellId ->
                         val spell = SpellCatalog.getSpell(spellId)
@@ -363,6 +415,21 @@ fun SpellbookScreen(
                                     label = { Text("All Gear") }
                                 )
                             }
+                            item {
+                                FilterChip(
+                                    selected = gearItemSpellsOnly,
+                                    onClick = { gearItemSpellsOnly = !gearItemSpellsOnly },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.AutoAwesome,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    label = { Text("Item Spells") },
+                                    modifier = Modifier.testTag("spellbook_item_spells_filter")
+                                )
+                            }
                             items(GearSlot.entries) { slot ->
                                 FilterChip(
                                     selected = gearSlotFilter == slot,
@@ -384,7 +451,10 @@ fun SpellbookScreen(
                         "pet_imp",
                         "pin_none"
                     )).toSet()
-                    val filteredGear = SpellCatalog.gearCatalog.filter { gearSlotFilter == null || it.slot == gearSlotFilter }
+                    val filteredGear = SpellCatalog.gearCatalog.filter {
+                        (gearSlotFilter == null || it.slot == gearSlotFilter) &&
+                            (!gearItemSpellsOnly || it.grantedSpellIds.isNotEmpty())
+                    }
                     items(filteredGear, key = { it.id }) { gear ->
                         val equipped = gear.id in listOf(
                             wizard.equippedHatId,

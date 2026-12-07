@@ -199,6 +199,7 @@
         "enemyRegularPips": { "type": "integer" },
         "enemyPowerPips": { "type": "integer" },
         "enemyEffects": { "type": "object", "description": "Active blades, traps, shields, weaknesses, and over-time effects on the enemy." },
+        "enemies": { "type": "array", "description": "Up to 4 active enemy slots in the duel circle (scales as players join)." },
         "round": { "type": "integer" },
         "status": { "type": "string", "enum": ["active", "victory", "defeat", "cancelled"] },
         "joinable": { "type": "boolean" },

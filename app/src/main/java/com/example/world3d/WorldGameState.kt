@@ -44,6 +44,16 @@ data class DuelAvatarRenderInfo(
     val equippedPetId: String = "pet_imp"
 )
 
+data class DuelEnemyRenderInfo(
+    val enemyId: String,
+    val name: String,
+    val school: MagicSchool,
+    val isBoss: Boolean,
+    val rank: Int = 1,
+    val slotIndex: Int = 0,
+    val isAlive: Boolean = true
+)
+
 sealed interface NearbyInteraction {
     data class TalkNpc(val npc: WorldNpc) : NearbyInteraction
     data class EnterDuel(val spawn: WorldEnemySpawn) : NearbyInteraction
@@ -87,9 +97,10 @@ class WorldGameState {
     @Volatile var previewPetId: String = "pet_imp"
     @Volatile var previewYawOffset: Float = 0f
 
-    // Duel Arena animation state (up to 4 teammates)
+    // Duel Arena animation state (up to 4 teammates and up to 4 enemies)
     @Volatile var duelMode: Boolean = false
     @Volatile var duelTeammates: List<DuelAvatarRenderInfo> = emptyList()
+    @Volatile var duelEnemies: List<DuelEnemyRenderInfo> = emptyList()
     @Volatile var duelEnemyId: String = "lost_soul"
     @Volatile var duelEnemySchool: MagicSchool = MagicSchool.DEATH
     @Volatile var duelEnemyIsBoss: Boolean = false

@@ -225,37 +225,47 @@ fun DuelCombatScreen(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // TOP LANDSCAPE ROW: Round Badge + Enemy Plate + Flee Button
+            // TOP LANDSCAPE ROW: Round Badge + Compact Enemy Strip + Flee Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
                 ) {
                     Text(
-                        text = "Round ${duel.round}",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "Rd ${duel.round}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                     )
                 }
 
-                Column(
+                LazyRow(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                 ) {
-                    duel.enemies.forEachIndexed { idx, enemy ->
-                        val targetHighlight = duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING
+                    itemsIndexed(duel.enemies) { idx, enemy ->
+                        val targetHighlight = enemy.isAlive && duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING
+                        val isEnemyFlashing = enemyTargetImpact && latestFx != null && latestFx.fromPlayer && !latestFx.isHeal &&
+                            (latestFx.spellKind == SpellKind.AOE_DAMAGE || idx == latestFx.targetSlot)
                         CombatantPlate(
                             combatant = enemy,
                             isTargetedHighlight = targetHighlight,
-                            isHitFlashing = enemyTargetImpact && latestFx != null && latestFx.fromPlayer && !latestFx.isHeal,
+                            isHitFlashing = isEnemyFlashing,
+                            compact = true,
                             onClick = { if (targetHighlight) onTargetEnemy(idx) },
-                            modifier = Modifier.testTag("enemy_plate_$idx")
+                            modifier = Modifier
+                                .widthIn(
+                                    min = 122.dp,
+                                    max = if (duel.enemies.size == 1) 232.dp else 164.dp
+                                )
+                                .alpha(if (enemy.isAlive) 1f else 0.55f)
+                                .testTag("enemy_plate_$idx")
                         )
                     }
                 }
@@ -263,7 +273,7 @@ fun DuelCombatScreen(
                 OutlinedButton(
                     onClick = { onExitDuel(true) },
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("flee_duel_button")
@@ -271,10 +281,10 @@ fun DuelCombatScreen(
                     Icon(
                         imageVector = Icons.Filled.DirectionsRun,
                         contentDescription = "Flee Duel",
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Flee", style = MaterialTheme.typography.labelSmall)
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Flee", fontSize = 11.sp)
                 }
             }
 
@@ -432,10 +442,13 @@ fun DuelCombatScreen(
                         isHitFlashing = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal,
                         onClick = {
                             if (duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING) {
-                                onTargetEnemy(0)
+                                val firstLiving = duel.enemies.indexOfFirst { it.isAlive }.takeIf { it >= 0 } ?: 0
+                                onTargetEnemy(firstLiving)
                             }
                         },
-                        modifier = Modifier.testTag("player_plate")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("player_plate")
                     )
 
                     Row(
@@ -514,11 +527,9 @@ fun DuelCombatScreen(
             }
         }
 
-        // DEAD-CENTER: 30-Second Turn Timer (visible in BOTH solo and multi-player duels)
-        val timerSec = duel.turnSecondsRemaining
-        if (timerSec != null &&
-            (duel.phase == DuelPhase.PLANNING || duel.phase == DuelPhase.WAITING_TEAMMATES)
-        ) {
+        // DEAD-CENTER: 30-Second Turn Timer (visible in BOTH solo and multi-player duels on every round)
+        if (duel.phase == DuelPhase.PLANNING || duel.phase == DuelPhase.WAITING_TEAMMATES) {
+            val timerSec = duel.turnSecondsRemaining ?: 30
             val urgent = timerSec <= 10
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -704,7 +715,9 @@ fun DuelCombatScreen(
                         )
                         Text(
                             text = if (duel.phase == DuelPhase.VICTORY) {
-                                if (duel.teammates.size > 1) {
+                                if (duel.teammates.size > 1 && duel.enemies.size > 1) {
+                                    "Your ${duel.teammates.size}-wizard party vanquished ${duel.enemyTemplate.name} & reinforcements!"
+                                } else if (duel.teammates.size > 1) {
                                     "Your ${duel.teammates.size}-wizard party vanquished ${duel.enemyTemplate.name}!"
                                 } else {
                                     "You vanquished ${duel.enemyTemplate.name}!"
@@ -771,6 +784,22 @@ fun DuelCombatScreen(
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
+                                                if (droppedGear.grantedSpellIds.isNotEmpty()) {
+                                                    val grantedSummary = droppedGear.grantedSpellIds
+                                                        .groupingBy { it }
+                                                        .eachCount()
+                                                        .entries
+                                                        .joinToString(" • ") { (spellId, qty) ->
+                                                            val s = SpellCatalog.getSpell(spellId)
+                                                            if (qty > 1) "${s.name} x$qty" else s.name
+                                                        }
+                                                    Text(
+                                                        text = "Item Spells: $grantedSummary",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ManaCyan,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -870,65 +899,76 @@ private fun CombatantPlate(
     combatant: CombatantState,
     isTargetedHighlight: Boolean,
     isHitFlashing: Boolean,
+    compact: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (isHitFlashing) HealthCrimson.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        shape = RoundedCornerShape(if (compact) 10.dp else 14.dp),
+        color = if (isHitFlashing) HealthCrimson.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         border = BorderStroke(
-            width = if (isHitFlashing || isTargetedHighlight) 2.5.dp else 1.dp,
+            width = if (isHitFlashing || isTargetedHighlight) 2.dp else 1.dp,
             color = when {
                 isHitFlashing -> HealthCrimson
                 isTargetedHighlight -> AstralGold
                 else -> combatant.school.accentColor.copy(alpha = 0.7f)
             }
         ),
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
+        modifier = modifier.clickable(enabled = combatant.isAlive || !compact, onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(
+                horizontal = if (compact) 7.dp else 10.dp,
+                vertical = if (compact) 4.dp else 6.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(if (compact) 16.dp else 24.dp)
                             .clip(CircleShape)
                             .background(combatant.school.primaryColor),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = combatant.school.displayName.take(1),
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = if (compact) 9.sp else 11.sp,
+                            fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
                     Text(
-                        text = combatant.name + if (combatant.isBoss) " (Boss)" else "",
-                        style = MaterialTheme.typography.titleSmall,
+                        text = combatant.name + if (combatant.isBoss) (if (compact) " (B)" else " (Boss)") else "",
+                        fontSize = if (compact) 10.5.sp else 13.5.sp,
+                        lineHeight = if (compact) 12.sp else 16.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                Spacer(modifier = Modifier.width(4.dp))
 
                 // Pips Row: Golden Power Pips + White Regular Pips
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp)
                 ) {
                     repeat(combatant.powerPips) {
                         Box(
                             modifier = Modifier
-                                .size(12.dp)
+                                .size(if (compact) 8.dp else 12.dp)
                                 .clip(CircleShape)
                                 .background(AstralGold)
                                 .border(1.dp, Color.White, CircleShape)
@@ -937,15 +977,15 @@ private fun CombatantPlate(
                     repeat(combatant.regularPips) {
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(if (compact) 6.dp else 10.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.92f))
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(if (compact) 2.dp else 4.dp))
                     Text(
                         text = "${combatant.displayPipTotal}p",
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = if (compact) 9.5.sp else 11.sp,
                         color = AstralGold
                     )
                 }
@@ -953,22 +993,28 @@ private fun CombatantPlate(
 
             // HP Bar
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Favorite, contentDescription = "HP", tint = HealthCrimson, modifier = Modifier.size(13.dp))
-                Spacer(modifier = Modifier.width(5.dp))
+                Icon(
+                    Icons.Filled.Favorite,
+                    contentDescription = "HP",
+                    tint = HealthCrimson,
+                    modifier = Modifier.size(if (compact) 10.dp else 13.dp)
+                )
+                Spacer(modifier = Modifier.width(if (compact) 3.dp else 5.dp))
                 LinearProgressIndicator(
                     progress = { (combatant.hp.toFloat() / combatant.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     color = if (combatant.isPlayer) LifeEmerald else HealthCrimson,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .weight(1f)
-                        .height(7.dp)
+                        .height(if (compact) 4.dp else 7.dp)
                         .clip(RoundedCornerShape(4.dp))
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
                 Text(
-                    text = "${combatant.hp}/${combatant.maxHp}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = if (!combatant.isAlive && compact) "Out" else "${combatant.hp}/${combatant.maxHp}",
+                    fontSize = if (compact) 9.5.sp else 11.sp,
+                    lineHeight = if (compact) 11.sp else 13.sp,
+                    color = if (!combatant.isAlive) HealthCrimson else MaterialTheme.colorScheme.onSurface
                 )
             }
 
@@ -979,21 +1025,21 @@ private fun CombatantPlate(
                 combatant.overTimes.isNotEmpty()
 
             if (hasEffects) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)) {
                     itemsIndexed(combatant.blades) { _, b ->
-                        WardChip(label = "Blade ${b.label}", color = AstralGold)
+                        WardChip(label = if (compact) b.label else "Blade ${b.label}", color = AstralGold, compact = compact)
                     }
                     itemsIndexed(combatant.shields) { _, s ->
-                        WardChip(label = s.label, color = MaterialTheme.colorScheme.secondary)
+                        WardChip(label = s.label, color = MaterialTheme.colorScheme.secondary, compact = compact)
                     }
                     itemsIndexed(combatant.traps) { _, t ->
-                        WardChip(label = t.label, color = HealthCrimson)
+                        WardChip(label = t.label, color = HealthCrimson, compact = compact)
                     }
                     itemsIndexed(combatant.weaknesses) { _, w ->
-                        WardChip(label = "-${w.percent}% Weak", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        WardChip(label = "-${w.percent}% Wk", color = MaterialTheme.colorScheme.onSurfaceVariant, compact = compact)
                     }
                     itemsIndexed(combatant.overTimes) { _, o ->
-                        WardChip(label = o.label, color = if (o.isHeal) LifeEmerald else HealthCrimson)
+                        WardChip(label = o.label, color = if (o.isHeal) LifeEmerald else HealthCrimson, compact = compact)
                     }
                 }
             }
@@ -1002,17 +1048,21 @@ private fun CombatantPlate(
 }
 
 @Composable
-private fun WardChip(label: String, color: Color) {
+private fun WardChip(label: String, color: Color, compact: Boolean = false) {
     Surface(
         color = color.copy(alpha = 0.18f),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(if (compact) 6.dp else 8.dp),
         border = BorderStroke(1.dp, color.copy(alpha = 0.65f))
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            fontSize = if (compact) 8.5.sp else 10.5.sp,
+            lineHeight = if (compact) 10.sp else 13.sp,
             color = color,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+            modifier = Modifier.padding(
+                horizontal = if (compact) 4.dp else 5.dp,
+                vertical = if (compact) 1.dp else 2.dp
+            )
         )
     }
 }
@@ -1029,6 +1079,7 @@ private fun DuelSpellCard(
     val borderColor = when {
         discardMode -> MaterialTheme.colorScheme.error
         selected -> AstralGold
+        playable && spell.isGearOnly -> ManaCyan
         playable -> spell.school.accentColor
         else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
     }
@@ -1114,16 +1165,27 @@ private fun DuelSpellCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        if (spell.isTreasureCard) AstralGold.copy(alpha = 0.25f)
-                        else spell.school.primaryColor.copy(alpha = 0.25f)
+                        when {
+                            spell.isTreasureCard -> AstralGold.copy(alpha = 0.25f)
+                            spell.isGearOnly -> ManaCyan.copy(alpha = 0.25f)
+                            else -> spell.school.primaryColor.copy(alpha = 0.25f)
+                        }
                     )
                     .padding(vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (spell.isTreasureCard) "TREASURE" else spell.school.displayName.uppercase(),
+                    text = when {
+                        spell.isTreasureCard -> "TREASURE"
+                        spell.isGearOnly -> "GEAR SPELL"
+                        else -> spell.school.displayName.uppercase()
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (spell.isTreasureCard) AstralGold else spell.school.accentColor,
+                    color = when {
+                        spell.isTreasureCard -> AstralGold
+                        spell.isGearOnly -> ManaCyan
+                        else -> spell.school.accentColor
+                    },
                     fontWeight = FontWeight.Bold
                 )
             }

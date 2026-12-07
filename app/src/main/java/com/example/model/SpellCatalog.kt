@@ -28,6 +28,7 @@ data class SpellDef(
     val selfTrapPercent: Int = 0,
     val targetSchool: MagicSchool? = null,
     val isTreasureCard: Boolean = false,
+    val isGearOnly: Boolean = false,
     val description: String,
     val unlockLevel: Int = 1,
     val tuitionCost: Int = 100,
@@ -63,6 +64,8 @@ data class GearItem(
     val isSchoolExclusive: Boolean = false,
     /** For GearSlot.PIN: attaches Power Pip Mastery + gear synergy to this cross-trained school. */
     val masterySchool: MagicSchool? = null,
+    /** Gear-exclusive spells automatically woven into combat decks when this gear is equipped. */
+    val grantedSpellIds: List<String> = emptyList(),
     val sellValue: Int = (goldCost * 0.45f).toInt().coerceAtLeast(if (isDropOnly) 180 else 25)
 )
 
@@ -238,16 +241,38 @@ object SpellCatalog {
         SpellDef("tc_gnomes", "Emerald Guardians TC", MagicSchool.LIFE, 8, 92, SpellKind.DAMAGE, 830, 910, isTreasureCard = true, description = "830-910 Life damage.", sellGold = 165),
         SpellDef("tc_storm_owl", "Astral Owl TC", MagicSchool.STORM, 9, 80, SpellKind.DAMAGE, 1240, 1380, isTreasureCard = true, description = "1240-1380 Storm damage.", sellGold = 195),
         SpellDef("tc_sun_serpent", "Helios Serpent TC", MagicSchool.FIRE, 9, 85, SpellKind.DAMAGE, 1020, 1120, isTreasureCard = true, description = "1020-1120 Fire damage.", sellGold = 185),
-        SpellDef("tc_bladestorm", "Radiant Bladestorm TC", MagicSchool.BALANCE, 0, 100, SpellKind.BLADE, modifierPercent = 40, targetSchool = null, isTreasureCard = true, description = "+40% to next attack of ANY school.", sellGold = 120)
+        SpellDef("tc_bladestorm", "Radiant Bladestorm TC", MagicSchool.BALANCE, 0, 100, SpellKind.BLADE, modifierPercent = 40, targetSchool = null, isTreasureCard = true, description = "+40% to next attack of ANY school.", sellGold = 120),
+
+        // === GEAR-EXCLUSIVE SPELLS (ONLY OBTAINABLE VIA EQUIPPED GEAR) ===
+        // Basic Bazaar Gear Spells
+        SpellDef("item_aether_spark", "Aether Spark", MagicSchool.BALANCE, 0, 100, SpellKind.DAMAGE, 105, 135, isGearOnly = true, description = "Gear Spell: 105-135 Balance hit (0 Pip)."),
+        SpellDef("item_ember_lash", "Cinder Lash", MagicSchool.FIRE, 2, 85, SpellKind.DOT, 130, 160, dotPerTick = 60, ticks = 3, isGearOnly = true, description = "Gear Spell: 130-160 Fire + 180 over 3 rds."),
+        SpellDef("item_rime_bastion", "Rime Bastion", MagicSchool.ICE, 0, 100, SpellKind.SHIELD, modifierPercent = 60, isGearOnly = true, description = "Gear Spell: -60% Ice Fortress shield."),
+        SpellDef("item_arc_jolt", "Arcane Jolt", MagicSchool.STORM, 3, 80, SpellKind.DAMAGE, 390, 450, isGearOnly = true, description = "Gear Spell: 390-450 Storm surge."),
+        SpellDef("item_fable_ward", "Fable Charm", MagicSchool.MYTH, 0, 100, SpellKind.BLADE, modifierPercent = 40, targetSchool = MagicSchool.MYTH, isGearOnly = true, description = "Gear Spell: +40% to next Myth spell."),
+        SpellDef("item_dew_mending", "Meadow Mending", MagicSchool.LIFE, 2, 100, SpellKind.HOT, 210, 210, dotPerTick = 85, ticks = 3, isGearOnly = true, description = "Gear Spell: Heal 210 + 255 over 3 rds."),
+        SpellDef("item_soul_sip", "Shadow Siphon", MagicSchool.DEATH, 3, 90, SpellKind.DRAIN, 280, 280, isGearOnly = true, description = "Gear Spell: 280 Death damage, heal 50%."),
+
+        // Stronger Drop-Exclusive Relic Gear Spells
+        SpellDef("item_helios_nova", "Helios Nova", MagicSchool.FIRE, 5, 85, SpellKind.AOE_DAMAGE, 470, 530, isGearOnly = true, description = "Relic Spell: 470-530 Fire damage to all enemies."),
+        SpellDef("item_boreal_aegis", "Permafrost Aegis", MagicSchool.ICE, 0, 100, SpellKind.SHIELD, modifierPercent = 75, isGearOnly = true, description = "Relic Spell: -75% incoming damage shield."),
+        SpellDef("item_abyssal_surge", "Abyssal Surge", MagicSchool.STORM, 4, 85, SpellKind.AOE_DAMAGE, 430, 490, isGearOnly = true, description = "Relic Spell: 430-490 Storm damage to all enemies."),
+        SpellDef("item_chronos_strike", "Chronos Shatter", MagicSchool.MYTH, 6, 90, SpellKind.AOE_DAMAGE, 560, 640, isGearOnly = true, description = "Relic Spell: 560-640 Myth damage to all enemies."),
+        SpellDef("item_emerald_revival", "Emerald Revival", MagicSchool.LIFE, 4, 100, SpellKind.HOT, 520, 520, dotPerTick = 140, ticks = 3, isGearOnly = true, description = "Relic Spell: Heal 520 + 420 over 3 rds."),
+        SpellDef("item_eclipse_reap", "Eclipse Reap", MagicSchool.DEATH, 5, 92, SpellKind.DRAIN, 490, 490, isGearOnly = true, description = "Relic Spell: 490 Death damage, heal 50%."),
+        SpellDef("item_zenith_sharpen", "Zenith Aura", MagicSchool.BALANCE, 0, 100, SpellKind.BLADE, modifierPercent = 45, targetSchool = null, isGearOnly = true, description = "Relic Spell: +45% to next attack of ANY school."),
+        SpellDef("item_astral_cataclysm", "Astral Cataclysm", MagicSchool.BALANCE, 7, 90, SpellKind.AOE_DAMAGE, 640, 720, isGearOnly = true, description = "Mythic Relic Spell: 640-720 Balance to all enemies.")
     )
 
     private val byId = allSpells.associateBy { it.id }
 
     fun getSpell(id: String): SpellDef = byId[id] ?: allSpells.first()
 
-    val trainableSpells: List<SpellDef> = allSpells.filter { !it.isTreasureCard }
+    val trainableSpells: List<SpellDef> = allSpells.filter { !it.isTreasureCard && !it.isGearOnly }
 
     val treasureCards: List<SpellDef> = allSpells.filter { it.isTreasureCard }
+
+    val gearExclusiveSpells: List<SpellDef> = allSpells.filter { it.isGearOnly }
 
     fun starterLearnedFor(school: MagicSchool): List<String> {
         val base = when (school) {
@@ -284,16 +309,20 @@ object SpellCatalog {
     }
 
     val gearCatalog: List<GearItem> = listOf(
-        // === HATS (Universal + Drop Relics + School-Specific Sovereign Gear) ===
+        // === HATS (Universal + Bazaar Spellweave + Drop Relics + School-Specific Sovereign Gear) ===
         GearItem("hat_apprentice", "Starfall Novice Cowl", GearSlot.HAT, MagicSchool.BALANCE, hpBonus = 40, accuracyBonus = 3, goldCost = 0, description = "Standard academy initiate hat.", sellValue = 0),
+        GearItem("hat_bazaar_mage", "Apprentice Spellweave Cap", GearSlot.HAT, MagicSchool.BALANCE, hpBonus = 110, accuracyBonus = 4, goldCost = 240, description = "+110 HP, +4% Acc. Grants 2x Aether Spark (0-Pip Gear Spell).", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_aether_spark", "item_aether_spark")),
+        GearItem("hat_bazaar_frost", "Frostguard Visor", GearSlot.HAT, MagicSchool.ICE, hpBonus = 180, powerPipBonus = 6, goldCost = 340, description = "+180 HP, +6% PP. Grants 2x Rime Bastion (-60% Ward).", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_rime_bastion", "item_rime_bastion")),
         GearItem("hat_frostguard", "Glacierpeak Bastion Helm", GearSlot.HAT, MagicSchool.ICE, hpBonus = 220, accuracyBonus = 5, goldCost = 350, description = "+220 HP, +5% Universal Acc.", rarity = GearRarity.RARE),
-        GearItem("hat_gloom_hood", "Gloomweaver Shadow Hood", GearSlot.HAT, MagicSchool.DEATH, hpBonus = 190, manaBonus = 20, powerPipBonus = 8, accuracyBonus = 7, damageBonus = 12, description = "+190 HP, +20 Mana, +8% PP, +7% Acc, +12% All Dmg.", isDropOnly = true, rarity = GearRarity.EPIC, dropSourceHint = "Drops from Gloom Pixie & Blighted Husk", sellValue = 280),
+        GearItem("hat_gloom_hood", "Gloomweaver Shadow Hood", GearSlot.HAT, MagicSchool.DEATH, hpBonus = 190, manaBonus = 20, powerPipBonus = 8, accuracyBonus = 7, damageBonus = 12, description = "+190 HP, +20 Mana, +8% PP, +7% Acc, +12% All Dmg. Grants Shadow Siphon.", isDropOnly = true, rarity = GearRarity.EPIC, dropSourceHint = "Drops from Gloom Pixie & Blighted Husk", grantedSpellIds = listOf("item_soul_sip"), sellValue = 280),
         GearItem("hat_archmage", "Astral Sovereign Crown", GearSlot.HAT, MagicSchool.STORM, hpBonus = 140, powerPipBonus = 10, accuracyBonus = 6, damageBonus = 10, goldCost = 450, description = "+140 HP, +10% PP, +6% Acc, +10% All Dmg.", rarity = GearRarity.RARE),
-        GearItem("hat_emberforge", "Pyresteel Warhelm", GearSlot.HAT, MagicSchool.FIRE, hpBonus = 280, powerPipBonus = 12, accuracyBonus = 8, damageBonus = 16, goldCost = 780, description = "+280 HP, +12% PP, +8% Acc, +16% All Dmg.", rarity = GearRarity.RARE),
-        GearItem("hat_boreal", "Boreal Diamond Coronet", GearSlot.HAT, MagicSchool.ICE, hpBonus = 360, manaBonus = 40, powerPipBonus = 14, accuracyBonus = 10, damageBonus = 14, goldCost = 980, description = "+360 HP, +40 Mana, +14% PP, +10% Acc, +14% All Dmg.", rarity = GearRarity.EPIC),
+        GearItem("hat_emberforge", "Pyresteel Warhelm", GearSlot.HAT, MagicSchool.FIRE, hpBonus = 280, powerPipBonus = 12, accuracyBonus = 8, damageBonus = 16, goldCost = 780, description = "+280 HP, +12% PP, +8% Acc, +16% All Dmg. Grants Cinder Lash.", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_ember_lash")),
+        GearItem("hat_boreal", "Boreal Diamond Coronet", GearSlot.HAT, MagicSchool.ICE, hpBonus = 360, manaBonus = 40, powerPipBonus = 14, accuracyBonus = 10, damageBonus = 14, goldCost = 980, description = "+360 HP, +40 Mana, +14% PP, +10% Acc, +14% All Dmg. Grants Rime Bastion.", rarity = GearRarity.EPIC, grantedSpellIds = listOf("item_rime_bastion")),
         GearItem("hat_celestial", "Astral Eclipse Diadem", GearSlot.HAT, MagicSchool.BALANCE, hpBonus = 420, manaBonus = 60, powerPipBonus = 20, accuracyBonus = 14, damageBonus = 22, goldCost = 1450, description = "+420 HP, +60 Mana, +20% PP, +14% Acc, +22% All Dmg.", rarity = GearRarity.EPIC),
-        GearItem("hat_boreal_crown", "Archon's Permafrost Crown", GearSlot.HAT, MagicSchool.ICE, hpBonus = 480, manaBonus = 75, powerPipBonus = 23, accuracyBonus = 16, damageBonus = 26, description = "+480 HP, +75 Mana, +23% PP, +16% Acc, +26% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Boreal Archon & Rime Stalker", sellValue = 650),
-        GearItem("hat_wyrmcrest", "Eclipse Wyrmcrest Helm", GearSlot.HAT, MagicSchool.DEATH, hpBonus = 560, manaBonus = 90, powerPipBonus = 26, accuracyBonus = 18, damageBonus = 28, description = "+560 HP, +90 Mana, +26% PP, +18% Acc, +28% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Eclipse Wyrm", sellValue = 820),
+        GearItem("hat_boreal_crown", "Archon's Permafrost Crown", GearSlot.HAT, MagicSchool.ICE, hpBonus = 480, manaBonus = 75, powerPipBonus = 23, accuracyBonus = 16, damageBonus = 26, description = "+480 HP, +75 Mana, +23% PP, +16% Acc, +26% All Dmg. Grants Permafrost Aegis.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Boreal Archon & Rime Stalker", grantedSpellIds = listOf("item_boreal_aegis"), sellValue = 650),
+        GearItem("hat_wyrmcrest", "Eclipse Wyrmcrest Helm", GearSlot.HAT, MagicSchool.DEATH, hpBonus = 560, manaBonus = 90, powerPipBonus = 26, accuracyBonus = 18, damageBonus = 28, description = "+560 HP, +90 Mana, +26% PP, +18% Acc, +28% All Dmg. Grants Eclipse Reap.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Eclipse Wyrm", grantedSpellIds = listOf("item_eclipse_reap"), sellValue = 820),
+        GearItem("hat_relic_helios", "Helios Sunfire Crown", GearSlot.HAT, MagicSchool.FIRE, hpBonus = 580, manaBonus = 80, powerPipBonus = 26, accuracyBonus = 18, damageBonus = 44, description = "DROP RELIC: +44% FIRE Dmg, +580 HP, +26% PP. Grants Helios Nova & Zenith Aura.", isDropOnly = true, rarity = GearRarity.MYTHIC, isSchoolExclusive = true, dropSourceHint = "Drops from Obsidian Colossus & Comet Colossus", grantedSpellIds = listOf("item_helios_nova", "item_zenith_sharpen"), sellValue = 980),
+        GearItem("hat_relic_chronos", "Chronos Gearwork Crest", GearSlot.HAT, MagicSchool.MYTH, hpBonus = 590, manaBonus = 80, powerPipBonus = 26, accuracyBonus = 19, damageBonus = 42, description = "DROP RELIC: +42% MYTH Dmg, +590 HP, +26% PP. Grants Chronos Shatter & Zenith Aura.", isDropOnly = true, rarity = GearRarity.MYTHIC, isSchoolExclusive = true, dropSourceHint = "Drops from Clockwork Overlord & Brass Automaton", grantedSpellIds = listOf("item_chronos_strike", "item_zenith_sharpen"), sellValue = 990),
 
         // School-Specific Hats (Stronger School Damage than ANY Universal Hat!)
         GearItem("hat_spec_fire", "Helios Pyromancer Crest", GearSlot.HAT, MagicSchool.FIRE, hpBonus = 510, manaBonus = 70, powerPipBonus = 24, accuracyBonus = 18, damageBonus = 42, goldCost = 1950, description = "SCHOOL GEAR: +42% FIRE Dmg (beats universal!), +510 HP, +24% PP.", rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true),
@@ -306,14 +335,18 @@ object SpellCatalog {
 
         // === ROBES ===
         GearItem("robe_apprentice", "Astral Initiate Mantle", GearSlot.ROBE, MagicSchool.BALANCE, hpBonus = 60, manaBonus = 15, goldCost = 0, description = "Woven arcane school tunic.", sellValue = 0),
+        GearItem("robe_bazaar_ember", "Cinderweave Vest", GearSlot.ROBE, MagicSchool.FIRE, hpBonus = 190, damageBonus = 10, goldCost = 380, description = "+190 HP, +10% All Dmg. Grants Cinder Lash & Fable Charm.", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_ember_lash", "item_fable_ward")),
+        GearItem("robe_bazaar_verdant", "Sylvan Initiate Cloak", GearSlot.ROBE, MagicSchool.LIFE, hpBonus = 220, manaBonus = 25, accuracyBonus = 6, goldCost = 410, description = "+220 HP, +25 Mana, +6% Acc. Grants 2x Meadow Mending.", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_dew_mending", "item_dew_mending")),
         GearItem("robe_sunfire", "Cinderforge Flame Tunic", GearSlot.ROBE, MagicSchool.FIRE, hpBonus = 175, accuracyBonus = 8, damageBonus = 12, goldCost = 420, description = "+175 HP, +8% Acc, +12% All Dmg.", rarity = GearRarity.RARE),
-        GearItem("robe_duelist", "Morvath's Dusk Vestment", GearSlot.ROBE, MagicSchool.DEATH, hpBonus = 210, powerPipBonus = 12, damageBonus = 15, goldCost = 600, description = "+210 HP, +12% PP, +15% All Dmg.", rarity = GearRarity.RARE),
+        GearItem("robe_duelist", "Morvath's Dusk Vestment", GearSlot.ROBE, MagicSchool.DEATH, hpBonus = 210, powerPipBonus = 12, damageBonus = 15, goldCost = 600, description = "+210 HP, +12% PP, +15% All Dmg. Grants Shadow Siphon.", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_soul_sip")),
         GearItem("robe_emberforge", "Volcanic Ashplate Coat", GearSlot.ROBE, MagicSchool.FIRE, hpBonus = 320, manaBonus = 30, powerPipBonus = 14, damageBonus = 18, goldCost = 880, description = "+320 HP, +30 Mana, +14% PP, +18% All Dmg.", rarity = GearRarity.RARE),
-        GearItem("robe_obsidian_plate", "Obsidian Colossus Mantle", GearSlot.ROBE, MagicSchool.FIRE, hpBonus = 410, manaBonus = 50, powerPipBonus = 18, accuracyBonus = 10, damageBonus = 22, description = "+410 HP, +50 Mana, +18% PP, +10% Acc, +22% All Dmg.", isDropOnly = true, rarity = GearRarity.EPIC, dropSourceHint = "Drops from Obsidian Colossus & Cinder Hound", sellValue = 420),
+        GearItem("robe_obsidian_plate", "Obsidian Colossus Mantle", GearSlot.ROBE, MagicSchool.FIRE, hpBonus = 410, manaBonus = 50, powerPipBonus = 18, accuracyBonus = 10, damageBonus = 22, description = "+410 HP, +50 Mana, +18% PP, +10% Acc, +22% All Dmg. Grants Helios Nova.", isDropOnly = true, rarity = GearRarity.EPIC, dropSourceHint = "Drops from Obsidian Colossus & Cinder Hound", grantedSpellIds = listOf("item_helios_nova"), sellValue = 420),
         GearItem("robe_glacier", "Glacierborn Aegis Mail", GearSlot.ROBE, MagicSchool.ICE, hpBonus = 450, manaBonus = 45, powerPipBonus = 16, accuracyBonus = 10, damageBonus = 16, goldCost = 1100, description = "+450 HP, +45 Mana, +16% PP, +10% Acc, +16% All Dmg.", rarity = GearRarity.EPIC),
         GearItem("robe_celestial", "Starweaver Astral Regalia", GearSlot.ROBE, MagicSchool.MYTH, hpBonus = 520, manaBonus = 70, powerPipBonus = 22, accuracyBonus = 12, damageBonus = 25, goldCost = 1650, description = "+520 HP, +70 Mana, +22% PP, +12% Acc, +25% All Dmg.", rarity = GearRarity.EPIC),
-        GearItem("robe_eclipse_shroud", "Wyrmscale Eclipse Shroud", GearSlot.ROBE, MagicSchool.DEATH, hpBonus = 650, manaBonus = 90, powerPipBonus = 26, accuracyBonus = 16, damageBonus = 28, description = "+650 HP, +90 Mana, +26% PP, +16% Acc, +28% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Eclipse Wyrm & Starforged Sentinel", sellValue = 860),
-        GearItem("robe_aether_vestment", "Aether Zenith Cosmic Coat", GearSlot.ROBE, MagicSchool.BALANCE, hpBonus = 720, manaBonus = 100, powerPipBonus = 28, accuracyBonus = 18, damageBonus = 29, description = "+720 HP, +100 Mana, +28% PP, +18% Acc, +29% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Celestial Titan & Astral Archon", sellValue = 1100),
+        GearItem("robe_eclipse_shroud", "Wyrmscale Eclipse Shroud", GearSlot.ROBE, MagicSchool.DEATH, hpBonus = 650, manaBonus = 90, powerPipBonus = 26, accuracyBonus = 16, damageBonus = 28, description = "+650 HP, +90 Mana, +26% PP, +16% Acc, +28% All Dmg. Grants Eclipse Reap.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Eclipse Wyrm & Starforged Sentinel", grantedSpellIds = listOf("item_eclipse_reap"), sellValue = 860),
+        GearItem("robe_aether_vestment", "Aether Zenith Cosmic Coat", GearSlot.ROBE, MagicSchool.BALANCE, hpBonus = 720, manaBonus = 100, powerPipBonus = 28, accuracyBonus = 18, damageBonus = 29, description = "+720 HP, +100 Mana, +28% PP, +18% Acc, +29% All Dmg. Grants Astral Cataclysm.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Celestial Titan & Astral Archon", grantedSpellIds = listOf("item_astral_cataclysm"), sellValue = 1100),
+        GearItem("robe_relic_glacier", "Permafrost Archon Plate", GearSlot.ROBE, MagicSchool.ICE, hpBonus = 860, manaBonus = 95, powerPipBonus = 26, accuracyBonus = 17, damageBonus = 34, description = "DROP RELIC: +860 HP, +34% All Dmg, +26% PP. Grants 2x Permafrost Aegis (-75% Shield).", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Boreal Archon & Astral Archon", grantedSpellIds = listOf("item_boreal_aegis", "item_boreal_aegis"), sellValue = 980),
+        GearItem("robe_relic_lich", "Crypt Sovereign Vestment", GearSlot.ROBE, MagicSchool.DEATH, hpBonus = 760, manaBonus = 100, powerPipBonus = 27, accuracyBonus = 18, damageBonus = 45, description = "DROP RELIC: +45% DEATH Dmg, +760 HP, +27% PP. Grants 2x Eclipse Reap.", isDropOnly = true, rarity = GearRarity.MYTHIC, isSchoolExclusive = true, dropSourceHint = "Drops from Dread Lich & Marsh Banshee", grantedSpellIds = listOf("item_eclipse_reap", "item_eclipse_reap"), sellValue = 1040),
 
         // School-Specific Robes
         GearItem("robe_spec_fire", "Efreet Magma Vestment", GearSlot.ROBE, MagicSchool.FIRE, hpBonus = 680, manaBonus = 90, powerPipBonus = 24, accuracyBonus = 16, damageBonus = 44, goldCost = 2150, description = "SCHOOL GEAR: +44% FIRE Dmg, +680 HP, +24% PP.", rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true),
@@ -326,35 +359,40 @@ object SpellCatalog {
 
         // === WANDS ===
         GearItem("wand_ember", "Apprentice Spark Staff", GearSlot.WAND, MagicSchool.FIRE, manaBonus = 10, powerPipBonus = 5, goldCost = 0, description = "Grants +5% Power Pip chance.", sellValue = 0),
-        GearItem("wand_jade", "Jade Blossom Rod", GearSlot.WAND, MagicSchool.LIFE, hpBonus = 90, accuracyBonus = 10, powerPipBonus = 10, goldCost = 400, description = "+90 HP, +10% Acc, +10% Power Pip.", rarity = GearRarity.RARE),
-        GearItem("wand_skyiron", "Aetherforged Spear", GearSlot.WAND, MagicSchool.MYTH, hpBonus = 50, powerPipBonus = 15, damageBonus = 15, goldCost = 520, description = "+50 HP, +15% PP, +15% All Dmg.", rarity = GearRarity.RARE),
-        GearItem("wand_tidecaller", "Tidecaller's Storm Trident", GearSlot.WAND, MagicSchool.STORM, hpBonus = 150, manaBonus = 35, powerPipBonus = 18, accuracyBonus = 12, damageBonus = 20, description = "+150 HP, +35 Mana, +18% PP, +12% Acc, +20% All Dmg.", isDropOnly = true, rarity = GearRarity.EPIC, dropSourceHint = "Drops from Abyssal Tidecaller", sellValue = 360),
+        GearItem("wand_bazaar_storm", "Tempest Spark Rod", GearSlot.WAND, MagicSchool.STORM, manaBonus = 20, powerPipBonus = 10, damageBonus = 10, goldCost = 360, description = "+20 Mana, +10% PP, +10% All Dmg. Grants Arcane Jolt & Aether Spark.", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_arc_jolt", "item_aether_spark")),
+        GearItem("wand_jade", "Jade Blossom Rod", GearSlot.WAND, MagicSchool.LIFE, hpBonus = 90, accuracyBonus = 10, powerPipBonus = 10, goldCost = 400, description = "+90 HP, +10% Acc, +10% Power Pip. Grants Meadow Mending.", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_dew_mending")),
+        GearItem("wand_skyiron", "Aetherforged Spear", GearSlot.WAND, MagicSchool.MYTH, hpBonus = 50, powerPipBonus = 15, damageBonus = 15, goldCost = 520, description = "+50 HP, +15% PP, +15% All Dmg. Grants Fable Charm.", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_fable_ward")),
+        GearItem("wand_tidecaller", "Tidecaller's Storm Trident", GearSlot.WAND, MagicSchool.STORM, hpBonus = 150, manaBonus = 35, powerPipBonus = 18, accuracyBonus = 12, damageBonus = 20, description = "+150 HP, +35 Mana, +18% PP, +12% Acc, +20% All Dmg. Grants Abyssal Surge.", isDropOnly = true, rarity = GearRarity.EPIC, dropSourceHint = "Drops from Abyssal Tidecaller", grantedSpellIds = listOf("item_abyssal_surge"), sellValue = 360),
         GearItem("wand_obsidian", "Obsidian Ember Scepter", GearSlot.WAND, MagicSchool.FIRE, hpBonus = 110, manaBonus = 30, powerPipBonus = 18, accuracyBonus = 8, damageBonus = 20, goldCost = 820, description = "+110 HP, +30 Mana, +18% PP, +8% Acc, +20% All Dmg.", rarity = GearRarity.EPIC),
         GearItem("wand_frost", "Glacierheart Crystal Rod", GearSlot.WAND, MagicSchool.ICE, hpBonus = 160, manaBonus = 40, powerPipBonus = 20, accuracyBonus = 12, damageBonus = 18, goldCost = 1050, description = "+160 HP, +40 Mana, +20% PP, +12% Acc, +18% All Dmg.", rarity = GearRarity.EPIC),
         GearItem("wand_eclipse", "Celestial Void Staff", GearSlot.WAND, MagicSchool.DEATH, hpBonus = 200, manaBonus = 60, powerPipBonus = 25, accuracyBonus = 15, damageBonus = 25, goldCost = 1580, description = "+200 HP, +60 Mana, +25% PP, +15% Acc, +25% All Dmg.", rarity = GearRarity.EPIC),
-        GearItem("wand_starforged", "Starforged Astrolabe Rod", GearSlot.WAND, MagicSchool.BALANCE, hpBonus = 250, manaBonus = 70, powerPipBonus = 27, accuracyBonus = 16, damageBonus = 27, description = "+250 HP, +70 Mana, +27% PP, +16% Acc, +27% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Starforged Sentinel", sellValue = 750),
-        GearItem("wand_astral_eclipse", "Eclipse Wyrmfang Staff", GearSlot.WAND, MagicSchool.STORM, hpBonus = 290, manaBonus = 85, powerPipBonus = 30, accuracyBonus = 18, damageBonus = 28, description = "+290 HP, +85 Mana, +30% PP, +18% Acc, +28% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Eclipse Wyrm", sellValue = 900),
-        GearItem("wand_aether_scepter", "Titan's Zenith Scepter", GearSlot.WAND, MagicSchool.MYTH, hpBonus = 340, manaBonus = 95, powerPipBonus = 32, accuracyBonus = 20, damageBonus = 30, description = "+340 HP, +95 Mana, +32% PP, +20% Acc, +30% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Celestial Titan", sellValue = 1150),
+        GearItem("wand_starforged", "Starforged Astrolabe Rod", GearSlot.WAND, MagicSchool.BALANCE, hpBonus = 250, manaBonus = 70, powerPipBonus = 27, accuracyBonus = 16, damageBonus = 27, description = "+250 HP, +70 Mana, +27% PP, +16% Acc, +27% All Dmg. Grants Zenith Aura.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Starforged Sentinel", grantedSpellIds = listOf("item_zenith_sharpen"), sellValue = 750),
+        GearItem("wand_astral_eclipse", "Eclipse Wyrmfang Staff", GearSlot.WAND, MagicSchool.STORM, hpBonus = 290, manaBonus = 85, powerPipBonus = 30, accuracyBonus = 18, damageBonus = 28, description = "+290 HP, +85 Mana, +30% PP, +18% Acc, +28% All Dmg. Grants Abyssal Surge.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Eclipse Wyrm", grantedSpellIds = listOf("item_abyssal_surge"), sellValue = 900),
+        GearItem("wand_aether_scepter", "Titan's Zenith Scepter", GearSlot.WAND, MagicSchool.MYTH, hpBonus = 340, manaBonus = 95, powerPipBonus = 32, accuracyBonus = 20, damageBonus = 30, description = "+340 HP, +95 Mana, +32% PP, +20% Acc, +30% All Dmg. Grants Chronos Shatter.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Celestial Titan", grantedSpellIds = listOf("item_chronos_strike"), sellValue = 1150),
+        GearItem("wand_relic_tempest", "Maelstrom Sovereign Lance", GearSlot.WAND, MagicSchool.STORM, hpBonus = 280, manaBonus = 85, powerPipBonus = 30, accuracyBonus = 22, damageBonus = 44, description = "DROP RELIC: +44% STORM Dmg, +280 HP, +22% Acc. Grants 2x Abyssal Surge.", isDropOnly = true, rarity = GearRarity.MYTHIC, isSchoolExclusive = true, dropSourceHint = "Drops from Storm Leviathan & Tempest Sea Serpent", grantedSpellIds = listOf("item_abyssal_surge", "item_abyssal_surge"), sellValue = 1080),
+        GearItem("wand_relic_zenith", "Celestial Zenith Astrolabe", GearSlot.WAND, MagicSchool.BALANCE, hpBonus = 360, manaBonus = 100, powerPipBonus = 32, accuracyBonus = 20, damageBonus = 34, description = "DROP RELIC: +360 HP, +34% All Dmg, +32% PP. Grants Astral Cataclysm & Zenith Aura.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Celestial Titan & Sunscarab Lord", grantedSpellIds = listOf("item_astral_cataclysm", "item_zenith_sharpen"), sellValue = 1220),
 
         // School-Specific Wands
-        GearItem("wand_spec_fire", "Sun-Serpent Pyre Blade", GearSlot.WAND, MagicSchool.FIRE, hpBonus = 260, manaBonus = 75, powerPipBonus = 28, accuracyBonus = 16, damageBonus = 38, description = "SCHOOL GEAR: +38% FIRE Dmg, +260 HP, +28% PP.", isDropOnly = true, rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true, dropSourceHint = "Drops from Clockwork Overlord & Helios Quests", sellValue = 980),
+        GearItem("wand_spec_fire", "Sun-Serpent Pyre Blade", GearSlot.WAND, MagicSchool.FIRE, hpBonus = 260, manaBonus = 75, powerPipBonus = 28, accuracyBonus = 16, damageBonus = 38, description = "SCHOOL GEAR: +38% FIRE Dmg, +260 HP, +28% PP. Grants Helios Nova.", isDropOnly = true, rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true, dropSourceHint = "Drops from Clockwork Overlord & Comet Colossus", grantedSpellIds = listOf("item_helios_nova"), sellValue = 980),
         GearItem("wand_spec_ice", "Permafrost Sovereign Mace", GearSlot.WAND, MagicSchool.ICE, hpBonus = 360, manaBonus = 80, powerPipBonus = 26, accuracyBonus = 16, damageBonus = 34, goldCost = 2050, description = "SCHOOL GEAR: +34% ICE Dmg, +360 HP, +26% PP.", rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true),
-        GearItem("wand_spec_storm", "Leviathan Sky-Lance", GearSlot.WAND, MagicSchool.STORM, hpBonus = 220, manaBonus = 80, powerPipBonus = 30, accuracyBonus = 22, damageBonus = 42, description = "SCHOOL GEAR: +42% STORM Dmg, +220 HP, +22% Acc.", isDropOnly = true, rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true, dropSourceHint = "Drops from Storm Leviathan", sellValue = 1050),
-        GearItem("wand_spec_myth", "Gearwork Chronos Hammer", GearSlot.WAND, MagicSchool.MYTH, hpBonus = 280, manaBonus = 75, powerPipBonus = 28, accuracyBonus = 18, damageBonus = 37, description = "SCHOOL GEAR: +37% MYTH Dmg, +280 HP, +28% PP.", isDropOnly = true, rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true, dropSourceHint = "Drops from Clockwork Overlord", sellValue = 980),
+        GearItem("wand_spec_storm", "Leviathan Sky-Lance", GearSlot.WAND, MagicSchool.STORM, hpBonus = 220, manaBonus = 80, powerPipBonus = 30, accuracyBonus = 22, damageBonus = 42, description = "SCHOOL GEAR: +42% STORM Dmg, +220 HP, +22% Acc. Grants Abyssal Surge.", isDropOnly = true, rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true, dropSourceHint = "Drops from Storm Leviathan", grantedSpellIds = listOf("item_abyssal_surge"), sellValue = 1050),
+        GearItem("wand_spec_myth", "Gearwork Chronos Hammer", GearSlot.WAND, MagicSchool.MYTH, hpBonus = 280, manaBonus = 75, powerPipBonus = 28, accuracyBonus = 18, damageBonus = 37, description = "SCHOOL GEAR: +37% MYTH Dmg, +280 HP, +28% PP. Grants Chronos Shatter.", isDropOnly = true, rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true, dropSourceHint = "Drops from Clockwork Overlord", grantedSpellIds = listOf("item_chronos_strike"), sellValue = 980),
         GearItem("wand_spec_life", "Verdant Elderbranch Staff", GearSlot.WAND, MagicSchool.LIFE, hpBonus = 340, manaBonus = 95, powerPipBonus = 28, accuracyBonus = 16, damageBonus = 36, goldCost = 2000, description = "SCHOOL GEAR: +36% LIFE Dmg, +340 HP, +28% PP.", rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true),
-        GearItem("wand_spec_death", "Dread Lich Scythe", GearSlot.WAND, MagicSchool.DEATH, hpBonus = 300, manaBonus = 85, powerPipBonus = 30, accuracyBonus = 18, damageBonus = 39, description = "SCHOOL GEAR: +39% DEATH Dmg, +300 HP, +30% PP.", isDropOnly = true, rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true, dropSourceHint = "Drops from Dread Lich", sellValue = 1020),
+        GearItem("wand_spec_death", "Dread Lich Scythe", GearSlot.WAND, MagicSchool.DEATH, hpBonus = 300, manaBonus = 85, powerPipBonus = 30, accuracyBonus = 18, damageBonus = 39, description = "SCHOOL GEAR: +39% DEATH Dmg, +300 HP, +30% PP. Grants Eclipse Reap.", isDropOnly = true, rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true, dropSourceHint = "Drops from Dread Lich", grantedSpellIds = listOf("item_eclipse_reap"), sellValue = 1020),
         GearItem("wand_spec_balance", "Sunswept Khopesh Staff", GearSlot.WAND, MagicSchool.BALANCE, hpBonus = 320, manaBonus = 90, powerPipBonus = 30, accuracyBonus = 18, damageBonus = 37, goldCost = 2000, description = "SCHOOL GEAR: +37% BALANCE Dmg, +320 HP, +30% PP.", rarity = GearRarity.SOVEREIGN, isSchoolExclusive = true),
 
         // === PETS ===
         GearItem("pet_imp", "Emberling Familiar", GearSlot.PET, MagicSchool.FIRE, hpBonus = 30, accuracyBonus = 3, goldCost = 0, description = "Loyal academy familiar.", sellValue = 0),
+        GearItem("pet_bazaar_shade", "Shadow Imp Familiar", GearSlot.PET, MagicSchool.DEATH, hpBonus = 110, accuracyBonus = 6, damageBonus = 10, goldCost = 420, description = "+110 HP, +6% Acc, +10% All Dmg. Grants Shadow Siphon & Rime Bastion.", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_soul_sip", "item_rime_bastion")),
         GearItem("pet_fennec", "Starlight Fox", GearSlot.PET, MagicSchool.STORM, hpBonus = 70, accuracyBonus = 8, damageBonus = 12, goldCost = 460, description = "+70 HP, +8% Acc, +12% All Dmg.", rarity = GearRarity.RARE),
-        GearItem("pet_enchanted", "Clockwork Armament", GearSlot.PET, MagicSchool.BALANCE, hpBonus = 90, powerPipBonus = 10, damageBonus = 8, goldCost = 480, description = "+90 HP, +10% PP, +8% All Dmg.", rarity = GearRarity.RARE),
-        GearItem("pet_phoenix", "Sunburst Phoenix Chick", GearSlot.PET, MagicSchool.FIRE, hpBonus = 140, powerPipBonus = 12, accuracyBonus = 10, damageBonus = 16, goldCost = 850, description = "+140 HP, +12% PP, +10% Acc, +16% All Dmg.", rarity = GearRarity.EPIC),
+        GearItem("pet_enchanted", "Clockwork Armament", GearSlot.PET, MagicSchool.BALANCE, hpBonus = 90, powerPipBonus = 10, damageBonus = 8, goldCost = 480, description = "+90 HP, +10% PP, +8% All Dmg. Grants Fable Charm.", rarity = GearRarity.RARE, grantedSpellIds = listOf("item_fable_ward")),
+        GearItem("pet_phoenix", "Sunburst Phoenix Chick", GearSlot.PET, MagicSchool.FIRE, hpBonus = 140, powerPipBonus = 12, accuracyBonus = 10, damageBonus = 16, goldCost = 850, description = "+140 HP, +12% PP, +10% Acc, +16% All Dmg. Grants Cinder Lash.", rarity = GearRarity.EPIC, grantedSpellIds = listOf("item_ember_lash")),
         GearItem("pet_yeti", "Frostpaw Cub", GearSlot.PET, MagicSchool.ICE, hpBonus = 210, manaBonus = 35, powerPipBonus = 14, accuracyBonus = 10, damageBonus = 14, goldCost = 1020, description = "+210 HP, +35 Mana, +14% PP, +10% Acc, +14% All Dmg.", rarity = GearRarity.EPIC),
         GearItem("pet_wyrm", "Astral Star-Wyrm", GearSlot.PET, MagicSchool.DEATH, hpBonus = 240, manaBonus = 50, powerPipBonus = 18, accuracyBonus = 12, damageBonus = 20, goldCost = 1500, description = "+240 HP, +50 Mana, +18% PP, +12% Acc, +20% All Dmg.", rarity = GearRarity.EPIC),
-        GearItem("pet_frost_spirit", "Boreal Ice Sprite", GearSlot.PET, MagicSchool.ICE, hpBonus = 270, manaBonus = 60, powerPipBonus = 20, accuracyBonus = 14, damageBonus = 23, description = "+270 HP, +60 Mana, +20% PP, +14% Acc, +23% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Boreal Archon & Rime Stalker", sellValue = 620),
-        GearItem("pet_star_dragon", "Celestial Mini-Wyrm", GearSlot.PET, MagicSchool.MYTH, hpBonus = 320, manaBonus = 80, powerPipBonus = 24, accuracyBonus = 16, damageBonus = 26, description = "+320 HP, +80 Mana, +24% PP, +16% Acc, +26% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Eclipse Wyrm", sellValue = 780),
-        GearItem("pet_brass_owl", "Chrono Brass Owl", GearSlot.PET, MagicSchool.MYTH, hpBonus = 340, manaBonus = 85, powerPipBonus = 25, accuracyBonus = 16, damageBonus = 28, description = "+340 HP, +85 Mana, +25% PP, +16% Acc, +28% All Dmg.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Clockwork Overlord & Celestial Titan", sellValue = 920),
+        GearItem("pet_frost_spirit", "Boreal Ice Sprite", GearSlot.PET, MagicSchool.ICE, hpBonus = 270, manaBonus = 60, powerPipBonus = 20, accuracyBonus = 14, damageBonus = 23, description = "+270 HP, +60 Mana, +20% PP, +14% Acc, +23% All Dmg. Grants Permafrost Aegis.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Boreal Archon & Rime Stalker", grantedSpellIds = listOf("item_boreal_aegis"), sellValue = 620),
+        GearItem("pet_star_dragon", "Celestial Mini-Wyrm", GearSlot.PET, MagicSchool.MYTH, hpBonus = 320, manaBonus = 80, powerPipBonus = 24, accuracyBonus = 16, damageBonus = 26, description = "+320 HP, +80 Mana, +24% PP, +16% Acc, +26% All Dmg. Grants Chronos Shatter.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Eclipse Wyrm", grantedSpellIds = listOf("item_chronos_strike"), sellValue = 780),
+        GearItem("pet_brass_owl", "Chrono Brass Owl", GearSlot.PET, MagicSchool.MYTH, hpBonus = 340, manaBonus = 85, powerPipBonus = 25, accuracyBonus = 16, damageBonus = 28, description = "+340 HP, +85 Mana, +25% PP, +16% Acc, +28% All Dmg. Grants Zenith Aura.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Clockwork Overlord & Celestial Titan", grantedSpellIds = listOf("item_zenith_sharpen"), sellValue = 920),
+        GearItem("pet_relic_sylvan", "Emerald Dryad Sprout", GearSlot.PET, MagicSchool.LIFE, hpBonus = 310, manaBonus = 80, powerPipBonus = 24, accuracyBonus = 16, damageBonus = 26, description = "DROP RELIC: +310 HP, +26% All Dmg, +24% PP. Grants Emerald Revival & Zenith Aura.", isDropOnly = true, rarity = GearRarity.MYTHIC, dropSourceHint = "Drops from Elder Mossback & Thorny Dryad", grantedSpellIds = listOf("item_emerald_revival", "item_zenith_sharpen"), sellValue = 890),
 
         // === CROSS-TRAINING SCHOOL MASTERY PINS (Attachable to Gear!) ===
         GearItem("pin_none", "Unattuned Gear Socket", GearSlot.PIN, MagicSchool.BALANCE, goldCost = 0, description = "No cross-school Mastery Pin attached.", sellValue = 0),
@@ -368,6 +406,21 @@ object SpellCatalog {
     )
 
     fun getGear(id: String): GearItem = gearCatalog.firstOrNull { it.id == id } ?: gearCatalog.first()
+
+    fun grantedSpellsForGear(
+        hatId: String,
+        robeId: String,
+        wandId: String,
+        petId: String,
+        pinId: String
+    ): List<SpellDef> {
+        val equipped = listOf(hatId, robeId, wandId, petId, pinId)
+            .filter { it.isNotBlank() }
+            .map { getGear(it) }
+        return equipped.flatMap { gear ->
+            gear.grantedSpellIds.mapNotNull { id -> byId[id] }
+        }
+    }
 
     fun isSameSchoolPinRestricted(gear: GearItem, wizardSchool: MagicSchool): Boolean =
         gear.slot == GearSlot.PIN && gear.masterySchool == wizardSchool

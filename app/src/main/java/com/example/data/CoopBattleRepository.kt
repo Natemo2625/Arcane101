@@ -3,11 +3,13 @@ package com.example.data
 import com.example.combat.CombatantState
 import com.example.model.CoopDuelBattle
 import com.example.model.CoopEnemyEffects
+import com.example.model.CoopEnemySlot
 import com.example.model.CoopPlayerSlot
 import com.example.model.CoopRoundAction
 import com.example.model.EnemyTemplate
 import com.example.model.SpiralZone
 import com.example.model.WizardSave
+import com.example.model.WorldData
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -87,6 +89,7 @@ class CoopBattleRepository(
             val uid = requireUserId()
             check(uid == host.userId) { "Signed-in user mismatch." }
             val slot = CoopPlayerSlot.fromCombatant(hostCombatant, host, slotIndex = 0)
+            val initialEnemySlot = CoopEnemySlot.fromEnemyTemplate(enemy, slotIndex = 0)
             val data = mapOf(
                 "hostId" to uid,
                 "zoneName" to zone.displayName.take(40),
@@ -99,6 +102,7 @@ class CoopBattleRepository(
                 "enemyRegularPips" to (if (enemy.isBoss) 2L else 1L),
                 "enemyPowerPips" to (if (enemy.isBoss) 1L else 0L),
                 "enemyEffects" to CoopEnemyEffects().toMap(),
+                "enemies" to listOf(initialEnemySlot.toMap()),
                 "round" to 1L,
                 "status" to "active",
                 "joinable" to true,
@@ -154,11 +158,38 @@ class CoopBattleRepository(
                 val nextParticipants = battle.participantIds + uid
                 val nextPlayers = battle.players + (uid to newSlot)
                 val nextJoinable = nextParticipants.size < 4
-                val nextLog = (listOf("${joiner.wizardName} joined the Duel Circle (${nextParticipants.size}/4)!") + battle.combatLog).take(16)
+
+                val currentEnemySlots = battle.orderedEnemies
+                val hostTemplate = WorldData.enemyTemplates[battle.enemyId] ?: EnemyTemplate(
+                    id = battle.enemyId,
+                    name = battle.enemyName,
+                    school = battle.enemyMagicSchool,
+                    rank = 1,
+                    maxHp = battle.enemyMaxHp.toInt().coerceAtLeast(100),
+                    isBoss = battle.enemyIsBoss,
+                    spellIds = listOf("dark_sprite", "ghoul"),
+                    xpReward = 80,
+                    goldReward = 50,
+                    tcDropId = null
+                )
+                val addedReinforcement: CoopEnemySlot? =
+                    if (currentEnemySlots.size < nextParticipants.size && currentEnemySlots.size < 4) {
+                        val reinforcement = WorldData.reinforcementEnemyFor(hostTemplate, battle.zoneName)
+                        CoopEnemySlot.fromEnemyTemplate(reinforcement, slotIndex = currentEnemySlots.size)
+                    } else null
+                val nextEnemies = if (addedReinforcement != null) currentEnemySlots + addedReinforcement else currentEnemySlots
+
+                val joinMsg = if (addedReinforcement != null) {
+                    "${joiner.wizardName} joined (${nextParticipants.size}/4) — ${addedReinforcement.name} entered the duel!"
+                } else {
+                    "${joiner.wizardName} joined the Duel Circle (${nextParticipants.size}/4)!"
+                }
+                val nextLog = (listOf(joinMsg) + battle.combatLog).take(16)
 
                 val updateFields = buildMap<String, Any> {
                     put("participantIds", nextParticipants)
                     put("players.$uid", newSlot.toMap())
+                    put("enemies", nextEnemies.map { it.toMap() })
                     put("joinable", nextJoinable)
                     put("combatLog", nextLog)
                     if (battle.participantIds.size == 1) {
@@ -170,6 +201,7 @@ class CoopBattleRepository(
                 battle.copy(
                     participantIds = nextParticipants,
                     players = nextPlayers,
+                    enemies = nextEnemies,
                     joinable = nextJoinable,
                     combatLog = nextLog
                 )

@@ -402,7 +402,6 @@ class SpiralWorldRenderer(
         ctx.drawMesh(ctx.ringMesh, 0f, 0.03f, 0f, 6.2f, 1f, 6.2f, rotY = t * 14f, r = es.r, g = es.g, b = es.b, emissive = 0.55f)
         ctx.drawMesh(ctx.ringMesh, 0f, 0.04f, 0f, 3.8f, 1f, 3.8f, rotY = -t * 20f, r = 0.96f, g = 0.78f, b = 0.25f, emissive = 0.4f)
 
-        val enemyZ = -3.2f
         val wizards = state.duelTeammates.ifEmpty {
             listOf(
                 DuelAvatarRenderInfo(
@@ -415,6 +414,22 @@ class SpiralWorldRenderer(
             )
         }
         val count = wizards.size
+
+        val fallbackEnemyTemplate = WorldData.enemyTemplates[state.duelEnemyId]
+        val enemyList = state.duelEnemies.ifEmpty {
+            listOf(
+                DuelEnemyRenderInfo(
+                    enemyId = state.duelEnemyId,
+                    name = fallbackEnemyTemplate?.name ?: "Enemy",
+                    school = es,
+                    isBoss = state.duelEnemyIsBoss,
+                    rank = fallbackEnemyTemplate?.rank ?: 1,
+                    slotIndex = 0,
+                    isAlive = true
+                )
+            )
+        }
+        val enemyCount = enemyList.size
 
         fun wizardCoord(orderIdx: Int): Pair<Float, Float> {
             return when (count) {
@@ -434,12 +449,33 @@ class SpiralWorldRenderer(
             }
         }
 
+        fun enemyCoord(orderIdx: Int): Pair<Float, Float> {
+            return when (enemyCount) {
+                1 -> 0f to -3.2f
+                2 -> (if (orderIdx == 0) -1.15f else 1.15f) to -3.32f
+                3 -> when (orderIdx) {
+                    0 -> -1.75f to -3.45f
+                    1 -> 0f to -3.12f
+                    else -> 1.75f to -3.45f
+                }
+                else -> when (orderIdx) {
+                    0 -> -2.15f to -3.55f
+                    1 -> -0.72f to -3.18f
+                    2 -> 0.72f to -3.18f
+                    else -> 2.15f to -3.55f
+                }
+            }
+        }
+
         fun coordForSlot(slotIndex: Int): Pair<Float, Float> {
             val foundIdx = wizards.indexOfFirst { it.slotIndex == slotIndex }
             return if (foundIdx >= 0) wizardCoord(foundIdx) else wizardCoord(0)
         }
 
-        ctx.drawMesh(ctx.ringMesh, 0f, 0.06f, enemyZ, 1.8f, 1f, 1.8f, rotY = -t * 40f, r = es.r, g = es.g, b = es.b, emissive = 0.75f)
+        fun enemyCoordForSlot(slotIndex: Int): Pair<Float, Float> {
+            val foundIdx = enemyList.indexOfFirst { it.slotIndex == slotIndex }
+            return if (foundIdx >= 0) enemyCoord(foundIdx) else enemyCoord(0)
+        }
 
         val casterPose = if (p >= 0f && p < 0.36f) sin((p / 0.36f) * PI).toFloat() else 0f
         val targetIsDamaged = !state.duelAnimFizzled && !state.duelAnimIsHeal &&
@@ -497,43 +533,67 @@ class SpiralWorldRenderer(
             }
         }
 
-        EnemyModels3D.drawEnemyModel(
-            ctx = ctx,
-            enemyId = state.duelEnemyId,
-            school = es,
-            isBoss = state.duelEnemyIsBoss,
-            x = 0f,
-            z = enemyZ,
-            yaw = 0f,
-            t = t,
-            scale = if (state.duelEnemyIsBoss) 1.32f else 1.10f,
-            castPose = if (!state.duelAnimFromPlayer) casterPose else 0f,
-            hitRecoil = if (state.duelAnimFromPlayer) victimRecoil else 0f
-        )
-        val enemyTemplate = WorldData.enemyTemplates[state.duelEnemyId]
-        val enemyHeadY = if (state.duelEnemyIsBoss) 2.98f else 2.44f
-        projectToScreen(0f, enemyHeadY, enemyZ)?.let { (sx, sy) ->
-            duelPlates.add(
-                ProjectedNameplate(
-                    id = "duel_enemy",
-                    label = enemyTemplate?.name ?: "Enemy",
-                    subLabel = if (state.duelEnemyIsBoss) "Boss • Rk.${enemyTemplate?.rank ?: 1}" else "Rk.${enemyTemplate?.rank ?: 1}",
-                    screenX = sx,
-                    screenY = sy,
-                    school = es,
-                    isBoss = state.duelEnemyIsBoss,
-                    kind = NameplateKind.ENEMY
-                )
+        enemyList.forEachIndexed { idx, en ->
+            val (ex, ez) = enemyCoord(idx)
+            val eyaw = -ex * 9f
+            val ringScale = if (en.isBoss) 1.75f else 1.35f
+            ctx.drawMesh(
+                ctx.ringMesh,
+                ex, 0.06f, ez,
+                ringScale, 1f, ringScale,
+                rotY = -t * (38f + idx * 7f),
+                r = en.school.r, g = en.school.g, b = en.school.b,
+                emissive = if (en.isAlive) 0.75f else 0.22f
             )
+            val isEnemyCasting = state.duelAnimActive && !state.duelAnimFromPlayer && en.slotIndex == state.duelAnimCasterSlot
+            val isEnemyHit = state.duelAnimActive && state.duelAnimFromPlayer &&
+                (state.duelAnimKind == SpellKind.AOE_DAMAGE || en.slotIndex == state.duelAnimTargetSlot)
+            val baseScale = if (en.isBoss) 1.28f else 1.04f
+            EnemyModels3D.drawEnemyModel(
+                ctx = ctx,
+                enemyId = en.enemyId,
+                school = en.school,
+                isBoss = en.isBoss,
+                x = ex,
+                z = ez,
+                yaw = eyaw,
+                t = t + idx * 0.6f,
+                scale = if (en.isAlive) baseScale else baseScale * 0.72f,
+                castPose = if (isEnemyCasting) casterPose else 0f,
+                hitRecoil = if (isEnemyHit) victimRecoil else 0f
+            )
+            if (en.isAlive) {
+                val enemyHeadY = if (en.isBoss) 2.95f else 2.40f
+                projectToScreen(ex, enemyHeadY, ez)?.let { (sx, sy) ->
+                    duelPlates.add(
+                        ProjectedNameplate(
+                            id = "duel_enemy_${en.slotIndex}",
+                            label = en.name,
+                            subLabel = if (en.isBoss) "Boss • Rk.${en.rank}" else "Rk.${en.rank}",
+                            screenX = sx,
+                            screenY = sy,
+                            school = en.school,
+                            isBoss = en.isBoss,
+                            kind = NameplateKind.ENEMY
+                        )
+                    )
+                }
+            }
         }
         state.projectedNameplates = duelPlates
 
         if (state.duelAnimActive && p >= 0f) {
             val (cWizX, cWizZ) = coordForSlot(state.duelAnimCasterSlot)
             val (tWizX, tWizZ) = coordForSlot(state.duelAnimTargetSlot)
-            val casterPos = if (state.duelAnimFromPlayer) cWizX to cWizZ else 0f to enemyZ
-            val oppPos = if (state.duelAnimFromPlayer) 0f to enemyZ else tWizX to tWizZ
-            val selfTargetPos = if (state.duelAnimFromPlayer) tWizX to tWizZ else 0f to enemyZ
+            val (cEnX, cEnZ) = enemyCoordForSlot(state.duelAnimCasterSlot)
+            val (tEnX, tEnZ) = enemyCoordForSlot(state.duelAnimTargetSlot)
+            val casterPos = if (state.duelAnimFromPlayer) cWizX to cWizZ else cEnX to cEnZ
+            val oppPos = if (state.duelAnimFromPlayer) {
+                if (state.duelAnimKind == SpellKind.AOE_DAMAGE && enemyCount > 1) 0f to -3.28f else tEnX to tEnZ
+            } else {
+                tWizX to tWizZ
+            }
+            val selfTargetPos = if (state.duelAnimFromPlayer) tWizX to tWizZ else cEnX to cEnZ
             val targetPos = if (state.duelAnimKind in listOf(SpellKind.HEAL, SpellKind.HOT, SpellKind.BLADE, SpellKind.SHIELD)) {
                 selfTargetPos
             } else {
