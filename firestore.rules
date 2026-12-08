@@ -413,7 +413,7 @@ service cloud.firestore {
 
     // --- 2. PUBLIC SOCIAL HUB WIZARD DIRECTORY (No PII) ---
     match /public_wizards/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (resource.data.lookingForSocial == true || request.auth.uid == userId);
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || (resource != null && resource.data.lookingForSocial == true));
       allow list: if isSignedIn() && resource.data.lookingForSocial == true;
 
       allow create: if isSignedIn() &&
@@ -449,8 +449,8 @@ service cloud.firestore {
 
     // --- 3. WIZARD COMMONS SOCIAL CHAT ---
     match /commons_messages/{messageId} {
-      allow get: if isSignedIn() && isValidId(messageId) && resource.data.channel == 'commons';
-      allow list: if isSignedIn() && resource.data.channel == 'commons';
+      allow get: if isSignedIn() && isValidId(messageId) && (resource.data.channel == 'commons' || resource.data.authorId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.channel == 'commons' || resource.data.authorId == request.auth.uid);
 
       allow create: if isSignedIn() &&
                        isValidId(messageId) &&

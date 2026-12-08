@@ -804,3 +804,112 @@ test("DuelBattle (/duel_battles): non-host fails before 28s timeout but succeeds
   );
 });
 
+test("Full Account Deletion cleanup: owner queries & batch deletes across all collections succeed (even with missing public/legacy docs); cross-user authorId list fails", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Seed Alice's full footprint: wizard slot, account settings, commons message, friendship, bazaar offer, trade, hosted duel
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("account").doc("settings")
+      .set(validAccountSettings(ALICE_UID, { deletionRequestedAtMs: Date.now() - 90000000, deletionScheduledForMs: Date.now() - 1000 }))
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1")
+      .set(validWizardSave(ALICE_UID))
+  );
+  await assertSucceeds(
+    aliceDb.collection("commons_messages").doc("msg_del_1").set({
+      authorId: ALICE_UID,
+      wizardName: "Vespera",
+      school: "FIRE",
+      level: 3,
+      channel: "commons",
+      text: "Farewell Spiral!",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("friendships").doc("fr_del_1").set({
+      requesterId: ALICE_UID,
+      requesterName: "Vespera",
+      requesterSchool: "FIRE",
+      recipientId: BOB_UID,
+      recipientName: "Frostweaver",
+      recipientSchool: "ICE",
+      participantIds: [ALICE_UID, BOB_UID],
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("bazaar_offers").doc("offer_del_1").set({
+      sellerId: ALICE_UID,
+      sellerName: "Vespera",
+      sellerSchool: "FIRE",
+      offeredCardId: "tc_meteor",
+      offeredCardName: "Starfall Barrage TC",
+      offeredCardSchool: "FIRE",
+      requestedCardId: "tc_feint",
+      goldPrice: 150,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("trades").doc("trade_del_1").set({
+      initiatorId: ALICE_UID,
+      initiatorName: "Vespera",
+      initiatorSchool: "FIRE",
+      partnerId: BOB_UID,
+      partnerName: "Frostweaver",
+      partnerSchool: "ICE",
+      participantIds: [ALICE_UID, BOB_UID],
+      initiatorCards: ["tc_meteor"],
+      partnerCards: [],
+      initiatorGold: 50,
+      partnerGold: 0,
+      initiatorAccepted: false,
+      partnerAccepted: false,
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Cross-user unfiltered-by-channel authorId query must fail
+  await assertFails(
+    bobDb.collection("commons_messages").where("authorId", "==", ALICE_UID).get()
+  );
+
+  // Mirror WizardRepository.executeExpiredAccountDeletion exact reads (notice legacy users/{uid} and public_wizards/{uid} do NOT exist here)
+  const wizSnap = await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("wizards").get());
+  const accSnap = await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("account").get());
+  const legacySnap = await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
+  const pubSnap = await assertSucceeds(aliceDb.collection("public_wizards").doc(ALICE_UID).get());
+  const msgSnap = await assertSucceeds(aliceDb.collection("commons_messages").where("authorId", "==", ALICE_UID).get());
+  const frSnap = await assertSucceeds(aliceDb.collection("friendships").where("participantIds", "array-contains", ALICE_UID).get());
+  const bazSnap = await assertSucceeds(aliceDb.collection("bazaar_offers").where("sellerId", "==", ALICE_UID).get());
+  const trSnap = await assertSucceeds(aliceDb.collection("trades").where("participantIds", "array-contains", ALICE_UID).get());
+  const duelSnap = await assertSucceeds(aliceDb.collection("duel_battles").where("participantIds", "array-contains", ALICE_UID).get());
+
+  const refsToDelete = [
+    ...wizSnap.docs.map((d) => d.ref),
+    ...accSnap.docs.map((d) => d.ref),
+    ...(legacySnap.exists ? [legacySnap.ref] : []),
+    ...(pubSnap.exists ? [pubSnap.ref] : []),
+    ...msgSnap.docs.map((d) => d.ref),
+    ...frSnap.docs.map((d) => d.ref),
+    ...bazSnap.docs.map((d) => d.ref),
+    ...trSnap.docs.map((d) => d.ref),
+    ...duelSnap.docs.filter((d) => d.data().hostId === ALICE_UID).map((d) => d.ref),
+  ];
+
+  const batch = aliceDb.batch();
+  refsToDelete.forEach((ref) => batch.delete(ref));
+  await assertSucceeds(batch.commit());
+});
+
+

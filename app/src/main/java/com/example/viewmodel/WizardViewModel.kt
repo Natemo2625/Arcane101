@@ -38,6 +38,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +83,9 @@ class WizardViewModel(
     val isCreatingWizard: StateFlow<Boolean> = _isCreatingWizard.asStateFlow()
 
     private var deletionTriggered = false
+    private var deletionInFlight = false
+    private var deletionMonitorJob: Job? = null
+    private var lastTrackedDeletionTargetMs: Long? = null
     private var pendingVictoryJob: Job? = null
     private var coopCreateJob: Job? = null
     private var coopObserverJob: Job? = null
@@ -268,15 +272,62 @@ class WizardViewModel(
             accountSettingsState.collect { st ->
                 val settings = (st as? UiState.Success)?.data
                 val sched = settings?.deletionScheduledForMs
-                if (sched != null) {
-                    val remaining = sched - System.currentTimeMillis()
-                    if (remaining <= 0L && !deletionTriggered) {
-                        deletionTriggered = true
-                        executeExpiredDeletionNow()
-                    }
-                } else {
+                if (sched == null) {
                     deletionTriggered = false
+                    lastTrackedDeletionTargetMs = null
+                    deletionMonitorJob?.cancel()
+                    deletionMonitorJob = null
+                } else if (sched != lastTrackedDeletionTargetMs || deletionMonitorJob?.isActive != true) {
+                    lastTrackedDeletionTargetMs = sched
+                    startDeletionMonitor(sched)
                 }
+            }
+        }
+    }
+
+    private fun startDeletionMonitor(scheduledForMs: Long) {
+        deletionMonitorJob?.cancel()
+        deletionMonitorJob = viewModelScope.launch {
+            var attempt = 0
+            while (isActive) {
+                val latestSched = (accountSettingsState.value as? UiState.Success)?.data?.deletionScheduledForMs
+                if (latestSched == null) {
+                    deletionTriggered = false
+                    break
+                }
+                val remaining = latestSched - System.currentTimeMillis()
+                if (remaining > 0L) {
+                    delay(remaining.coerceAtMost(60_000L))
+                    continue
+                }
+                if (deletionInFlight) {
+                    delay(1_000L)
+                    continue
+                }
+                deletionTriggered = true
+                val succeeded = executeExpiredDeletionInternal()
+                if (succeeded) {
+                    break
+                }
+                attempt++
+                val retryDelayMs = when (attempt) {
+                    1 -> 5_000L
+                    2 -> 15_000L
+                    3 -> 30_000L
+                    else -> 60_000L
+                }
+                delay(retryDelayMs)
+            }
+        }
+    }
+
+    fun recheckExpiredDeletionIfDue() {
+        val sched = (accountSettingsState.value as? UiState.Success)?.data?.deletionScheduledForMs
+        if (sched != null && System.currentTimeMillis() >= sched) {
+            if (deletionMonitorJob?.isActive != true) {
+                startDeletionMonitor(sched)
+            } else if (!deletionInFlight) {
+                executeExpiredDeletionNow()
             }
         }
     }
@@ -405,10 +456,18 @@ class WizardViewModel(
     }
 
     fun executeExpiredDeletionNow() {
+        if (deletionInFlight) return
         viewModelScope.launch {
-            _isBusy.value = true
+            executeExpiredDeletionInternal()
+        }
+    }
+
+    private suspend fun executeExpiredDeletionInternal(): Boolean {
+        if (deletionInFlight) return false
+        deletionInFlight = true
+        _isBusy.value = true
+        return try {
             val res = repository.executeExpiredAccountDeletion(currentUserId)
-            _isBusy.value = false
             res.onSuccess {
                 _selectedWizardId.value = null
                 _activeDuel.value = null
@@ -419,6 +478,10 @@ class WizardViewModel(
                 deletionTriggered = false
                 _bannerMessage.value = err.localizedMessage ?: "Could not finalize scheduled deletion."
             }
+            res.isSuccess
+        } finally {
+            _isBusy.value = false
+            deletionInFlight = false
         }
     }
 

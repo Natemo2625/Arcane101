@@ -473,6 +473,10 @@ class WizardRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
+            try {
+                auth.currentUser?.getIdToken(true)?.await()
+            } catch (_: Exception) {
+            }
 
             val refsToDelete = mutableListOf<com.google.firebase.firestore.DocumentReference>()
 
@@ -494,12 +498,18 @@ class WizardRepository(
                 .forEach { refsToDelete.add(it.reference) }
             db.collection("trades").whereArrayContains("participantIds", uid).get().await().documents
                 .forEach { refsToDelete.add(it.reference) }
+            db.collection("duel_battles").whereArrayContains("participantIds", uid).get().await().documents
+                .filter { it.getString("hostId") == uid }
+                .forEach { refsToDelete.add(it.reference) }
 
-            refsToDelete.chunked(400).forEach { chunk ->
-                val batch = db.batch()
-                chunk.forEach { batch.delete(it) }
-                batch.commit().await()
-            }
+            refsToDelete
+                .distinctBy { it.path }
+                .chunked(400)
+                .forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it) }
+                    batch.commit().await()
+                }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

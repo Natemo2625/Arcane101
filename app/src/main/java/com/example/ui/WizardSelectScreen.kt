@@ -84,11 +84,12 @@ fun WizardSelectScreen(
     val deletionScheduledFor = accountSettings?.deletionScheduledForMs
     LaunchedEffect(deletionScheduledFor) {
         if (deletionScheduledFor != null) {
+            var lastRecheckAt = 0L
             while (true) {
                 nowMs = System.currentTimeMillis()
-                if (nowMs >= deletionScheduledFor) {
+                if (nowMs >= deletionScheduledFor && (lastRecheckAt == 0L || nowMs - lastRecheckAt >= 8_000L)) {
+                    lastRecheckAt = nowMs
                     onExecuteExpiredDeletion()
-                    break
                 }
                 delay(1000L)
             }
@@ -194,13 +195,21 @@ fun WizardSelectScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = "Full Account Deletion in %02dh %02dm %02ds".format(hrs, mins, secs),
+                                        text = if (remainingSec == 0L) {
+                                            "Deletion Timer Expired — Auto-Finalizing..."
+                                        } else {
+                                            "Full Account Deletion in %02dh %02dm %02ds".format(hrs, mins, secs)
+                                        },
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.error
                                     )
                                     Text(
-                                        text = "All characters and cloud saves auto-erase when timer ends.",
+                                        text = if (remainingSec == 0L) {
+                                            "Auto-rechecking and erasing all characters and cloud saves..."
+                                        } else {
+                                            "All characters and cloud saves auto-erase when timer ends."
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
