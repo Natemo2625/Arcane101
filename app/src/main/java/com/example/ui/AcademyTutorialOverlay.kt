@@ -77,7 +77,7 @@ fun AcademyTutorialOverlay(
             TutorialLesson(
                 title = "Welcome to Starfall Academy, $wizardName",
                 badge = "Step 1 of 6 • Movement & 3D Camera",
-                body = "Use the on-screen thumbstick on the bottom-left to walk across Starfall Plaza and the Spiral realms. Drag anywhere across the open 3D world to orbit the camera smoothly.",
+                body = "Use the MOVE thumbstick on the bottom-left to walk across Starfall Plaza and the Spiral realms. Use the LOOK thumbstick on the bottom-right (or drag anywhere across the 3D world) to look around smoothly.",
                 tip = "Your 3D wizard, school robe, wand, and companion pet stay live right beside you.",
                 icon = Icons.Filled.Explore,
                 accentColor = Color(0xFF60A5FA)

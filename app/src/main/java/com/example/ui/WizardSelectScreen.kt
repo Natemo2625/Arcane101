@@ -135,7 +135,7 @@ fun WizardSelectScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "${wizards.size} / ${WizardRepository.MAX_WIZARDS} Wizard Slots Used (1 for every School)",
+                            text = "${wizards.size} / ${WizardRepository.MAX_WIZARDS} Wizard Slots Used",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

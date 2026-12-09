@@ -16,11 +16,12 @@ object EnemyModelsHigh3D {
         ctx.drawLocal(ctx.headMesh, x, 0f, z, yaw, scale, 0f, 1.34f + y, backShift, 0.20f, 0.24f, 0.20f, r = 0.52f, g = 0.82f, b = 0.72f, emissive = 0.35f, mat = MaterialPreset.MAGIC_CRYSTAL)
         for (s in listOf(-1f, 1f)) {
             ctx.drawLocal(ctx.sphereMesh, x, 0f, z, yaw, scale, s * 0.07f, 1.37f + y, backShift + 0.18f, 0.038f, 0.038f, 0.03f, r = 0.4f, g = 1.0f, b = 0.65f, emissive = 0.98f, mat = MaterialPreset.MAGIC_CRYSTAL)
+            val bansheeSweep = 16f + wingSwish
             ctx.drawLocalPivoted(
                 ctx.wingMesh, x, 0f, z, yaw, scale,
                 pivotX = s * 0.12f, pivotY = 1.12f + y, pivotZ = backShift - 0.06f,
-                jointRotY = -s * wingSwish, jointRotZ = s * 22f,
-                sx = s * 0.55f, sy = 0.40f, sz = 0.18f,
+                jointRotY = if (s < 0f) 180f - bansheeSweep else bansheeSweep, jointRotZ = 22f,
+                sx = 0.55f, sy = 0.40f, sz = 0.18f,
                 r = 0.26f, g = 0.72f, b = 0.58f, a = 0.76f, emissive = 0.45f + castGlow, mat = MaterialPreset.SILK_ROBE
             )
         }
@@ -35,27 +36,35 @@ object EnemyModelsHigh3D {
         ctx.drawLocal(ctx.torsoMesh, x, 0f, z, yaw, scale, 0f, 1.24f + y, backShift, 0.24f, 0.58f, 0.22f, r = 0.26f, g = 0.16f, b = 0.38f, mat = MaterialPreset.SILK_ROBE)
         ctx.drawLocal(ctx.capeMesh, x, 0f, z, yaw, scale, 0f, 1.05f + y, backShift - 0.18f, 0.58f, 0.98f, 0.50f, r = 0.14f, g = 0.10f, b = 0.22f, mat = MaterialPreset.CLOTH)
         ctx.drawLocal(ctx.headMesh, x, 0f, z, yaw, scale, 0f, 1.72f + y, backShift, 0.21f, 0.25f, 0.21f, r = 0.88f, g = 0.86f, b = 0.78f, mat = MaterialPreset.SCALES_BONE)
+        val lichArmAngle = -38f - castPose * 52f
         for (s in listOf(-1f, 1f)) {
             ctx.drawLocal(ctx.hornMesh, x, 0f, z, yaw, scale, s * 0.16f, 1.98f + y, backShift, 0.068f, 0.34f, 0.068f, rotZ = s * 20f, r = 0.86f, g = 0.84f, b = 0.74f, mat = MaterialPreset.SCALES_BONE)
             ctx.drawLocal(ctx.sphereMesh, x, 0f, z, yaw, scale, s * 0.07f, 1.74f + y, backShift + 0.19f, 0.038f, 0.038f, 0.03f, r = 0.82f, g = 0.30f, b = 1.0f, emissive = 0.98f, mat = MaterialPreset.MAGIC_CRYSTAL)
             ctx.drawLocalPivoted(
                 ctx.capsuleMesh, x, 0f, z, yaw, scale,
                 pivotX = s * 0.30f, pivotY = 1.38f + y, pivotZ = backShift,
-                jointRotX = -38f - castPose * 52f, offsetY = -0.26f,
+                jointRotX = lichArmAngle, offsetY = -0.26f,
                 sx = 0.074f, sy = 0.50f, sz = 0.074f, r = 0.86f, g = 0.84f, b = 0.74f, emissive = castGlow, mat = MaterialPreset.SCALES_BONE
             )
         }
+        val lichArmRad = Math.toRadians(lichArmAngle.toDouble())
+        val lichHandY = 1.38f + y - cos(lichArmRad).toFloat() * 0.48f
+        val lichHandZ = backShift - sin(lichArmRad).toFloat() * 0.48f
+        val lichStaffTilt = 16f - castPose * 32f
+        val lichStaffRad = Math.toRadians(lichStaffTilt.toDouble())
         ctx.drawLocalPivoted(
             ctx.columnMesh, x, 0f, z, yaw, scale,
-            pivotX = 0.30f, pivotY = 1.24f + y, pivotZ = backShift + 0.32f,
-            jointRotX = -20f - castPose * 35f, offsetY = 0.24f,
+            pivotX = 0.30f, pivotY = lichHandY, pivotZ = lichHandZ,
+            jointRotX = lichStaffTilt, offsetY = 0.44f,
             sx = 0.04f, sy = 1.56f, sz = 0.04f, r = 0.30f, g = 0.24f, b = 0.34f, mat = MaterialPreset.METAL_STEEL
         )
+        val lichTipY = lichHandY + cos(lichStaffRad).toFloat() * 1.18f
+        val lichTipZ = lichHandZ + sin(lichStaffRad).toFloat() * 1.18f
         ctx.drawLocalPivoted(
             ctx.bladeMesh, x, 0f, z, yaw, scale,
-            pivotX = 0.30f, pivotY = 1.24f + y, pivotZ = backShift + 0.32f,
-            jointRotX = -20f - castPose * 35f, offsetY = 0.95f, offsetZ = 0.22f,
-            jointRotZ = 90f, sx = 0.10f, sy = 0.56f, sz = 0.08f,
+            pivotX = 0.30f, pivotY = lichTipY, pivotZ = lichTipZ,
+            jointRotX = lichStaffTilt, offsetY = 0.24f,
+            jointRotZ = 82f, sx = 0.10f, sy = 0.56f, sz = 0.08f,
             r = 0.78f, g = 0.34f, b = 1.0f, emissive = 0.80f + castGlow, mat = MaterialPreset.MAGIC_CRYSTAL
         )
     }
@@ -77,8 +86,9 @@ object EnemyModelsHigh3D {
             ctx.drawLocalPivoted(
                 ctx.wingMesh, x, 0f, z, yaw, scale,
                 pivotX = s * 0.16f, pivotY = 1.56f, pivotZ = backShift + 0.06f,
-                jointRotZ = s * (16f + sin(t * 7f) * 18f),
-                sx = s * 0.40f, sy = 0.28f, sz = 0.16f,
+                jointRotY = if (s < 0f) 180f - 16f else 16f,
+                jointRotZ = 16f + sin(t * 7f) * 18f,
+                sx = 0.40f, sy = 0.28f, sz = 0.16f,
                 r = 0.45f, g = 0.90f, b = 1.0f, emissive = 0.65f + castGlow, mat = MaterialPreset.MAGIC_CRYSTAL
             )
         }
@@ -182,11 +192,12 @@ object EnemyModelsHigh3D {
                 jointRotX = s * sin(t * 4f) * 14f, offsetY = -0.26f,
                 sx = 0.080f, sy = 0.52f, sz = 0.080f, r = 0.36f, g = 0.25f, b = 0.14f, mat = MaterialPreset.WOOD_BARK
             )
+            val sprigganSweep = 14f + sin(t * 6f) * 16f
             ctx.drawLocalPivoted(
                 ctx.wingMesh, x, 0f, z, yaw, scale,
                 pivotX = s * 0.12f, pivotY = 1.18f, pivotZ = backShift - 0.10f,
-                jointRotY = -s * (14f + sin(t * 6f) * 16f), jointRotZ = s * 22f,
-                sx = s * 0.44f, sy = 0.26f, sz = 0.16f,
+                jointRotY = if (s < 0f) 180f - sprigganSweep else sprigganSweep, jointRotZ = 22f,
+                sx = 0.44f, sy = 0.26f, sz = 0.16f,
                 r = 0.24f, g = 0.84f, b = 0.42f, emissive = 0.28f + castGlow, mat = MaterialPreset.FOLIAGE
             )
             ctx.drawLocalPivoted(
@@ -213,11 +224,12 @@ object EnemyModelsHigh3D {
         ctx.drawLocal(ctx.torusMesh, x, 0f, z, t * 140f, scale, 0f, y + 0.18f, backShift, 0.44f, 0.44f, 0.44f, rotX = 32f, r = 1.0f, g = 0.88f, b = 0.24f, emissive = 0.85f + castGlow, mat = MaterialPreset.METAL_GOLD)
         for (s in listOf(-1f, 1f)) {
             ctx.drawLocal(ctx.sphereMesh, x, 0f, z, yaw, scale, s * 0.06f, y + 0.36f, backShift + 0.15f, 0.036f, 0.036f, 0.024f, r = 1.0f, g = 0.94f, b = 0.35f, emissive = 0.98f, mat = MaterialPreset.MAGIC_CRYSTAL)
+            val spriteSweep = 14f + wingFlap
             ctx.drawLocalPivoted(
                 ctx.wingMesh, x, 0f, z, yaw, scale,
                 pivotX = s * 0.08f, pivotY = y + 0.20f, pivotZ = backShift - 0.06f,
-                jointRotY = -s * wingFlap, jointRotZ = s * 18f,
-                sx = s * 0.52f, sy = 0.26f, sz = 0.16f,
+                jointRotY = if (s < 0f) 180f - spriteSweep else spriteSweep, jointRotZ = 18f,
+                sx = 0.52f, sy = 0.26f, sz = 0.16f,
                 r = 0.48f, g = 0.92f, b = 1.0f, a = 0.86f, emissive = 0.75f + castGlow, mat = MaterialPreset.MAGIC_CRYSTAL
             )
         }
@@ -269,8 +281,8 @@ object EnemyModelsHigh3D {
         val y = floatBob * 0.7f
         ctx.drawLocal(ctx.skirtMesh, x, 0f, z, yaw, scale, 0f, 0.56f + y, backShift, 0.38f, 0.88f, 0.38f, r = 0.16f, g = 0.12f, b = 0.34f, emissive = hitGlow, mat = MaterialPreset.CLOTH)
         ctx.drawLocal(ctx.torsoMesh, x, 0f, z, yaw, scale, 0f, 1.22f + y, backShift, 0.23f, 0.56f, 0.21f, r = 0.24f, g = 0.18f, b = 0.48f, mat = MaterialPreset.SILK_ROBE)
-        ctx.drawLocal(ctx.coneMesh, x, 0f, z, yaw, scale, 0f, 1.72f + y, backShift, 0.26f, 0.44f, 0.26f, r = 0.14f, g = 0.10f, b = 0.30f, mat = MaterialPreset.CLOTH)
-        ctx.drawLocal(ctx.headMesh, x, 0f, z, yaw, scale, 0f, 1.66f + y, backShift + 0.08f, 0.16f, 0.18f, 0.16f, r = 0.06f, g = 0.04f, b = 0.12f, mat = MaterialPreset.CLOTH)
+        ctx.drawLocal(ctx.coneMesh, x, 0f, z, yaw, scale, 0f, 1.74f + y, backShift, 0.31f, 0.48f, 0.32f, r = 0.14f, g = 0.10f, b = 0.30f, mat = MaterialPreset.CLOTH)
+        ctx.drawLocal(ctx.headMesh, x, 0f, z, yaw, scale, 0f, 1.66f + y, backShift + 0.06f, 0.15f, 0.17f, 0.15f, r = 0.06f, g = 0.04f, b = 0.12f, mat = MaterialPreset.CLOTH)
         ctx.drawLocal(ctx.torusMesh, x, 0f, z, t * 75f, scale, 0f, 1.38f + y, backShift - 0.18f, 0.54f, 0.54f, 0.54f, rotX = 90f, r = 0.58f, g = 0.32f, b = 0.98f, emissive = 0.72f + castGlow, mat = MaterialPreset.MAGIC_CRYSTAL)
         for (s in listOf(-1f, 1f)) {
             ctx.drawLocal(ctx.sphereMesh, x, 0f, z, yaw, scale, s * 0.055f, 1.68f + y, backShift + 0.21f, 0.036f, 0.036f, 0.025f, r = 0.62f, g = 0.92f, b = 1.0f, emissive = 0.98f, mat = MaterialPreset.MAGIC_CRYSTAL)
@@ -380,26 +392,34 @@ object EnemyModelsHigh3D {
         ctx.drawLocal(ctx.skirtMesh, x, 0f, z, yaw, scale, 0f, 0.58f + y, backShift, 0.40f, 0.96f, 0.38f, r = 0.14f, g = 0.24f, b = 0.22f, emissive = hitGlow, mat = MaterialPreset.CLOTH)
         ctx.drawLocal(ctx.torsoMesh, x, 0f, z, yaw, scale, 0f, 1.24f + y, backShift, 0.22f, 0.56f, 0.20f, r = 0.18f, g = 0.32f, b = 0.28f, mat = MaterialPreset.CLOTH)
         ctx.drawLocal(ctx.coneMesh, x, 0f, z, yaw, scale, 0f, 1.74f + y, backShift - 0.02f, 0.28f, 0.48f, 0.28f, r = 0.12f, g = 0.20f, b = 0.18f, mat = MaterialPreset.CLOTH)
+        val reaperArmAngle = -38f - castPose * 50f
         for (s in listOf(-1f, 1f)) {
             ctx.drawLocal(ctx.sphereMesh, x, 0f, z, yaw, scale, s * 0.06f, 1.64f + y, backShift + 0.16f, 0.038f, 0.038f, 0.026f, r = 0.45f, g = 1.0f, b = 0.60f, emissive = 0.98f, mat = MaterialPreset.MAGIC_CRYSTAL)
             ctx.drawLocalPivoted(
                 ctx.capsuleMesh, x, 0f, z, yaw, scale,
                 pivotX = s * 0.26f, pivotY = 1.36f + y, pivotZ = backShift,
-                jointRotX = -38f - castPose * 50f, offsetY = -0.24f,
+                jointRotX = reaperArmAngle, offsetY = -0.24f,
                 sx = 0.068f, sy = 0.46f, sz = 0.068f, r = 0.82f, g = 0.80f, b = 0.72f, mat = MaterialPreset.SCALES_BONE
             )
         }
+        val reaperArmRad = Math.toRadians(reaperArmAngle.toDouble())
+        val reaperHandY = 1.36f + y - cos(reaperArmRad).toFloat() * 0.44f
+        val reaperHandZ = backShift - sin(reaperArmRad).toFloat() * 0.44f
+        val reaperStaffTilt = 16f - castPose * 34f
+        val reaperStaffRad = Math.toRadians(reaperStaffTilt.toDouble())
         ctx.drawLocalPivoted(
             ctx.columnMesh, x, 0f, z, yaw, scale,
-            pivotX = 0.28f, pivotY = 1.24f + y, pivotZ = backShift + 0.30f,
-            jointRotX = -22f - castPose * 36f, offsetY = 0.22f,
+            pivotX = 0.28f, pivotY = reaperHandY, pivotZ = reaperHandZ,
+            jointRotX = reaperStaffTilt, offsetY = 0.42f,
             sx = 0.04f, sy = 1.48f, sz = 0.04f, r = 0.26f, g = 0.42f, b = 0.36f, emissive = 0.25f + castGlow, mat = MaterialPreset.WOOD_BARK
         )
+        val reaperTipY = reaperHandY + cos(reaperStaffRad).toFloat() * 1.12f
+        val reaperTipZ = reaperHandZ + sin(reaperStaffRad).toFloat() * 1.12f
         ctx.drawLocalPivoted(
             ctx.bladeMesh, x, 0f, z, yaw, scale,
-            pivotX = 0.28f, pivotY = 1.24f + y, pivotZ = backShift + 0.30f,
-            jointRotX = -22f - castPose * 36f, offsetY = 0.92f, offsetZ = 0.22f,
-            jointRotZ = 90f, sx = 0.09f, sy = 0.58f, sz = 0.06f,
+            pivotX = 0.28f, pivotY = reaperTipY, pivotZ = reaperTipZ,
+            jointRotX = reaperStaffTilt, offsetY = 0.24f,
+            jointRotZ = 82f, sx = 0.09f, sy = 0.58f, sz = 0.06f,
             r = 0.45f, g = 1.0f, b = 0.65f, emissive = 0.78f + castGlow, mat = MaterialPreset.MAGIC_CRYSTAL
         )
     }
@@ -416,8 +436,9 @@ object EnemyModelsHigh3D {
             ctx.drawLocalPivoted(
                 ctx.wingMesh, x, 0f, z, yaw, scale,
                 pivotX = s * 0.26f, pivotY = 1.32f + y, pivotZ = backShift,
-                jointRotZ = s * (20f + sin(t * 7f) * 16f),
-                sx = s * 0.40f, sy = 0.26f, sz = 0.16f, r = 0.35f, g = 0.88f, b = 1.0f, emissive = 0.58f + castGlow, mat = MaterialPreset.MAGIC_CRYSTAL
+                jointRotY = if (s < 0f) 180f - 16f else 16f,
+                jointRotZ = 20f + sin(t * 7f) * 16f,
+                sx = 0.40f, sy = 0.26f, sz = 0.16f, r = 0.35f, g = 0.88f, b = 1.0f, emissive = 0.58f + castGlow, mat = MaterialPreset.MAGIC_CRYSTAL
             )
         }
         for (i in 0..3) {

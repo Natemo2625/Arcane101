@@ -77,6 +77,8 @@ class WorldGameState {
     @Volatile var cameraPitch: Float = 24f
     @Volatile var moveInputX: Float = 0f
     @Volatile var moveInputY: Float = 0f
+    @Volatile var lookInputX: Float = 0f
+    @Volatile var lookInputY: Float = 0f
     @Volatile var walkCycle: Float = 0f
     @Volatile var walkSpeedNorm: Float = 0f
     @Volatile var playerName: String = "Wizard"
@@ -164,6 +166,12 @@ class WorldGameState {
             walkSpeedNorm = (walkSpeedNorm + dt * 7f).coerceAtMost(1f)
         } else {
             walkSpeedNorm = (walkSpeedNorm - dt * 6f).coerceAtLeast(0f)
+        }
+
+        val lookMag = hypot(lookInputX, lookInputY)
+        if (lookMag > 0.08f) {
+            cameraYaw = (cameraYaw - lookInputX * 135f * dt) % 360f
+            cameraPitch = (cameraPitch + lookInputY * 55f * dt).coerceIn(14f, 48f)
         }
 
         if (worldActionTimer > 0f) {

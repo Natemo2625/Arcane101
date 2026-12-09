@@ -69,6 +69,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -85,6 +86,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -673,6 +675,9 @@ fun WorldExplorationScreen(
                 verticalAlignment = Alignment.Bottom
             ) {
                 VirtualThumbstick(
+                    label = "MOVE",
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    testTag = "move_joystick",
                     onMove = { dx, dy ->
                         worldState.moveInputX = dx
                         worldState.moveInputY = dy
@@ -743,64 +748,81 @@ fun WorldExplorationScreen(
                     }
                 }
 
-                // Bottom-right contextual shortcut (Quick Duel in combat zones, Decorate in Dorm)
+                // Bottom-right contextual shortcut + dedicated Look-Around Joystick
                 val zoneContent = remember(currentZone) { WorldData.getZoneContent(currentZone) }
                 val firstEnemy = zoneContent.enemies.firstOrNull()
-                if (firstEnemy != null) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
-                        border = BorderStroke(1.5.dp, HealthCrimson.copy(alpha = 0.85f)),
-                        modifier = Modifier
-                            .clickable { onStartDuel(firstEnemy.enemy) }
-                            .testTag("quick_duel_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (firstEnemy != null) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
+                            border = BorderStroke(1.5.dp, HealthCrimson.copy(alpha = 0.85f)),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable { onStartDuel(firstEnemy.enemy) }
+                                .testTag("quick_duel_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.SportsKabaddi,
-                                contentDescription = "Quick Duel",
-                                tint = HealthCrimson,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column {
-                                Text(
-                                    text = "Duel ${firstEnemy.enemy.name}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onBackground
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SportsKabaddi,
+                                    contentDescription = "Quick Duel",
+                                    tint = HealthCrimson,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Text(
-                                    text = "${firstEnemy.enemy.maxHp} HP • ${firstEnemy.enemy.school.displayName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Column {
+                                    Text(
+                                        text = "Duel ${firstEnemy.enemy.name}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Text(
+                                        text = "${firstEnemy.enemy.maxHp} HP • ${firstEnemy.enemy.school.displayName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
+                            border = BorderStroke(1.5.dp, LifeEmerald.copy(alpha = 0.85f)),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable { showHousingDialog = true }
+                                .testTag("estate_curator_shortcut")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Castle, contentDescription = "Manage Estate", tint = LifeEmerald, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Column {
+                                    Text("Manage Estate", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onBackground)
+                                    Text(SpellCatalog.getCastle(wizard.equippedCastleId).name, style = MaterialTheme.typography.labelSmall, color = LifeEmerald)
+                                }
                             }
                         }
                     }
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
-                        border = BorderStroke(1.5.dp, LifeEmerald.copy(alpha = 0.85f)),
-                        modifier = Modifier
-                            .clickable { showHousingDialog = true }
-                            .testTag("estate_curator_shortcut")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Filled.Castle, contentDescription = "Manage Estate", tint = LifeEmerald, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column {
-                                Text("Manage Estate", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onBackground)
-                                Text(SpellCatalog.getCastle(wizard.equippedCastleId).name, style = MaterialTheme.typography.labelSmall, color = LifeEmerald)
-                            }
+
+                    VirtualThumbstick(
+                        label = "LOOK",
+                        accentColor = ManaCyan,
+                        testTag = "look_joystick",
+                        onMove = { dx, dy ->
+                            worldState.lookInputX = dx
+                            worldState.lookInputY = dy
                         }
-                    }
+                    )
                 }
             }
         }
@@ -1872,17 +1894,29 @@ private fun QuestTrackerHudCard(
 
 @Composable
 private fun VirtualThumbstick(
+    label: String,
+    accentColor: Color,
+    testTag: String,
     onMove: (Float, Float) -> Unit
 ) {
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
-    val maxRadiusPx = 85f
-    val ringColor = MaterialTheme.colorScheme.primary
+    val density = LocalDensity.current
+    val maxRadiusPx = with(density) { 34.dp.toPx() }
+    val knobRadiusPx = with(density) { 11.dp.toPx() }
     val bgColor = MaterialTheme.colorScheme.background
+
+    DisposableEffect(testTag) {
+        onDispose {
+            knobOffset = Offset.Zero
+            onMove(0f, 0f)
+        }
+    }
 
     Box(
         modifier = Modifier
             .size(110.dp)
-            .pointerInput(Unit) {
+            .testTag(testTag)
+            .pointerInput(testTag, maxRadiusPx) {
                 detectDragGestures(
                     onDragEnd = {
                         knobOffset = Offset.Zero
@@ -1907,25 +1941,48 @@ private fun VirtualThumbstick(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
+            val radius = size.minDimension / 2f - 4f
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(bgColor.copy(alpha = 0.55f), bgColor.copy(alpha = 0.85f))
+                    listOf(bgColor.copy(alpha = 0.55f), bgColor.copy(alpha = 0.86f))
                 ),
-                radius = size.minDimension / 2f - 4f,
+                radius = radius,
                 center = center
             )
             drawCircle(
-                color = ringColor.copy(alpha = 0.65f),
-                radius = size.minDimension / 2f - 4f,
+                color = accentColor.copy(alpha = 0.68f),
+                radius = radius,
                 center = center,
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f)
             )
+            // Subtle N/S/E/W reticle pips inside the outer ring
+            val pipOffset = radius - 10f
+            val pipColor = accentColor.copy(alpha = 0.45f)
+            drawCircle(color = pipColor, radius = 3f, center = Offset(center.x, center.y - pipOffset))
+            drawCircle(color = pipColor, radius = 3f, center = Offset(center.x, center.y + pipOffset))
+            drawCircle(color = pipColor, radius = 3f, center = Offset(center.x - pipOffset, center.y))
+            drawCircle(color = pipColor, radius = 3f, center = Offset(center.x + pipOffset, center.y))
+
             drawCircle(
-                color = ringColor,
-                radius = 24f,
+                color = accentColor,
+                radius = knobRadiusPx,
                 center = center + knobOffset
             )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.35f),
+                radius = knobRadiusPx,
+                center = center + knobOffset,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f)
+            )
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.85f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp)
+        )
     }
 }
 
