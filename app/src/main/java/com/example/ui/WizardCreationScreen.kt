@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,10 +61,11 @@ import com.example.model.WizardAppearance
 @Composable
 fun WizardCreationScreen(
     requiresDeletionCodeSetup: Boolean,
+    hasCompletedTutorialBefore: Boolean = false,
     canCancel: Boolean,
     isBusy: Boolean,
     errorBanner: String?,
-    onCreateWizard: (String, MagicSchool, WizardAppearance, String?) -> Unit,
+    onCreateWizard: (String, MagicSchool, WizardAppearance, String?, Boolean) -> Unit,
     onCancel: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -71,6 +73,7 @@ fun WizardCreationScreen(
     var selectedSchool by remember { mutableStateOf(MagicSchool.FIRE) }
     var appearance by remember { mutableStateOf(WizardAppearance()) }
     var deletionCode by remember { mutableStateOf("") }
+    var replayTutorial by remember { mutableStateOf(false) }
 
     val trimmed = wizardName.trim()
     val nameValid = trimmed.length in 2..24
@@ -333,6 +336,51 @@ fun WizardCreationScreen(
                     onAppearanceChange = { appearance = it },
                     showPreviewCard = false
                 )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (hasCompletedTutorialBefore) {
+                                    "Academy Tutorial (Optional)"
+                                } else {
+                                    "Starfall Academy Beginner Tutorial"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (hasCompletedTutorialBefore) {
+                                    "Replay the 6-step Academy introduction upon entering Starfall Plaza."
+                                } else {
+                                    "Runs automatically once for your first wizard, then becomes optional."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (hasCompletedTutorialBefore) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = replayTutorial,
+                                onCheckedChange = { replayTutorial = it },
+                                modifier = Modifier.testTag("replay_tutorial_switch")
+                            )
+                        }
+                    }
+                }
             }
 
             // RIGHT PANEL: LIVE 3D PREVIEW + SUBMIT
@@ -364,7 +412,8 @@ fun WizardCreationScreen(
                             trimmed,
                             selectedSchool,
                             appearance,
-                            if (requiresDeletionCodeSetup) trimmedCode else null
+                            if (requiresDeletionCodeSetup) trimmedCode else null,
+                            if (hasCompletedTutorialBefore) replayTutorial else true
                         )
                     },
                     enabled = nameValid && codeValid && !isBusy,

@@ -30,8 +30,7 @@ service cloud.firestore {
     function isStringList(val, minLen, maxLen) {
       return val is list &&
              val.size() >= minLen &&
-             val.size() <= maxLen &&
-             (val.size() == 0 || val[0] is string);
+             val.size() <= maxLen;
     }
 
     // --- ENTITY VALIDATION HELPERS ---
@@ -42,8 +41,19 @@ service cloud.firestore {
              data.activeWizardId is string && data.activeWizardId.size() <= 64 &&
              (!('deletionRequestedAtMs' in data) || data.deletionRequestedAtMs == null || (data.deletionRequestedAtMs is int && data.deletionRequestedAtMs >= 0)) &&
              (!('deletionScheduledForMs' in data) || data.deletionScheduledForMs == null || (data.deletionScheduledForMs is int && data.deletionScheduledForMs >= 0)) &&
+             (!('tutorialCompleted' in data) || data.tutorialCompleted is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function canUpdateWizardProgression(cur, req) {
+      return req.level >= cur.level && req.level <= cur.level + 5 &&
+             req.wins >= cur.wins && req.wins <= cur.wins + 1 &&
+             req.gold <= cur.gold + 50000 &&
+             req.xp <= cur.xp + 30000 &&
+             (!('ownedGearIds' in req) || !('ownedGearIds' in cur) || req.ownedGearIds.size() <= cur.ownedGearIds.size() + 8) &&
+             (!('ownedCastleIds' in req) || !('ownedCastleIds' in cur) || req.ownedCastleIds.size() <= cur.ownedCastleIds.size() + 3) &&
+             req.treasureCards.size() <= cur.treasureCards.size() + 6;
     }
 
     function isValidWizardSave(data) {
@@ -307,12 +317,13 @@ service cloud.firestore {
                        isValidWizardSave(incoming());
 
       allow update: if isSignedIn() &&
-                       isValidId(userId) &&
-                       isValidWizardSave(incoming()) &&
                        request.auth.uid == userId &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
+                       isValidId(userId) &&
+                       request.resource.data.userId == resource.data.userId &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       canUpdateWizardProgression(resource.data, request.resource.data) &&
+                       isValidWizardSave(request.resource.data) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                          'wizardName', 'school', 'level', 'xp', 'gold',
                          'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
                          'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
@@ -341,7 +352,7 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'userId', 'requiresDeletionCode', 'deletionCodeHash',
                            'deletionRequestedAtMs', 'deletionScheduledForMs', 'activeWizardId',
-                           'createdAt', 'updatedAt'
+                           'tutorialCompleted', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidAccountSettings(incoming());
 
@@ -355,7 +366,7 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'requiresDeletionCode', 'deletionCodeHash',
                            'deletionRequestedAtMs', 'deletionScheduledForMs',
-                           'activeWizardId', 'updatedAt'
+                           'activeWizardId', 'tutorialCompleted', 'updatedAt'
                          ]);
 
         allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -390,13 +401,14 @@ service cloud.firestore {
                          isValidWizardSave(incoming());
 
         allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
                          isValidId(userId) &&
                          isValidId(wizardId) &&
-                         isValidWizardSave(incoming()) &&
-                         request.auth.uid == userId &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         canUpdateWizardProgression(resource.data, request.resource.data) &&
+                         isValidWizardSave(request.resource.data) &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                            'wizardName', 'school', 'level', 'xp', 'gold',
                            'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
                            'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',

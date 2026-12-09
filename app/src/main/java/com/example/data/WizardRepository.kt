@@ -8,6 +8,8 @@ import com.example.model.WizardAppearanceCatalog
 import com.example.model.WizardSave
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -22,6 +24,12 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
+
+sealed interface AccountDeletionResult {
+    data object Completed : AccountDeletionResult
+    data object RequiresRecentLogin : AccountDeletionResult
+    data class Failed(val message: String) : AccountDeletionResult
+}
 
 class WizardRepository(
     private val db: FirebaseFirestore,
@@ -464,17 +472,76 @@ class WizardRepository(
         }
     }
 
+    suspend fun markTutorialCompleted(userId: String): Result<Unit> {
+        val path = "users/$userId/account/settings"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val ref = accountSettingsRef(uid)
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                ref.update(
+                    mapOf(
+                        "tutorialCompleted" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.set(
+                    AccountSettings(
+                        userId = uid,
+                        requiresDeletionCode = false,
+                        deletionCodeHash = "",
+                        activeWizardId = "slot_1",
+                        tutorialCompleted = true
+                    ).toCreateMap()
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun reauthenticateWithGoogleIdToken(idToken: String): Result<Unit> {
+        return try {
+            val user = auth.currentUser ?: throw IllegalStateException("Not signed in.")
+            val credential = GoogleAuthProvider.getCredential(idToken, null)
+            user.reauthenticate(credential).await()
+            user.getIdToken(true).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     /**
      * Permanently deletes all user data across private wizard slots, account settings,
-     * legacy root user doc, public profile, chat messages, friendships, bazaar offers, and trades.
+     * legacy root user doc, public profile, chat messages, friendships, bazaar offers, trades,
+     * hosted duel battles, and finally deletes the Firebase Auth account itself so even
+     * signing back in with the same Google email starts a fresh account.
      */
-    suspend fun executeExpiredAccountDeletion(userId: String): Result<Unit> {
+    suspend fun executeExpiredAccountDeletion(userId: String): AccountDeletionResult {
         val path = "users/$userId"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
+            val currentUser = auth.currentUser
+                ?: return AccountDeletionResult.Failed("Not signed in.")
+
+            // Check session freshness before deleting Firestore data so Auth.delete() won't be blocked afterward
+            val lastSignInMs = currentUser.metadata?.lastSignInTimestamp ?: 0L
+            if (lastSignInMs > 0L && (System.currentTimeMillis() - lastSignInMs) > 4L * 60L * 1000L) {
+                return AccountDeletionResult.RequiresRecentLogin
+            }
+
             try {
-                auth.currentUser?.getIdToken(true)?.await()
+                currentUser.getIdToken(true).await()
             } catch (_: Exception) {
             }
 
@@ -510,12 +577,20 @@ class WizardRepository(
                     chunk.forEach { batch.delete(it) }
                     batch.commit().await()
                 }
-            Result.success(Unit)
+
+            try {
+                currentUser.delete().await()
+            } catch (recentEx: FirebaseAuthRecentLoginRequiredException) {
+                return AccountDeletionResult.RequiresRecentLogin
+            }
+            AccountDeletionResult.Completed
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseAuthRecentLoginRequiredException) {
+            AccountDeletionResult.RequiresRecentLogin
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
+            AccountDeletionResult.Failed(e.localizedMessage ?: "Could not finalize scheduled account deletion.")
         }
     }
 

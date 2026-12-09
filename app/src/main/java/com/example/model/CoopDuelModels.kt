@@ -205,6 +205,7 @@ data class CoopRoundEvent(
     val casterSlot: Int = 0,
     val targetSlot: Int = 0,
     val school: String = MagicSchool.FIRE.name,
+    val spellId: String = "",
     val spellName: String = "",
     val spellKind: String = SpellKind.DAMAGE.name,
     val fizzled: Boolean = false,
@@ -226,6 +227,7 @@ data class CoopRoundEvent(
         put("casterSlot", casterSlot.toLong())
         put("targetSlot", targetSlot.toLong())
         put("school", school)
+        put("spellId", spellId)
         put("spellName", spellName)
         put("spellKind", spellKind)
         put("fizzled", fizzled)
@@ -253,6 +255,7 @@ data class CoopRoundEvent(
                 casterSlot = (map["casterSlot"] as? Number)?.toInt() ?: 0,
                 targetSlot = (map["targetSlot"] as? Number)?.toInt() ?: 0,
                 school = map["school"] as? String ?: MagicSchool.FIRE.name,
+                spellId = map["spellId"] as? String ?: "",
                 spellName = map["spellName"] as? String ?: "",
                 spellKind = map["spellKind"] as? String ?: SpellKind.DAMAGE.name,
                 fizzled = map["fizzled"] as? Boolean ?: false,

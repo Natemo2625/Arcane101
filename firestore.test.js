@@ -912,4 +912,55 @@ test("Full Account Deletion cleanup: owner queries & batch deletes across all co
   await assertSucceeds(batch.commit());
 });
 
+test("Anti-cheat progression bounds & tutorialCompleted field enforcement", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Account settings tutorialCompleted flag create & update
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("account").doc("settings")
+      .set(validAccountSettings(ALICE_UID, { tutorialCompleted: false }))
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("account").doc("settings")
+      .update({ tutorialCompleted: true, updatedAt: now })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("account").doc("settings")
+      .update({ tutorialCompleted: "yes", updatedAt: now })
+  );
+
+  // Wizard progression update bounds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1")
+      .set(validWizardSave(ALICE_UID))
+  );
+
+  // Legitimate battle win & level-up succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1")
+      .update({ level: 4, xp: 500, gold: 1200, wins: 5, updatedAt: now })
+  );
+
+  // Tampered instant gold hack (+9,000,000) fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1")
+      .update({ gold: 9000000, updatedAt: now })
+  );
+
+  // Tampered instant max level jump (+50 levels) fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1")
+      .update({ level: 54, updatedAt: now })
+  );
+
+  // Tampered mass gear unlock fails
+  const hackedGear = Array.from({ length: 20 }, (_, i) => `hat_hacked_${i}`);
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1")
+      .update({ ownedGearIds: hackedGear, updatedAt: now })
+  );
+});
+
+
 

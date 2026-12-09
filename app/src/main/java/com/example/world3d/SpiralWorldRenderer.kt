@@ -5,7 +5,6 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.model.MagicSchool
 import com.example.model.SpellKind
-import com.example.model.SpiralZone
 import com.example.model.WorldData
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -58,7 +57,7 @@ class SpiralWorldRenderer(
         viewportHeight = height.coerceAtLeast(1)
         GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
         val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        Matrix.perspectiveM(ctx.projMatrix, 0, 50f, aspect, 0.5f, 165f)
+        Matrix.perspectiveM(ctx.projMatrix, 0, 50f, aspect, 0.5f, 185f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -76,27 +75,44 @@ class SpiralWorldRenderer(
 
     private fun renderCharacterPreview(t: Float) {
         val school = state.previewSchool
-        val bgR = 0.07f + school.r * 0.14f
-        val bgG = 0.06f + school.g * 0.14f
-        val bgB = 0.14f + school.b * 0.16f
+        val bgR = 0.08f + school.r * 0.16f
+        val bgG = 0.07f + school.g * 0.16f
+        val bgB = 0.16f + school.b * 0.18f
         GLES20.glClearColor(bgR, bgG, bgB, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(ctx.programId)
         ctx.disablePlayerCutout()
+        ctx.setFrameTime(t)
 
         val camX = 0f
-        val camY = 1.60f
-        val camZ = 4.65f
+        val camY = 1.62f
+        val camZ = 4.70f
         Matrix.setLookAtM(ctx.viewMatrix, 0, camX, camY, camZ, 0f, 1.05f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(ctx.vpMatrix, 0, ctx.projMatrix, 0, ctx.viewMatrix, 0)
 
-        GLES20.glUniform3f(ctx.uLightDirLoc, 0.35f, 0.85f, 0.75f)
+        ctx.drawSkyDome(
+            camX = camX, camY = camY, camZ = camZ,
+            topColor = Triple(0.03f, 0.03f, 0.12f),
+            bottomColor = Triple(bgR, bgG, bgB),
+            sunDirX = 0.35f, sunDirY = 0.65f, sunDirZ = -0.65f,
+            starIntensity = 0.85f,
+            timeSec = t
+        )
+
+        GLES20.glUniform3f(ctx.uLightDirLoc, 0.42f, 0.86f, 0.72f)
         GLES20.glUniform3f(ctx.uCameraPosLoc, camX, camY, camZ)
         GLES20.glUniform3f(ctx.uFogColorLoc, bgR, bgG, bgB)
 
-        ctx.drawMesh(ctx.cylinderMesh, 0f, -0.05f, 0f, 1.7f, 0.10f, 1.7f, r = 0.24f, g = 0.22f, b = 0.36f)
-        ctx.drawMesh(ctx.ringMesh, 0f, 0.02f, 0f, 1.75f, 1f, 1.75f, r = school.r, g = school.g, b = school.b, emissive = 0.65f)
-        ctx.drawMesh(ctx.ringMesh, 0f, 0.04f, 0f, 1.35f, 1f, 1.35f, rotY = t * 40f, r = 0.98f, g = 0.82f, b = 0.30f, emissive = 0.55f)
+        // Heroic marble & gold pedestal dais + flanked sanctuary pillars behind the hero
+        ctx.drawMesh(ctx.groundDiscMesh, 0f, -0.09f, 0f, 2.25f, 0.10f, 2.25f, r = 0.18f, g = 0.17f, b = 0.28f, mat = MaterialPreset.STONE)
+        ctx.drawMesh(ctx.groundDiscMesh, 0f, -0.02f, 0f, 1.65f, 0.09f, 1.65f, r = 0.28f, g = 0.26f, b = 0.40f, mat = MaterialPreset.MARBLE)
+        ctx.drawMesh(ctx.ringMesh, 0f, 0.03f, 0f, 1.72f, 0.45f, 1.72f, r = school.r, g = school.g, b = school.b, emissive = 0.62f, mat = MaterialPreset.MAGIC_CRYSTAL)
+        ctx.drawMesh(ctx.ringMesh, 0f, 0.045f, 0f, 1.32f, 0.45f, 1.32f, rotY = t * 38f, r = 0.98f, g = 0.82f, b = 0.28f, emissive = 0.48f, mat = MaterialPreset.METAL_GOLD)
+
+        for (s in listOf(-1f, 1f)) {
+            ctx.drawMesh(ctx.columnMesh, s * 2.1f, 1.45f, -2.0f, 0.34f, 3.0f, 0.34f, r = 0.28f, g = 0.26f, b = 0.42f, mat = MaterialPreset.MARBLE)
+            ctx.drawMesh(ctx.diamondMesh, s * 2.1f, 3.15f + sin(t * 2.5f + s) * 0.08f, -2.0f, 0.22f, 0.36f, 0.22f, rotY = t * 55f, r = school.r, g = school.g, b = school.b, emissive = 0.88f, mat = MaterialPreset.MAGIC_CRYSTAL)
+        }
 
         val spinYaw = (t * 24f) + state.previewYawOffset
         val idleBob = sin(t * 2.8f) * 0.02f
@@ -129,6 +145,7 @@ class SpiralWorldRenderer(
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(ctx.programId)
         ctx.disablePlayerCutout()
+        ctx.setFrameTime(t)
 
         val camRadYaw = Math.toRadians(state.cameraYaw.toDouble())
         val camRadPitch = Math.toRadians(state.cameraPitch.toDouble())
@@ -146,25 +163,27 @@ class SpiralWorldRenderer(
         )
         Matrix.multiplyMM(ctx.vpMatrix, 0, ctx.projMatrix, 0, ctx.viewMatrix, 0)
 
-        GLES20.glUniform3f(ctx.uLightDirLoc, 0.45f, 0.9f, 0.35f)
+        val sunX = 0.45f; val sunY = 0.85f; val sunZ = 0.35f
+        EnvironmentScenery3D.drawZoneSkyAndHorizon(ctx, zone, camX, camY, camZ, sunX, sunY, sunZ, t)
+
+        GLES20.glUniform3f(ctx.uLightDirLoc, sunX, sunY, sunZ)
         GLES20.glUniform3f(ctx.uCameraPosLoc, camX, camY, camZ)
         GLES20.glUniform3f(ctx.uFogColorLoc, sky.first, sky.second, sky.third)
 
-        // 1. Flat ground disc & zone paths / estate floor
-        val baseSize = if (zone.isPrivateEstate) 34f else 104f
-        ctx.drawMesh(ctx.boxMesh, 0f, -0.05f, 0f, baseSize, 0.1f, baseSize, r = zone.groundPrimary.first, g = zone.groundPrimary.second, b = zone.groundPrimary.third)
+        // 1. Natural Terrain / Estate Marble Floor
         if (zone.isPrivateEstate) {
+            ctx.drawMesh(ctx.groundDiscMesh, 0f, -0.06f, 0f, 18f, 0.12f, 18f, r = zone.groundPrimary.first, g = zone.groundPrimary.second, b = zone.groundPrimary.third, mat = MaterialPreset.STONE)
             EstateAndScenery3D.drawPrivateEstateFloor(ctx, state.equippedCastleId)
         } else {
-            EstateAndScenery3D.drawOutdoorGround(ctx, zone)
+            EnvironmentScenery3D.drawOutdoorGround(ctx, zone)
         }
 
         val framePlates = mutableListOf<ProjectedNameplate>()
 
-        // 2. Opaque Portals, Wisps, NPCs, Enemies, Quest Diamond, and Player Avatar + Companion Pet
+        // 2. Portals, Wisps, NPCs, Enemies, Quest Beacon, and Local Wizard + Companion Pet
         for (portal in content.portals) {
-            ctx.drawMesh(ctx.ringMesh, portal.x, 0.08f, portal.z, 2.2f, 1f, 2.2f, rotY = t * 50f, r = 0.25f, g = 0.88f, b = 1f, emissive = 0.7f)
-            ctx.drawMesh(ctx.diamondMesh, portal.x, 2.7f + sin(t * 2.5f) * 0.12f, portal.z, 0.35f, 0.55f, 0.35f, rotY = t * 90f, r = 0.98f, g = 0.82f, b = 0.28f, emissive = 0.9f)
+            ctx.drawMesh(ctx.torusMesh, portal.x, 0.08f, portal.z, 2.15f, 0.45f, 2.15f, rotY = t * 50f, r = 0.25f, g = 0.88f, b = 1f, emissive = 0.72f, mat = MaterialPreset.MAGIC_CRYSTAL)
+            ctx.drawMesh(ctx.diamondMesh, portal.x, 2.7f + sin(t * 2.5f) * 0.12f, portal.z, 0.35f, 0.55f, 0.35f, rotY = t * 90f, r = 0.98f, g = 0.82f, b = 0.28f, emissive = 0.9f, mat = MaterialPreset.MAGIC_CRYSTAL)
         }
 
         val nowMs = System.currentTimeMillis()
@@ -174,14 +193,14 @@ class SpiralWorldRenderer(
                 val wr = if (wisp.isHealth) 0.96f else 0.25f
                 val wg = if (wisp.isHealth) 0.24f else 0.65f
                 val wb = if (wisp.isHealth) 0.35f else 1.0f
-                ctx.drawMesh(ctx.sphereMesh, wisp.x, 0.9f + bob, wisp.z, 0.28f, 0.28f, 0.28f, r = wr, g = wg, b = wb, emissive = 0.9f)
-                ctx.drawMesh(ctx.ringMesh, wisp.x, 0.9f + bob, wisp.z, 0.45f, 1f, 0.45f, rotY = t * 110f, r = wr, g = wg, b = wb, emissive = 0.7f)
+                ctx.drawMesh(ctx.sphereMesh, wisp.x, 0.9f + bob, wisp.z, 0.26f, 0.26f, 0.26f, r = wr, g = wg, b = wb, emissive = 0.9f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                ctx.drawMesh(ctx.torusMesh, wisp.x, 0.9f + bob, wisp.z, 0.44f, 0.44f, 0.44f, rotY = t * 110f, rotX = 35f, r = wr, g = wg, b = wb, emissive = 0.75f, mat = MaterialPreset.MAGIC_CRYSTAL)
             }
         }
 
         for (npc in content.npcs) {
             val facePlayer = Math.toDegrees(atan2((state.playerX - npc.x).toDouble(), (state.playerZ - npc.z).toDouble())).toFloat()
-            ctx.drawMesh(ctx.ringMesh, npc.x, 0.05f, npc.z, 1.3f, 1f, 1.3f, r = 0.98f, g = 0.82f, b = 0.26f, emissive = 0.45f)
+            ctx.drawMesh(ctx.ringMesh, npc.x, 0.05f, npc.z, 1.3f, 0.45f, 1.3f, r = 0.98f, g = 0.82f, b = 0.26f, emissive = 0.48f, mat = MaterialPreset.METAL_GOLD)
             HumanAvatar3D.drawHumanWizard(
                 ctx = ctx,
                 x = npc.x,
@@ -195,9 +214,11 @@ class SpiralWorldRenderer(
                 scale = 1.08f,
                 timeSec = t,
                 equippedHatId = "hat_prof",
-                equippedRobeId = "robe_prof"
+                equippedRobeId = "robe_prof",
+                isNpc = true,
+                npcRoleHint = npc.role
             )
-            ctx.drawMesh(ctx.diamondMesh, npc.x, 2.48f + sin(t * 3f) * 0.08f, npc.z, 0.16f, 0.26f, 0.16f, rotY = t * 80f, r = 0.98f, g = 0.84f, b = 0.24f, emissive = 0.9f)
+            ctx.drawMesh(ctx.diamondMesh, npc.x, 2.52f + sin(t * 3f) * 0.08f, npc.z, 0.16f, 0.26f, 0.16f, rotY = t * 80f, r = 0.98f, g = 0.84f, b = 0.24f, emissive = 0.9f, mat = MaterialPreset.MAGIC_CRYSTAL)
             val dSq = (npc.x - state.playerX) * (npc.x - state.playerX) + (npc.z - state.playerZ) * (npc.z - state.playerZ)
             if (dSq <= 26f * 26f) {
                 projectToScreen(npc.x, 2.78f, npc.z)?.let { (sx, sy) ->
@@ -223,7 +244,7 @@ class SpiralWorldRenderer(
             val ez = spawn.z + sin(angle) * spawn.patrolRadius
             val enemyYaw = Math.toDegrees(atan2((-sin(angle)).toDouble(), cos(angle).toDouble())).toFloat()
 
-            ctx.drawMesh(ctx.ringMesh, spawn.x, 0.04f, spawn.z, 2.4f, 1f, 2.4f, rotY = -t * 30f, r = spawn.enemy.school.r, g = spawn.enemy.school.g, b = spawn.enemy.school.b, emissive = 0.5f)
+            ctx.drawMesh(ctx.ringMesh, spawn.x, 0.04f, spawn.z, 2.4f, 0.40f, 2.4f, rotY = -t * 30f, r = spawn.enemy.school.r, g = spawn.enemy.school.g, b = spawn.enemy.school.b, emissive = 0.55f, mat = MaterialPreset.MAGIC_CRYSTAL)
             EnemyModels3D.drawEnemyModel(
                 ctx = ctx,
                 enemyId = spawn.enemy.id,
@@ -259,12 +280,14 @@ class SpiralWorldRenderer(
             val bx = state.questBeaconX
             val bz = state.questBeaconZ
             val pulse = 1.1f + sin(t * 4.5f) * 0.2f
-            ctx.drawMesh(ctx.ringMesh, bx, 0.08f, bz, 2.6f * pulse, 1f, 2.6f * pulse, rotY = -t * 75f, r = 1.0f, g = 0.84f, b = 0.24f, emissive = 0.92f)
-            ctx.drawMesh(ctx.diamondMesh, bx, 3.0f + sin(t * 3.5f) * 0.2f, bz, 0.28f, 0.48f, 0.28f, rotY = t * 120f, r = 1.0f, g = 0.92f, b = 0.40f, emissive = 0.95f)
+            ctx.drawMesh(ctx.ringMesh, bx, 0.08f, bz, 2.6f * pulse, 0.45f, 2.6f * pulse, rotY = -t * 75f, r = 1.0f, g = 0.84f, b = 0.24f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL)
+            ctx.drawMesh(ctx.diamondMesh, bx, 3.0f + sin(t * 3.5f) * 0.2f, bz, 0.28f, 0.48f, 0.28f, rotY = t * 120f, r = 1.0f, g = 0.92f, b = 0.40f, emissive = 0.95f, mat = MaterialPreset.MAGIC_CRYSTAL)
         }
 
-        // Local Wizard Player with two-bone walk cycle & Companion Pet
         val idleBob = sin(t * 2.6f) * 0.02f
+        val worldActionProg = if (state.worldActionDuration > 0f) {
+            (state.worldActionTimer / state.worldActionDuration).coerceIn(0f, 1f)
+        } else 0f
         HumanAvatar3D.drawHumanWizard(
             ctx = ctx,
             x = state.playerX,
@@ -279,9 +302,12 @@ class SpiralWorldRenderer(
             timeSec = t,
             equippedHatId = state.equippedHatId,
             equippedRobeId = state.equippedRobeId,
-            equippedWandId = state.equippedWandId
+            equippedWandId = state.equippedWandId,
+            worldActionType = state.worldActionType,
+            worldActionProgress = worldActionProg
         )
-        HumanAvatar3D.drawCompanionPet(ctx, state.playerX, state.playerZ, state.playerYaw, state.equippedPetId, t)
+        val petCheer = if (state.worldActionType == WorldActionAnim.VICTORY_CHEER) worldActionProg else 0f
+        HumanAvatar3D.drawCompanionPet(ctx, state.playerX, state.playerZ, state.playerYaw, state.equippedPetId, t, castReact = petCheer)
         projectToScreen(state.playerX, 2.38f, state.playerZ)?.let { (sx, sy) ->
             framePlates.add(
                 ProjectedNameplate(
@@ -298,7 +324,7 @@ class SpiralWorldRenderer(
         }
         state.projectedNameplates = framePlates
 
-        // 3. Enable smooth radial see-through cutout around the player for structures/pillars in front of camera
+        // 3. Smooth radial see-through cutout around the player for structures/trees/buildings in front of camera
         playerWorldPos[0] = state.playerX
         playerWorldPos[1] = 1.08f
         playerWorldPos[2] = state.playerZ
@@ -321,38 +347,21 @@ class SpiralWorldRenderer(
         if (zone.isPrivateEstate) {
             EstateAndScenery3D.drawPrivateEstateProps(ctx, state.equippedCastleId, state.placedFurnitureIds, t)
         } else {
-            EstateAndScenery3D.drawOutdoorProps(ctx, zone, t)
+            EnvironmentScenery3D.drawOutdoorProps(ctx, zone, t)
         }
 
-        // Buildings & Towers (fade smoothly in a circle around player when obstructing line of sight)
+        // Architectural Fantasy Buildings
         for (b in content.buildings) {
-            ctx.drawMesh(
-                ctx.boxMesh, b.x, b.height * 0.5f, b.z,
-                b.width, b.height, b.width,
-                r = b.wallColor.first, g = b.wallColor.second, b = b.wallColor.third
-            )
-            if (b.isTower) {
-                ctx.drawMesh(
-                    ctx.coneMesh, b.x, b.height + b.width * 0.45f, b.z,
-                    b.width * 0.85f, b.width * 0.95f, b.width * 0.85f,
-                    r = b.roofColor.first, g = b.roofColor.second, b = b.roofColor.third
-                )
-            } else {
-                ctx.drawMesh(
-                    ctx.boxMesh, b.x, b.height + 0.35f, b.z,
-                    b.width * 1.08f, 0.7f, b.width * 1.08f,
-                    r = b.roofColor.first, g = b.roofColor.second, b = b.roofColor.third
-                )
-            }
+            EnvironmentScenery3D.drawDetailedBuilding(ctx, b, zone, t)
         }
 
-        // 4. Translucent Portal Pillars & Quest Beacon Beam (drawn last without depth writes + cutout active)
+        // 4. Translucent Portal Pillars & Quest Beacon Beam
         GLES20.glDepthMask(false)
         for (portal in content.portals) {
-            ctx.drawMesh(ctx.cylinderMesh, portal.x, 1.5f, portal.z, 0.22f, 3.0f, 0.22f, r = 0.35f, g = 0.75f, b = 1f, a = 0.42f, emissive = 0.85f)
+            ctx.drawMesh(ctx.cylinderMesh, portal.x, 1.5f, portal.z, 0.22f, 3.0f, 0.22f, r = 0.35f, g = 0.75f, b = 1f, a = 0.42f, emissive = 0.85f, mat = MaterialPreset.MAGIC_CRYSTAL)
         }
         if (state.questBeaconActive) {
-            ctx.drawMesh(ctx.cylinderMesh, state.questBeaconX, 3.8f, state.questBeaconZ, 0.14f, 7.6f, 0.14f, r = 1.0f, g = 0.88f, b = 0.35f, a = 0.42f, emissive = 0.95f)
+            ctx.drawMesh(ctx.cylinderMesh, state.questBeaconX, 3.8f, state.questBeaconZ, 0.14f, 7.6f, 0.14f, r = 1.0f, g = 0.88f, b = 0.35f, a = 0.42f, emissive = 0.95f, mat = MaterialPreset.MAGIC_CRYSTAL)
         }
         GLES20.glDepthMask(true)
         ctx.disablePlayerCutout()
@@ -371,13 +380,14 @@ class SpiralWorldRenderer(
         }
 
         val es = state.duelEnemySchool
-        val bgR = 0.05f + es.r * 0.08f
-        val bgG = 0.04f + es.g * 0.08f
-        val bgB = 0.12f + es.b * 0.12f
+        val bgR = 0.06f + es.r * 0.10f
+        val bgG = 0.05f + es.g * 0.10f
+        val bgB = 0.14f + es.b * 0.14f
         GLES20.glClearColor(bgR, bgG, bgB, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(ctx.programId)
         ctx.disablePlayerCutout()
+        ctx.setFrameTime(t)
 
         val p = if (state.duelAnimActive) state.duelAnimProgress.coerceIn(0f, 1f) else -1f
         val shake = if (p in 0.62f..0.82f && !state.duelAnimFizzled && state.duelAnimKind in listOf(SpellKind.DAMAGE, SpellKind.AOE_DAMAGE, SpellKind.DOT, SpellKind.DRAIN)) {
@@ -393,14 +403,35 @@ class SpiralWorldRenderer(
         Matrix.setLookAtM(ctx.viewMatrix, 0, camX, camY, camZ, 0f, 0.55f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(ctx.vpMatrix, 0, ctx.projMatrix, 0, ctx.viewMatrix, 0)
 
-        GLES20.glUniform3f(ctx.uLightDirLoc, 0.5f, 0.85f, 0.3f)
+        ctx.drawSkyDome(
+            camX = camX, camY = camY, camZ = camZ,
+            topColor = Triple(0.03f, 0.02f, 0.12f),
+            bottomColor = Triple(bgR, bgG, bgB),
+            sunDirX = -0.55f, sunDirY = 0.55f, sunDirZ = -0.50f,
+            starIntensity = 0.90f,
+            timeSec = t
+        )
+
+        GLES20.glUniform3f(ctx.uLightDirLoc, 0.45f, 0.88f, 0.35f)
         GLES20.glUniform3f(ctx.uCameraPosLoc, camX, camY, camZ)
         GLES20.glUniform3f(ctx.uFogColorLoc, bgR, bgG, bgB)
 
-        // Duel Sigil Floor
-        ctx.drawMesh(ctx.cylinderMesh, 0f, -0.05f, 0f, 7.6f, 0.12f, 7.6f, r = 0.16f, g = 0.14f, b = 0.28f)
-        ctx.drawMesh(ctx.ringMesh, 0f, 0.03f, 0f, 6.2f, 1f, 6.2f, rotY = t * 14f, r = es.r, g = es.g, b = es.b, emissive = 0.55f)
-        ctx.drawMesh(ctx.ringMesh, 0f, 0.04f, 0f, 3.8f, 1f, 3.8f, rotY = -t * 20f, r = 0.96f, g = 0.78f, b = 0.25f, emissive = 0.4f)
+        // Arcane Colosseum Distant Horizon & Multi-Tiered Carved Stone Duel Dais
+        ctx.drawMesh(ctx.mountainRingMesh, 0f, -1.5f, 0f, 52f, 12f, 52f, r = bgR * 0.9f, g = bgG * 0.9f, b = bgB * 0.9f, mat = MaterialPreset.STONE)
+        ctx.drawMesh(ctx.groundDiscMesh, 0f, -0.18f, 0f, 9.6f, 0.18f, 9.6f, r = 0.14f, g = 0.13f, b = 0.24f, mat = MaterialPreset.STONE)
+        ctx.drawMesh(ctx.groundDiscMesh, 0f, -0.05f, 0f, 7.8f, 0.14f, 7.8f, r = 0.20f, g = 0.18f, b = 0.32f, mat = MaterialPreset.MARBLE, secR = 0.12f, secG = 0.11f, secB = 0.22f)
+        ctx.drawMesh(ctx.ringMesh, 0f, 0.035f, 0f, 6.4f, 0.45f, 6.4f, rotY = t * 14f, r = es.r, g = es.g, b = es.b, emissive = 0.58f, mat = MaterialPreset.MAGIC_CRYSTAL)
+        ctx.drawMesh(ctx.ringMesh, 0f, 0.045f, 0f, 3.9f, 0.45f, 3.9f, rotY = -t * 20f, r = 0.96f, g = 0.78f, b = 0.26f, emissive = 0.42f, mat = MaterialPreset.METAL_GOLD)
+
+        // Semicircle of Colosseum Pillars & Floating Braziers along the far (-X) and side rims so camera (+X) stays 100% clear
+        for (i in 0..4) {
+            val ang = Math.toRadians(115.0 + i * 32.5).toFloat()
+            val px = cos(ang) * 9.0f
+            val pz = sin(ang) * 9.0f
+            ctx.drawMesh(ctx.columnMesh, px, 2.4f, pz, 0.52f, 4.8f, 0.52f, r = 0.22f, g = 0.20f, b = 0.34f, mat = MaterialPreset.MARBLE)
+            ctx.drawMesh(ctx.torusMesh, px, 4.95f, pz, 0.65f, 0.45f, 0.65f, r = 0.96f, g = 0.78f, b = 0.24f, mat = MaterialPreset.METAL_GOLD)
+            ctx.drawMesh(ctx.diamondMesh, px, 5.45f + sin(t * 4f + i) * 0.08f, pz, 0.30f, 0.48f, 0.30f, rotY = t * 65f + i, r = es.r, g = es.g, b = es.b, emissive = 0.90f, mat = MaterialPreset.MAGIC_CRYSTAL)
+        }
 
         val wizards = state.duelTeammates.ifEmpty {
             listOf(
@@ -484,16 +515,21 @@ class SpiralWorldRenderer(
 
         val duelPlates = mutableListOf<ProjectedNameplate>()
 
+        val duelActionProg = if (state.worldActionDuration > 0f) {
+            (state.worldActionTimer / state.worldActionDuration).coerceIn(0f, 1f)
+        } else 0f
+
         wizards.forEachIndexed { idx, wiz ->
             val (wx, wz) = wizardCoord(idx)
             val wyaw = 180f - wx * 9f
             ctx.drawMesh(
                 ctx.ringMesh,
                 wx, 0.06f, wz,
-                1.25f, 1f, 1.25f,
+                1.25f, 0.45f, 1.25f,
                 rotY = t * (40f + idx * 8f),
                 r = wiz.school.r, g = wiz.school.g, b = wiz.school.b,
-                emissive = if (wiz.isAlive) 0.75f else 0.25f
+                emissive = if (wiz.isAlive) 0.75f else 0.25f,
+                mat = MaterialPreset.MAGIC_CRYSTAL
             )
             val isCasting = state.duelAnimActive && state.duelAnimFromPlayer && wiz.slotIndex == state.duelAnimCasterSlot
             val isHit = state.duelAnimActive && !state.duelAnimFromPlayer &&
@@ -505,18 +541,27 @@ class SpiralWorldRenderer(
                 yaw = wyaw,
                 walkPhase = 0f,
                 walkBlend = 0f,
-                idleBob = if (wiz.isAlive) sin(t * 2.5f + idx * 0.7f) * 0.02f else -0.08f,
+                idleBob = if (wiz.isAlive) sin(t * 2.5f + idx * 0.7f) * 0.02f else -0.02f,
                 school = wiz.school,
                 appearance = wiz.appearance,
-                scale = if (wiz.isAlive) 1.0f else 0.80f,
+                scale = if (wiz.isAlive) 1.0f else 0.90f,
                 timeSec = t,
                 castPose = if (isCasting) casterPose else 0f,
                 hitRecoil = if (isHit) victimRecoil else 0f,
                 equippedHatId = wiz.equippedHatId,
                 equippedRobeId = wiz.equippedRobeId,
-                equippedWandId = wiz.equippedWandId
+                equippedWandId = wiz.equippedWandId,
+                castKind = if (isCasting) state.duelAnimKind else SpellKind.DAMAGE,
+                castFizzled = isCasting && state.duelAnimFizzled,
+                isAlive = wiz.isAlive,
+                worldActionType = if (idx == 0) state.worldActionType else WorldActionAnim.NONE,
+                worldActionProgress = if (idx == 0) duelActionProg else 0f
             )
-            HumanAvatar3D.drawCompanionPet(ctx, wx, wz, wyaw, wiz.equippedPetId, t)
+            HumanAvatar3D.drawCompanionPet(
+                ctx, wx, wz, wyaw, wiz.equippedPetId, t,
+                castReact = if (isCasting && !state.duelAnimFizzled) casterPose else 0f,
+                isAlive = wiz.isAlive
+            )
             projectToScreen(wx, 2.38f, wz)?.let { (sx, sy) ->
                 duelPlates.add(
                     ProjectedNameplate(
@@ -540,10 +585,11 @@ class SpiralWorldRenderer(
             ctx.drawMesh(
                 ctx.ringMesh,
                 ex, 0.06f, ez,
-                ringScale, 1f, ringScale,
+                ringScale, 0.45f, ringScale,
                 rotY = -t * (38f + idx * 7f),
                 r = en.school.r, g = en.school.g, b = en.school.b,
-                emissive = if (en.isAlive) 0.75f else 0.22f
+                emissive = if (en.isAlive) 0.75f else 0.22f,
+                mat = MaterialPreset.MAGIC_CRYSTAL
             )
             val isEnemyCasting = state.duelAnimActive && !state.duelAnimFromPlayer && en.slotIndex == state.duelAnimCasterSlot
             val isEnemyHit = state.duelAnimActive && state.duelAnimFromPlayer &&
@@ -558,9 +604,12 @@ class SpiralWorldRenderer(
                 z = ez,
                 yaw = eyaw,
                 t = t + idx * 0.6f,
-                scale = if (en.isAlive) baseScale else baseScale * 0.72f,
+                scale = baseScale,
                 castPose = if (isEnemyCasting) casterPose else 0f,
-                hitRecoil = if (isEnemyHit) victimRecoil else 0f
+                hitRecoil = if (isEnemyHit) victimRecoil else 0f,
+                castKind = if (isEnemyCasting) state.duelAnimKind else SpellKind.DAMAGE,
+                castFizzled = isEnemyCasting && state.duelAnimFizzled,
+                isAlive = en.isAlive
             )
             if (en.isAlive) {
                 val enemyHeadY = if (en.isBoss) 2.95f else 2.40f
@@ -599,108 +648,28 @@ class SpiralWorldRenderer(
             } else {
                 oppPos
             }
-            drawDuelSpellVfx(t, p, casterPos.first, casterPos.second, targetPos.first, targetPos.second)
-        }
-    }
-
-    private fun drawDuelSpellVfx(
-        t: Float,
-        p: Float,
-        casterX: Float,
-        casterZ: Float,
-        targetX: Float,
-        targetZ: Float
-    ) {
-        val spSchool = state.duelAnimSchool
-        val sr = spSchool.r
-        val sg = spSchool.g
-        val sb = spSchool.b
-        val ar = spSchool.accentColor.red
-        val ag = spSchool.accentColor.green
-        val ab = spSchool.accentColor.blue
-
-        // Phase 1: School Casting Sigil
-        if (p < 0.40f) {
-            val sigilGrowth = (p / 0.25f).coerceIn(0f, 1.15f)
-            val fade = if (p > 0.30f) 1f - ((p - 0.30f) / 0.10f) else 1f
-            ctx.drawMesh(ctx.ringMesh, casterX, 0.14f, casterZ, 2.2f * sigilGrowth, 1f, 2.2f * sigilGrowth, rotY = t * 180f, r = sr, g = sg, b = sb, a = fade, emissive = 0.9f)
-            ctx.drawMesh(ctx.ringMesh, casterX, 1.35f + p * 0.9f, casterZ, 1.4f * sigilGrowth, 1f, 1.4f * sigilGrowth, rotY = -t * 210f, r = ar, g = ag, b = ab, a = fade, emissive = 0.9f)
-        }
-
-        // Fizzle spark
-        if (state.duelAnimFizzled) {
-            if (p in 0.26f..0.75f) {
-                val fp = (p - 0.26f) / 0.49f
-                for (i in 0..4) {
-                    val ang = i * 72f + t * 240f
-                    val sx = casterX + cos(ang) * (0.25f + fp * 0.8f)
-                    val sz = casterZ + sin(ang) * (0.25f + fp * 0.8f)
-                    ctx.drawMesh(ctx.boxMesh, sx, 1.5f - fp * 0.6f, sz, 0.14f, 0.14f, 0.14f, rotY = ang, r = 0.65f, g = 0.65f, b = 0.72f, a = 1f - fp, emissive = 0.5f)
-                }
+            val targetCoords: List<Pair<Float, Float>> = when {
+                state.duelAnimKind in listOf(SpellKind.HEAL, SpellKind.HOT, SpellKind.BLADE, SpellKind.SHIELD) ->
+                    listOf(selfTargetPos)
+                state.duelAnimFromPlayer && state.duelAnimKind == SpellKind.AOE_DAMAGE ->
+                    enemyList.mapIndexedNotNull { idx, en -> if (en.isAlive) enemyCoord(idx) else null }
+                        .ifEmpty { listOf(targetPos) }
+                !state.duelAnimFromPlayer && state.duelAnimKind == SpellKind.AOE_DAMAGE ->
+                    wizards.mapIndexedNotNull { idx, wiz -> if (wiz.isAlive) wizardCoord(idx) else null }
+                        .ifEmpty { listOf(targetPos) }
+                else -> listOf(targetPos)
             }
-            return
-        }
-
-        // Phase 2: Projectile / Buff Invocation
-        if (p in 0.30f..0.64f) {
-            val tp = ((p - 0.30f) / 0.34f).coerceIn(0f, 1f)
-            when (state.duelAnimKind) {
-                SpellKind.HEAL, SpellKind.HOT -> {
-                    val rise = tp * 2.2f
-                    ctx.drawMesh(ctx.ringMesh, targetX, 0.3f + rise, targetZ, 1.6f, 1f, 1.6f, rotY = t * 160f, r = 0.22f, g = 0.95f, b = 0.52f, emissive = 0.9f)
-                    for (i in 0..5) {
-                        val ang = t * 5f + i * 1.05f
-                        ctx.drawMesh(ctx.diamondMesh, targetX + cos(ang) * 0.7f, 0.4f + (i * 0.25f + rise * 0.6f) % 2.1f, targetZ + sin(ang) * 0.7f, 0.14f, 0.22f, 0.14f, r = 0.45f, g = 1.0f, b = 0.68f, emissive = 0.95f)
-                    }
-                }
-                SpellKind.BLADE, SpellKind.SHIELD, SpellKind.TRAP, SpellKind.WEAKNESS -> {
-                    val s = 0.5f + tp * 1.2f
-                    ctx.drawMesh(ctx.diamondMesh, targetX, 2.0f - tp * 0.5f, targetZ, 0.38f * s, 0.62f * s, 0.38f * s, rotY = t * 180f, r = sr, g = sg, b = sb, emissive = 0.92f)
-                    ctx.drawMesh(ctx.ringMesh, targetX, 1.3f, targetZ, 1.6f, 1f, 1.6f, rotY = t * 160f, r = ar, g = ag, b = ab, emissive = 0.85f)
-                }
-                SpellKind.AOE_DAMAGE -> {
-                    val curX = casterX + (targetX - casterX) * tp
-                    val curZ = casterZ + (targetZ - casterZ) * tp
-                    val height = sin(tp * PI).toFloat() * 2.8f + (1f - tp) * 1.5f + tp * 1.2f
-                    ctx.drawMesh(ctx.sphereMesh, curX, height + 0.5f, curZ, 0.62f, 0.62f, 0.62f, r = sr, g = sg, b = sb, emissive = 0.95f)
-                    ctx.drawMesh(ctx.ringMesh, curX, height + 0.5f, curZ, 1.2f, 1f, 1.2f, rotY = t * 220f, rotX = 60f, r = ar, g = ag, b = ab, emissive = 0.95f)
-                }
-                else -> {
-                    val curX = casterX + (targetX - casterX) * tp
-                    val curZ = casterZ + (targetZ - casterZ) * tp
-                    val height = 1.45f + sin(tp * PI).toFloat() * 1.1f
-                    ctx.drawMesh(ctx.diamondMesh, curX, height, curZ, 0.44f, 0.44f, 0.76f, rotY = t * 260f, r = sr, g = sg, b = sb, emissive = 0.96f)
-                    ctx.drawMesh(ctx.sphereMesh, curX, height, curZ + (if (state.duelAnimFromPlayer) 0.45f else -0.45f), 0.26f, 0.26f, 0.26f, r = ar, g = ag, b = ab, emissive = 0.88f)
-                }
-            }
-        }
-
-        // Phase 3: Impact Blast & Drain Return
-        if (p >= 0.60f) {
-            val ip = ((p - 0.60f) / 0.40f).coerceIn(0f, 1f)
-            val fade = (1f - ip).coerceIn(0f, 1f)
-            val expand = 0.6f + ip * 2.2f
-
-            when (state.duelAnimKind) {
-                SpellKind.HEAL, SpellKind.HOT -> {
-                    ctx.drawMesh(ctx.ringMesh, targetX, 0.25f + ip * 1.8f, targetZ, expand * 0.9f, 1f, expand * 0.9f, r = 0.25f, g = 0.98f, b = 0.55f, a = fade, emissive = 0.92f)
-                }
-                SpellKind.DRAIN -> {
-                    ctx.drawMesh(ctx.ringMesh, targetX, 1.15f, targetZ, expand, 1f, expand, rotY = t * 180f, r = sr, g = sg, b = sb, a = fade, emissive = 0.92f)
-                    val retX = targetX + (casterX - targetX) * ip
-                    val retZ = targetZ + (casterZ - targetZ) * ip
-                    ctx.drawMesh(ctx.sphereMesh, retX, 1.35f + sin(ip * PI).toFloat() * 0.85f, retZ, 0.34f, 0.34f, 0.34f, r = 0.25f, g = 0.98f, b = 0.58f, a = fade, emissive = 0.95f)
-                }
-                else -> {
-                    ctx.drawMesh(ctx.sphereMesh, targetX, 1.25f, targetZ, 0.9f + ip * 1.35f, 0.9f + ip * 1.35f, 0.9f + ip * 1.35f, r = sr, g = sg, b = sb, a = fade * 0.72f, emissive = 0.98f)
-                    ctx.drawMesh(ctx.ringMesh, targetX, 0.16f, targetZ, expand * 1.35f, 1f, expand * 1.35f, rotY = -t * 150f, r = ar, g = ag, b = ab, a = fade, emissive = 0.92f)
-                    for (k in 0..5) {
-                        val ang = k * 60f + ip * 90f
-                        val rad = 0.45f + ip * 1.45f
-                        ctx.drawMesh(ctx.diamondMesh, targetX + cos(ang) * rad, 1.25f + abs(sin(ang)) * 0.8f, targetZ + sin(ang) * rad, 0.18f, 0.28f, 0.18f, rotY = ang, r = ar, g = ag, b = ab, a = fade, emissive = 0.95f)
-                    }
-                }
-            }
+            SpellAnimations3D.drawDuelSpellVfx(
+                ctx = ctx,
+                state = state,
+                t = t,
+                p = p,
+                casterX = casterPos.first,
+                casterZ = casterPos.second,
+                targetX = targetPos.first,
+                targetZ = targetPos.second,
+                targetCoords = targetCoords
+            )
         }
     }
 }

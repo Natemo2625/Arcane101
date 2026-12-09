@@ -1,25 +1,43 @@
 package com.example
 
+import android.app.Activity
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -34,9 +52,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -48,6 +69,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.CoopBattleRepository
 import com.example.data.SocialRepository
 import com.example.data.WizardRepository
+import com.example.security.IntegrityGuard
 import com.example.ui.AuthScreen
 import com.example.ui.DuelCombatScreen
 import com.example.ui.SocialHubScreen
@@ -59,6 +81,9 @@ import com.example.ui.theme.ArcaneTheme
 import com.example.viewmodel.SocialViewModel
 import com.example.viewmodel.UiState
 import com.example.viewmodel.WizardViewModel
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -91,6 +116,7 @@ fun AppContent() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val integrityReport = remember(context) { IntegrityGuard.verifyEnvironment(context) }
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var authSessionNonce by remember { mutableIntStateOf(0) }
@@ -129,7 +155,13 @@ fun AppContent() {
     }
 
     val user = currentUser
-    if (isSigningOut) {
+    if (!integrityReport.isTrusted) {
+        SecurityIntegrityLockScreen(
+            reason = integrityReport.reason,
+            onSignOut = null,
+            onExit = { (context as? Activity)?.finishAffinity() }
+        )
+    } else if (isSigningOut) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -154,6 +186,7 @@ fun AppContent() {
             AuthenticatedGameHost(
                 currentUserId = user.uid,
                 sessionNonce = authSessionNonce,
+                apkFingerprint = integrityReport.apkFingerprint,
                 onRequestSignOut = { performCleanSignOut() }
             )
         }
@@ -164,8 +197,13 @@ fun AppContent() {
 private fun AuthenticatedGameHost(
     currentUserId: String,
     sessionNonce: Int,
+    apkFingerprint: String,
     onRequestSignOut: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
     val wizardViewModel: WizardViewModel = viewModel(
         key = "wizard_${currentUserId}_$sessionNonce",
         factory = viewModelFactory {
@@ -173,7 +211,12 @@ private fun AuthenticatedGameHost(
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val dbId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
-                WizardViewModel(WizardRepository(db), CoopBattleRepository(db), currentUserId)
+                WizardViewModel(
+                    repository = WizardRepository(db),
+                    coopRepository = CoopBattleRepository(db),
+                    currentUserId = currentUserId,
+                    apkFingerprint = apkFingerprint
+                )
             }
         }
     )
@@ -195,6 +238,10 @@ private fun AuthenticatedGameHost(
     val wizardState by wizardViewModel.wizardState.collectAsStateWithLifecycle()
     val isInWizardSelect by wizardViewModel.isInWizardSelect.collectAsStateWithLifecycle()
     val isCreatingWizard by wizardViewModel.isCreatingWizard.collectAsStateWithLifecycle()
+    val integrityViolation by wizardViewModel.integrityViolation.collectAsStateWithLifecycle()
+    val requiresDeletionReauth by wizardViewModel.requiresDeletionReauth.collectAsStateWithLifecycle()
+    val accountDeletedSignOut by wizardViewModel.accountDeletedSignOut.collectAsStateWithLifecycle()
+    val showTutorial by wizardViewModel.showTutorial.collectAsStateWithLifecycle()
 
     val activeDuel by wizardViewModel.activeDuel.collectAsStateWithLifecycle()
     val openBattlesState by wizardViewModel.openBattlesState.collectAsStateWithLifecycle()
@@ -211,6 +258,13 @@ private fun AuthenticatedGameHost(
 
     var currentTab by remember { mutableStateOf(GameTab.WORLD) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(accountDeletedSignOut) {
+        if (accountDeletedSignOut) {
+            delay(250L)
+            onRequestSignOut()
+        }
+    }
 
     LaunchedEffect(bannerMessage) {
         val msg = bannerMessage
@@ -275,21 +329,29 @@ private fun AuthenticatedGameHost(
             }
 
             wizListRes is UiState.Success && settingsRes is UiState.Success -> {
+                val violation = integrityViolation
                 val wizards = wizListRes.data
                 val settings = settingsRes.data
                 val activeWizard = (wizardState as? UiState.Success)?.data ?: wizards.firstOrNull()
 
-                if (wizards.isEmpty() || isCreatingWizard) {
+                if (violation != null) {
+                    SecurityIntegrityLockScreen(
+                        reason = violation,
+                        onSignOut = onRequestSignOut,
+                        onExit = { (context as? Activity)?.finishAffinity() }
+                    )
+                } else if (wizards.isEmpty() || isCreatingWizard) {
                     BackHandler(enabled = isCreatingWizard && wizards.isNotEmpty()) {
                         wizardViewModel.cancelCreateWizard()
                     }
                     WizardCreationScreen(
                         requiresDeletionCodeSetup = (settings == null),
+                        hasCompletedTutorialBefore = (settings?.tutorialCompleted == true),
                         canCancel = wizards.isNotEmpty(),
                         isBusy = isBusy,
                         errorBanner = bannerMessage,
-                        onCreateWizard = { name, school, appearance, deletionCode ->
-                            wizardViewModel.createWizard(name, school, appearance, deletionCode)
+                        onCreateWizard = { name, school, appearance, deletionCode, replayTutorial ->
+                            wizardViewModel.createWizard(name, school, appearance, deletionCode, replayTutorial)
                         },
                         onCancel = { wizardViewModel.cancelCreateWizard() },
                         onSignOut = onRequestSignOut
@@ -353,7 +415,12 @@ private fun AuthenticatedGameHost(
                                 onSwitchWizard = { wizardViewModel.enterWizardSelect() },
                                 onSignOut = onRequestSignOut,
                                 openBattlesState = openBattlesState,
-                                onJoinBattle = { battle -> wizardViewModel.joinCoopBattle(battle) }
+                                onJoinBattle = { battle -> wizardViewModel.joinCoopBattle(battle) },
+                                showTutorial = showTutorial,
+                                tutorialAlreadyCompleted = (settings?.tutorialCompleted == true),
+                                onOpenTutorial = { wizardViewModel.openTutorialOptional() },
+                                onCompleteTutorial = { wizardViewModel.completeTutorial() },
+                                onDismissTutorialOptional = { wizardViewModel.dismissTutorialOptional() }
                             )
 
                             GameTab.SPELLBOOK -> SpellbookScreen(
@@ -405,6 +472,136 @@ private fun AuthenticatedGameHost(
                                 onJoinBattle = { battle -> wizardViewModel.joinCoopBattle(battle) }
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    if (requiresDeletionReauth) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = "Verify identity",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                    Text("Confirm Account Deletion")
+                }
+            },
+            text = {
+                Text(
+                    "Your 24-hour deletion timer has expired. Re-verify your Google Sign-In to permanently delete all wizards, cloud saves, and your account credential."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val activity = context as? Activity
+                                if (activity == null) {
+                                    wizardViewModel.showBanner("Unable to launch Google verification from this context.")
+                                    return@launch
+                                }
+                                val clientId = context.getString(R.string.default_web_client_id)
+                                val option = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+                                val req = GetCredentialRequest.Builder().addCredentialOption(option).build()
+                                val cred = credentialManager.getCredential(activity, req).credential
+                                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                                    val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                                    wizardViewModel.completeReauthDeletionWithToken(token)
+                                } else {
+                                    wizardViewModel.showBanner("Unexpected Google credential response.")
+                                }
+                            } catch (e: Exception) {
+                                wizardViewModel.showBanner(e.localizedMessage ?: "Google verification cancelled.")
+                            }
+                        }
+                    },
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("verify_reauth_delete_button")
+                ) {
+                    Text("Verify Google & Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { wizardViewModel.cancelFullDataDeletion() },
+                    enabled = !isBusy,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("Cancel Deletion")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SecurityIntegrityLockScreen(
+    reason: String,
+    onSignOut: (() -> Unit)?,
+    onExit: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp)
+            .testTag("integrity_lock_screen"),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error),
+            modifier = Modifier.widthIn(max = 520.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Security,
+                    contentDescription = "Security check failed",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(44.dp)
+                )
+                Text(
+                    text = "Security & Integrity Protection",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (onSignOut != null) {
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text("Sign Out")
+                        }
+                    }
+                    Button(
+                        onClick = onExit,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("Exit App")
                     }
                 }
             }

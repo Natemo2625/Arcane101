@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.SportsKabaddi
@@ -115,6 +116,7 @@ import com.example.viewmodel.WizardViewModel
 import com.example.world3d.NearbyInteraction
 import com.example.world3d.ProjectedNameplate
 import com.example.world3d.SpiralWorldRenderer
+import com.example.world3d.WorldActionAnim
 import com.example.world3d.WorldGameState
 import kotlinx.coroutines.delay
 import kotlin.math.atan2
@@ -147,7 +149,12 @@ fun WorldExplorationScreen(
     onSwitchWizard: () -> Unit,
     onSignOut: () -> Unit,
     openBattlesState: UiState<List<CoopDuelBattle>> = UiState.Success(emptyList()),
-    onJoinBattle: (CoopDuelBattle) -> Unit = {}
+    onJoinBattle: (CoopDuelBattle) -> Unit = {},
+    showTutorial: Boolean = false,
+    tutorialAlreadyCompleted: Boolean = false,
+    onOpenTutorial: () -> Unit = {},
+    onCompleteTutorial: () -> Unit = {},
+    onDismissTutorialOptional: () -> Unit = {}
 ) {
     var currentZone by remember { mutableStateOf(worldState.zone) }
     var nearby by remember { mutableStateOf<NearbyInteraction?>(null) }
@@ -575,6 +582,14 @@ fun WorldExplorationScreen(
                         },
                         modifier = Modifier.testTag("customize_look_button")
                     )
+                    HudMiniActionChip(
+                        icon = Icons.Filled.School,
+                        label = "Tutorial",
+                        tint = AstralGold,
+                        bg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                        onClick = onOpenTutorial,
+                        modifier = Modifier.testTag("tutorial_hud_button")
+                    )
                 }
             }
         }
@@ -599,6 +614,7 @@ fun WorldExplorationScreen(
                         onClick = {
                             when (currentNearby) {
                                 is NearbyInteraction.TalkNpc -> {
+                                    worldState.triggerWorldAction(WorldActionAnim.GREET_NPC, 0.9f)
                                     if (currentNearby.npc.opensHousing) {
                                         showHousingDialog = true
                                     } else {
@@ -607,6 +623,7 @@ fun WorldExplorationScreen(
                                 }
                                 is NearbyInteraction.EnterDuel -> onStartDuel(currentNearby.spawn.enemy)
                                 is NearbyInteraction.TravelPortal -> {
+                                    worldState.triggerWorldAction(WorldActionAnim.CHANNEL_PORTAL, 0.9f)
                                     worldState.teleportToZone(
                                         currentNearby.portal.targetZone,
                                         currentNearby.portal.spawnX,
@@ -786,6 +803,15 @@ fun WorldExplorationScreen(
                     }
                 }
             }
+        }
+
+        if (showTutorial) {
+            AcademyTutorialOverlay(
+                wizardName = wizard.wizardName,
+                isOptional = tutorialAlreadyCompleted,
+                onComplete = onCompleteTutorial,
+                onDismissOptional = onDismissTutorialOptional
+            )
         }
     }
 

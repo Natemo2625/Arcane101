@@ -11,6 +11,7 @@
         "deletionRequestedAtMs": { "type": "integer", "description": "UTC epoch ms when deletion was requested, or null." },
         "deletionScheduledForMs": { "type": "integer", "description": "UTC epoch ms (+24h) when full deletion executes, or null." },
         "activeWizardId": { "type": "string", "description": "Currently selected wizard slot ID." },
+        "tutorialCompleted": { "type": "boolean", "description": "True once the player completes the academy tutorial; makes future runs optional." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

@@ -17,6 +17,7 @@ data class AccountSettings(
     val deletionRequestedAtMs: Long? = null,
     val deletionScheduledForMs: Long? = null,
     val activeWizardId: String = "",
+    val tutorialCompleted: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -27,6 +28,7 @@ data class AccountSettings(
         if (deletionRequestedAtMs != null) put("deletionRequestedAtMs", deletionRequestedAtMs)
         if (deletionScheduledForMs != null) put("deletionScheduledForMs", deletionScheduledForMs)
         put("activeWizardId", activeWizardId)
+        put("tutorialCompleted", tutorialCompleted)
         put("createdAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
     }

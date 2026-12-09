@@ -162,9 +162,25 @@ fun DuelCombatScreen(
             SpellKind.TRAP,
             SpellKind.WEAKNESS
         )
-        delay(if (isProjectedStrike) 640L else 180L)
+        val targetP = when {
+            fx.fizzled -> 0.45f
+            isProjectedStrike -> 0.62f
+            else -> 0.56f
+        }
+        val maxWaitMs = when {
+            fx.fizzled -> 750L
+            isProjectedStrike -> 1320L
+            else -> 1120L
+        }
+        val startMs = System.currentTimeMillis()
+        while (true) {
+            val elapsed = System.currentTimeMillis() - startMs
+            if (elapsed >= maxWaitMs) break
+            if (elapsed >= 120L && (!worldState.duelAnimActive || worldState.duelAnimProgress >= targetP)) break
+            delay(20L)
+        }
         impactVisible = true
-        delay(1250L)
+        delay(if (fx.fizzled) 650L else 950L)
         impactVisible = false
         delay(220L)
         sidePopupVisible = false

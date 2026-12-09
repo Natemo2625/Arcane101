@@ -20,6 +20,14 @@ enum class NameplateKind {
     ENEMY
 }
 
+enum class WorldActionAnim {
+    NONE,
+    GREET_NPC,
+    CHANNEL_PORTAL,
+    COLLECT_WISP,
+    VICTORY_CHEER
+}
+
 data class ProjectedNameplate(
     val id: String,
     val label: String,
@@ -111,9 +119,15 @@ class WorldGameState {
     @Volatile var duelAnimTargetSlot: Int = 0
     @Volatile var duelAnimSchool: MagicSchool = MagicSchool.FIRE
     @Volatile var duelAnimKind: com.example.model.SpellKind = com.example.model.SpellKind.DAMAGE
+    @Volatile var duelAnimSpellId: String = ""
     @Volatile var duelAnimFizzled: Boolean = false
     @Volatile var duelAnimAmount: Int = 0
     @Volatile var duelAnimIsHeal: Boolean = false
+
+    // Overworld sculpted action animation state
+    @Volatile var worldActionType: WorldActionAnim = WorldActionAnim.NONE
+    @Volatile var worldActionTimer: Float = 0f
+    @Volatile var worldActionDuration: Float = 0.85f
 
     private val collectedWisps = mutableMapOf<String, Long>()
 
@@ -152,12 +166,20 @@ class WorldGameState {
             walkSpeedNorm = (walkSpeedNorm - dt * 6f).coerceAtLeast(0f)
         }
 
+        if (worldActionTimer > 0f) {
+            worldActionTimer = (worldActionTimer - dt).coerceAtLeast(0f)
+            if (worldActionTimer <= 0f) {
+                worldActionType = WorldActionAnim.NONE
+            }
+        }
+
         val now = System.currentTimeMillis()
         for (wisp in content.wisps) {
             if (!isWispCollected(wisp.id, now)) {
                 val dist = hypot(playerX - wisp.x, playerZ - wisp.z)
                 if (dist < 1.35f) {
                     collectedWisps[wisp.id] = now
+                    triggerWorldAction(WorldActionAnim.COLLECT_WISP, 0.7f)
                     onCollectWisp(wisp)
                 }
             }
@@ -197,6 +219,12 @@ class WorldGameState {
         collectedWisps.clear()
     }
 
+    fun triggerWorldAction(type: WorldActionAnim, durationSec: Float = 0.85f) {
+        worldActionType = type
+        worldActionDuration = durationSec.coerceAtLeast(0.25f)
+        worldActionTimer = worldActionDuration
+    }
+
     fun triggerDuelCast(
         fromPlayer: Boolean,
         school: MagicSchool,
@@ -205,13 +233,15 @@ class WorldGameState {
         amount: Int,
         isHeal: Boolean,
         casterSlot: Int = 0,
-        targetSlot: Int = 0
+        targetSlot: Int = 0,
+        spellId: String = ""
     ) {
         duelAnimFromPlayer = fromPlayer
         duelAnimCasterSlot = casterSlot
         duelAnimTargetSlot = targetSlot
         duelAnimSchool = school
         duelAnimKind = spellKind
+        duelAnimSpellId = spellId
         duelAnimFizzled = fizzled
         duelAnimAmount = amount
         duelAnimIsHeal = isHeal
@@ -222,5 +252,6 @@ class WorldGameState {
     fun clearDuelAnim() {
         duelAnimActive = false
         duelAnimProgress = -1f
+        duelAnimSpellId = ""
     }
 }

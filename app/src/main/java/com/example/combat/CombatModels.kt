@@ -103,6 +103,7 @@ data class CastFxEvent(
     val casterSlot: Int = 0,
     val targetSlot: Int = 0,
     val school: MagicSchool,
+    val spellId: String = "",
     val spellName: String,
     val spellKind: SpellKind = SpellKind.DAMAGE,
     val fizzled: Boolean,

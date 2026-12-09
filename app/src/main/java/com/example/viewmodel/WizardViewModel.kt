@@ -9,6 +9,7 @@ import com.example.combat.CastFxEvent
 import com.example.combat.DuelPhase
 import com.example.combat.DuelState
 import com.example.combat.TeammateUiState
+import com.example.data.AccountDeletionResult
 import com.example.data.CoopBattleRepository
 import com.example.data.WizardRepository
 import com.example.model.AccountSettings
@@ -24,12 +25,15 @@ import com.example.model.QuestDef
 import com.example.model.SpiralZone
 import com.example.model.SpellCatalog
 import com.example.model.SpellDef
+import com.example.model.SpellKind
 import com.example.model.WizardAppearance
 import com.example.model.WizardAppearanceCatalog
 import com.example.model.WizardSave
 import com.example.model.WorldData
+import com.example.security.IntegrityGuard
 import com.example.world3d.DuelAvatarRenderInfo
 import com.example.world3d.DuelEnemyRenderInfo
+import com.example.world3d.WorldActionAnim
 import com.example.world3d.WorldGameState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -66,7 +70,8 @@ sealed interface UiState<out T> {
 class WizardViewModel(
     private val repository: WizardRepository,
     private val coopRepository: CoopBattleRepository,
-    val currentUserId: String
+    val currentUserId: String,
+    private val apkFingerprint: String = ""
 ) : ViewModel() {
 
     val worldState = WorldGameState()
@@ -81,6 +86,20 @@ class WizardViewModel(
 
     private val _isCreatingWizard = MutableStateFlow(false)
     val isCreatingWizard: StateFlow<Boolean> = _isCreatingWizard.asStateFlow()
+
+    private val _integrityViolation = MutableStateFlow<String?>(null)
+    val integrityViolation: StateFlow<String?> = _integrityViolation.asStateFlow()
+
+    private val _requiresDeletionReauth = MutableStateFlow(false)
+    val requiresDeletionReauth: StateFlow<Boolean> = _requiresDeletionReauth.asStateFlow()
+
+    private val _accountDeletedSignOut = MutableStateFlow(false)
+    val accountDeletedSignOut: StateFlow<Boolean> = _accountDeletedSignOut.asStateFlow()
+
+    private val _showTutorial = MutableStateFlow(false)
+    val showTutorial: StateFlow<Boolean> = _showTutorial.asStateFlow()
+    private var tutorialDismissedThisSession = false
+    private val sealedSaveHmacs = mutableMapOf<String, String>()
 
     private var deletionTriggered = false
     private var deletionInFlight = false
@@ -214,6 +233,12 @@ class WizardViewModel(
                     ?: list.firstOrNull()?.id
                 val active = list.firstOrNull { it.id == preferredId }
                 if (active != null) {
+                    val saveViolation = IntegrityGuard.validateSaveIntegrity(active)
+                    if (saveViolation != null) {
+                        _integrityViolation.value = saveViolation
+                    } else if (apkFingerprint.isNotBlank()) {
+                        sealedSaveHmacs[active.id] = IntegrityGuard.computeSaveSeal(active, apkFingerprint)
+                    }
                     worldState.playerName = active.wizardName.ifBlank { "Wizard" }
                     worldState.playerSchool = active.magicSchool
                     worldState.playerAppearance = active.appearance
@@ -275,11 +300,22 @@ class WizardViewModel(
                 if (sched == null) {
                     deletionTriggered = false
                     lastTrackedDeletionTargetMs = null
+                    _requiresDeletionReauth.value = false
                     deletionMonitorJob?.cancel()
                     deletionMonitorJob = null
                 } else if (sched != lastTrackedDeletionTargetMs || deletionMonitorJob?.isActive != true) {
                     lastTrackedDeletionTargetMs = sched
                     startDeletionMonitor(sched)
+                }
+
+                if (settings != null &&
+                    !settings.tutorialCompleted &&
+                    !tutorialDismissedThisSession &&
+                    !_isInWizardSelect.value &&
+                    !_isCreatingWizard.value &&
+                    !_showTutorial.value
+                ) {
+                    _showTutorial.value = true
                 }
             }
         }
@@ -294,6 +330,10 @@ class WizardViewModel(
                 if (latestSched == null) {
                     deletionTriggered = false
                     break
+                }
+                if (_requiresDeletionReauth.value) {
+                    delay(3_000L)
+                    continue
                 }
                 val remaining = latestSched - System.currentTimeMillis()
                 if (remaining > 0L) {
@@ -323,7 +363,7 @@ class WizardViewModel(
 
     fun recheckExpiredDeletionIfDue() {
         val sched = (accountSettingsState.value as? UiState.Success)?.data?.deletionScheduledForMs
-        if (sched != null && System.currentTimeMillis() >= sched) {
+        if (sched != null && System.currentTimeMillis() >= sched && !_requiresDeletionReauth.value) {
             if (deletionMonitorJob?.isActive != true) {
                 startDeletionMonitor(sched)
             } else if (!deletionInFlight) {
@@ -361,10 +401,19 @@ class WizardViewModel(
     }
 
     fun selectWizardAndPlay(wizard: WizardSave) {
+        val saveViolation = IntegrityGuard.validateSaveIntegrity(wizard)
+        if (saveViolation != null) {
+            _integrityViolation.value = saveViolation
+            return
+        }
         _selectedWizardId.value = wizard.id
         _isCreatingWizard.value = false
         _isInWizardSelect.value = false
         worldState.teleportToZone(SpiralZone.WIZARD_COMMONS, 0f, 2f)
+        val settings = (accountSettingsState.value as? UiState.Success)?.data
+        if (settings?.tutorialCompleted != true && !tutorialDismissedThisSession) {
+            _showTutorial.value = true
+        }
         viewModelScope.launch {
             repository.selectActiveWizard(currentUserId, wizard)
         }
@@ -372,6 +421,7 @@ class WizardViewModel(
 
     fun enterWizardSelect() {
         exitDuel(fled = _activeDuel.value?.phase != DuelPhase.VICTORY && _activeDuel.value != null)
+        _showTutorial.value = false
         _isCreatingWizard.value = false
         _isInWizardSelect.value = true
     }
@@ -388,10 +438,13 @@ class WizardViewModel(
         name: String,
         school: MagicSchool,
         appearance: WizardAppearance = WizardAppearance(),
-        newAccountDeletionCode: String? = null
+        newAccountDeletionCode: String? = null,
+        replayTutorial: Boolean = false
     ) {
         viewModelScope.launch {
             _isBusy.value = true
+            val settings = (accountSettingsState.value as? UiState.Success)?.data
+            val shouldStartTutorial = (settings == null || !settings.tutorialCompleted) || replayTutorial
             val result = repository.createWizard(
                 userId = currentUserId,
                 wizardName = name,
@@ -405,11 +458,37 @@ class WizardViewModel(
                 _isCreatingWizard.value = false
                 _isInWizardSelect.value = false
                 worldState.teleportToZone(SpiralZone.WIZARD_COMMONS, 0f, 2f)
+                if (shouldStartTutorial) {
+                    tutorialDismissedThisSession = false
+                    _showTutorial.value = true
+                } else {
+                    _showTutorial.value = false
+                }
                 _bannerMessage.value = "Created Wizard $name (${school.displayName})!"
             }.onFailure { err ->
                 _bannerMessage.value = err.localizedMessage ?: "Could not create wizard."
             }
         }
+    }
+
+    fun completeTutorial() {
+        _showTutorial.value = false
+        tutorialDismissedThisSession = true
+        worldState.triggerWorldAction(WorldActionAnim.VICTORY_CHEER, 1.1f)
+        viewModelScope.launch {
+            repository.markTutorialCompleted(currentUserId)
+        }
+    }
+
+    fun dismissTutorialOptional() {
+        val completed = (accountSettingsState.value as? UiState.Success)?.data?.tutorialCompleted == true
+        if (!completed) return
+        _showTutorial.value = false
+        tutorialDismissedThisSession = true
+    }
+
+    fun openTutorialOptional() {
+        _showTutorial.value = true
     }
 
     fun deleteWizard(wizard: WizardSave) {
@@ -434,7 +513,7 @@ class WizardViewModel(
             val res = repository.requestFullDataDeletion(currentUserId, enteredSecurityCode)
             _isBusy.value = false
             res.onSuccess {
-                _bannerMessage.value = "Full data deletion scheduled in 24 hours. You can cancel anytime before then."
+                _bannerMessage.value = "Full account deletion scheduled in 24 hours. You can cancel anytime before then."
             }.onFailure { err ->
                 _bannerMessage.value = err.localizedMessage ?: "Unable to schedule deletion."
             }
@@ -448,7 +527,8 @@ class WizardViewModel(
             _isBusy.value = false
             res.onSuccess {
                 deletionTriggered = false
-                _bannerMessage.value = "Scheduled full data deletion cancelled."
+                _requiresDeletionReauth.value = false
+                _bannerMessage.value = "Scheduled full account deletion cancelled."
             }.onFailure { err ->
                 _bannerMessage.value = err.localizedMessage ?: "Unable to cancel deletion."
             }
@@ -462,23 +542,51 @@ class WizardViewModel(
         }
     }
 
+    fun completeReauthDeletionWithToken(idToken: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val reauthRes = repository.reauthenticateWithGoogleIdToken(idToken)
+            if (reauthRes.isFailure) {
+                _isBusy.value = false
+                _bannerMessage.value = reauthRes.exceptionOrNull()?.localizedMessage
+                    ?: "Google re-verification failed. Please try again."
+                return@launch
+            }
+            _requiresDeletionReauth.value = false
+            _isBusy.value = false
+            executeExpiredDeletionInternal()
+        }
+    }
+
     private suspend fun executeExpiredDeletionInternal(): Boolean {
         if (deletionInFlight) return false
         deletionInFlight = true
         _isBusy.value = true
         return try {
-            val res = repository.executeExpiredAccountDeletion(currentUserId)
-            res.onSuccess {
-                _selectedWizardId.value = null
-                _activeDuel.value = null
-                _isCreatingWizard.value = false
-                _isInWizardSelect.value = true
-                _bannerMessage.value = "24-hour full data deletion completed. All wizard data has been erased."
-            }.onFailure { err ->
-                deletionTriggered = false
-                _bannerMessage.value = err.localizedMessage ?: "Could not finalize scheduled deletion."
+            when (val res = repository.executeExpiredAccountDeletion(currentUserId)) {
+                AccountDeletionResult.Completed -> {
+                    deletionMonitorJob?.cancel()
+                    deletionMonitorJob = null
+                    _selectedWizardId.value = null
+                    _activeDuel.value = null
+                    _isCreatingWizard.value = false
+                    _isInWizardSelect.value = true
+                    _requiresDeletionReauth.value = false
+                    _accountDeletedSignOut.value = true
+                    _bannerMessage.value = "Your account and all wizard data have been permanently deleted."
+                    true
+                }
+                AccountDeletionResult.RequiresRecentLogin -> {
+                    _requiresDeletionReauth.value = true
+                    _bannerMessage.value = "Verify Google Sign-In to permanently delete your account."
+                    false
+                }
+                is AccountDeletionResult.Failed -> {
+                    deletionTriggered = false
+                    _bannerMessage.value = res.message
+                    false
+                }
             }
-            res.isSuccess
         } finally {
             _isBusy.value = false
             deletionInFlight = false
@@ -747,6 +855,8 @@ class WizardViewModel(
 
                     // Don't interrupt ongoing cast animations while teammates join or lock moves
                     if (coopAnimationJob?.isActive == true) {
+                        val existingAliveByUid = worldState.duelTeammates.associate { it.userId to it.isAlive }
+                        val existingEnemyAliveBySlot = worldState.duelEnemies.associate { it.slotIndex to it.isAlive }
                         worldState.duelTeammates = battle.orderedPlayers.map { slot ->
                             DuelAvatarRenderInfo(
                                 userId = slot.userId,
@@ -754,7 +864,7 @@ class WizardViewModel(
                                 school = slot.magicSchool,
                                 appearance = slot.appearance,
                                 slotIndex = slot.slotIndex,
-                                isAlive = slot.hp > 0,
+                                isAlive = existingAliveByUid[slot.userId] ?: (slot.hp > 0),
                                 equippedHatId = slot.equippedHatId,
                                 equippedRobeId = slot.equippedRobeId,
                                 equippedWandId = slot.equippedWandId,
@@ -770,7 +880,7 @@ class WizardViewModel(
                                 isBoss = en.isBoss,
                                 rank = tpl.rank,
                                 slotIndex = en.slotIndex,
-                                isAlive = en.hp > 0L
+                                isAlive = existingEnemyAliveBySlot[en.slotIndex] ?: (en.hp > 0L)
                             )
                         }
                         return@collect
@@ -1121,7 +1231,7 @@ class WizardViewModel(
             )
             _activeDuel.value = current
 
-            // Step through each cast/enemy animation sequentially before revealing round outcome
+            // Step through each cast/enemy animation sequentially; reveal HP changes only when the spell hits
             for (ev in battle.lastRoundEvents) {
                 val fx = CastFxEvent(
                     fromPlayer = ev.fromPlayer,
@@ -1129,6 +1239,7 @@ class WizardViewModel(
                     casterSlot = ev.casterSlot,
                     targetSlot = ev.targetSlot,
                     school = ev.magicSchool,
+                    spellId = ev.spellId,
                     spellName = ev.spellName,
                     spellKind = ev.kindEnum,
                     fizzled = ev.fizzled,
@@ -1136,6 +1247,28 @@ class WizardViewModel(
                     isHeal = ev.isHeal,
                     summaryText = ev.summaryText
                 )
+
+                // Emit pre-impact cast state first (HPs & alive status remain intact during cast travel)
+                current = current.copy(
+                    phase = DuelPhase.ANIMATING,
+                    lastFx = fx,
+                    combatLog = (listOf(ev.summaryText) + current.combatLog).take(12)
+                )
+                _activeDuel.value = current
+
+                val animStartMs = System.currentTimeMillis()
+                worldState.triggerDuelCast(
+                    fromPlayer = ev.fromPlayer,
+                    school = ev.magicSchool,
+                    spellKind = ev.kindEnum,
+                    fizzled = ev.fizzled,
+                    amount = ev.amount,
+                    isHeal = ev.isHeal,
+                    casterSlot = ev.casterSlot,
+                    targetSlot = ev.targetSlot,
+                    spellId = ev.spellId
+                )
+                awaitBattleImpactPoint(ev.fizzled, ev.kindEnum, animStartMs)
 
                 val stepEnemies = current.enemies.mapIndexed { idx, en ->
                     val hpAfter = ev.enemyHpsAfter[idx.toString()]
@@ -1149,28 +1282,14 @@ class WizardViewModel(
                 val stepMyHp = ev.playerHpsAfter[currentUserId] ?: current.player.hp
 
                 syncWorldDuelRenderers(stepTeammates, stepEnemies, current.enemyTemplate)
-
                 current = current.copy(
-                    phase = DuelPhase.ANIMATING,
                     player = current.player.copy(hp = stepMyHp.coerceAtLeast(0)),
                     teammates = stepTeammates,
-                    enemies = stepEnemies,
-                    lastFx = fx,
-                    combatLog = (listOf(ev.summaryText) + current.combatLog).take(12)
+                    enemies = stepEnemies
                 )
                 _activeDuel.value = current
 
-                worldState.triggerDuelCast(
-                    fromPlayer = ev.fromPlayer,
-                    school = ev.magicSchool,
-                    spellKind = ev.kindEnum,
-                    fizzled = ev.fizzled,
-                    amount = ev.amount,
-                    isHeal = ev.isHeal,
-                    casterSlot = ev.casterSlot,
-                    targetSlot = ev.targetSlot
-                )
-                awaitBattleAnimationFinish(ev.fizzled)
+                awaitBattleAnimationFinish(ev.fizzled, animStartMs)
             }
 
             // All round animations have finished! Now apply final round state or reveal Victory/Defeat
@@ -1269,10 +1388,45 @@ class WizardViewModel(
         }
     }
 
-    private suspend fun awaitBattleAnimationFinish(isFizzled: Boolean) {
+    private suspend fun awaitBattleImpactPoint(
+        isFizzled: Boolean,
+        spellKind: SpellKind,
+        startMs: Long
+    ) {
+        if (isFizzled) {
+            while (true) {
+                val elapsed = System.currentTimeMillis() - startMs
+                if (elapsed >= 750L) break
+                if (!worldState.duelAnimActive || worldState.duelAnimProgress >= 0.50f) break
+                delay(20L)
+            }
+            return
+        }
+        val isProjectedStrike = spellKind in listOf(
+            SpellKind.DAMAGE,
+            SpellKind.AOE_DAMAGE,
+            SpellKind.DOT,
+            SpellKind.DRAIN,
+            SpellKind.TRAP,
+            SpellKind.WEAKNESS
+        )
+        // Synchronize HP deduction with SpiralWorldRenderer hit impact (p >= 0.62f strike, 0.56f heal/ward)
+        val targetP = if (isProjectedStrike) 0.62f else 0.56f
+        val safetyMaxMs = if (isProjectedStrike) 1380L else 1200L
+        while (true) {
+            val elapsed = System.currentTimeMillis() - startMs
+            if (elapsed >= safetyMaxMs) break
+            if (!worldState.duelAnimActive || worldState.duelAnimProgress >= targetP) break
+            delay(20L)
+        }
+    }
+
+    private suspend fun awaitBattleAnimationFinish(
+        isFizzled: Boolean,
+        startMs: Long = System.currentTimeMillis()
+    ) {
         val minDurationMs = if (isFizzled) 1050L else 1850L
         val maxWaitMs = 2300L
-        val startMs = System.currentTimeMillis()
         while (true) {
             val elapsed = System.currentTimeMillis() - startMs
             if (elapsed >= maxWaitMs) break
@@ -1426,13 +1580,25 @@ class WizardViewModel(
 
         if (handIndex != null) {
             val (afterPlayer, pFx) = CombatEngine.resolvePlayerCast(current, handIndex, targetEnemyIndex)
-            if (afterPlayer.phase == DuelPhase.VICTORY || afterPlayer.phase == DuelPhase.DEFEAT) {
+            val postPlayerStep = if (afterPlayer.phase == DuelPhase.VICTORY || afterPlayer.phase == DuelPhase.DEFEAT) {
                 pendingTerminalState = afterPlayer
-                current = afterPlayer.copy(phase = DuelPhase.ANIMATING)
+                afterPlayer.copy(phase = DuelPhase.ANIMATING)
             } else {
-                current = afterPlayer
+                afterPlayer
             }
-            syncWorldDuelRenderers(current.teammates, current.enemies, current.enemyTemplate)
+
+            // Show cast & hand consumption first, keeping HPs untouched until spell hits
+            val preImpactPlayer = current.copy(
+                phase = DuelPhase.ANIMATING,
+                hand = postPlayerStep.hand,
+                discardPile = postPlayerStep.discardPile,
+                selectedHandIndex = null,
+                lastFx = pFx,
+                combatLog = postPlayerStep.combatLog
+            )
+            _activeDuel.value = preImpactPlayer
+
+            val animStartMs = System.currentTimeMillis()
             worldState.triggerDuelCast(
                 fromPlayer = true,
                 school = pFx.school,
@@ -1441,18 +1607,28 @@ class WizardViewModel(
                 amount = pFx.amount,
                 isHeal = pFx.isHeal,
                 casterSlot = 0,
-                targetSlot = pFx.targetSlot
+                targetSlot = pFx.targetSlot,
+                spellId = pFx.spellId
             )
+            awaitBattleImpactPoint(pFx.fizzled, pFx.spellKind, animStartMs)
+
+            current = postPlayerStep.copy(
+                teammates = postPlayerStep.teammates.mapIndexed { idx, tm ->
+                    if (idx == 0) tm.copy(combatant = postPlayerStep.player) else tm
+                }
+            )
+            syncWorldDuelRenderers(current.teammates, current.enemies, current.enemyTemplate)
             _activeDuel.value = current
-            awaitBattleAnimationFinish(pFx.fizzled)
+            awaitBattleAnimationFinish(pFx.fizzled, animStartMs)
         } else {
             val passText = passLogOverride ?: "${current.player.name} passed to save Pips."
             current = current.copy(
                 lastFx = CastFxEvent(
                     fromPlayer = true,
                     school = current.player.school,
+                    spellId = "pass",
                     spellName = "Pass",
-                    spellKind = com.example.model.SpellKind.BLADE,
+                    spellKind = SpellKind.BLADE,
                     fizzled = false,
                     amount = 0,
                     isHeal = false,
@@ -1472,13 +1648,21 @@ class WizardViewModel(
         }
 
         val (afterEnemy, eFx) = CombatEngine.resolveEnemyTurnClean(current)
-        if (afterEnemy.phase == DuelPhase.DEFEAT || afterEnemy.phase == DuelPhase.VICTORY) {
+        val postEnemyStep = if (afterEnemy.phase == DuelPhase.DEFEAT || afterEnemy.phase == DuelPhase.VICTORY) {
             pendingTerminalState = afterEnemy
-            current = afterEnemy.copy(phase = DuelPhase.ANIMATING)
+            afterEnemy.copy(phase = DuelPhase.ANIMATING)
         } else {
-            current = afterEnemy
+            afterEnemy
         }
         if (eFx != null) {
+            // Keep pre-impact HP intact while enemy spell travels to player
+            _activeDuel.value = current.copy(
+                phase = DuelPhase.ANIMATING,
+                lastFx = eFx,
+                combatLog = postEnemyStep.combatLog
+            )
+
+            val animStartMs = System.currentTimeMillis()
             worldState.triggerDuelCast(
                 fromPlayer = false,
                 school = eFx.school,
@@ -1487,11 +1671,21 @@ class WizardViewModel(
                 amount = eFx.amount,
                 isHeal = eFx.isHeal,
                 casterSlot = 0,
-                targetSlot = 0
+                targetSlot = 0,
+                spellId = eFx.spellId
             )
+            awaitBattleImpactPoint(eFx.fizzled, eFx.spellKind, animStartMs)
+
+            current = postEnemyStep.copy(
+                teammates = postEnemyStep.teammates.mapIndexed { idx, tm ->
+                    if (idx == 0) tm.copy(combatant = postEnemyStep.player) else tm
+                }
+            )
+            syncWorldDuelRenderers(current.teammates, current.enemies, current.enemyTemplate)
             _activeDuel.value = current
-            awaitBattleAnimationFinish(eFx.fizzled)
+            awaitBattleAnimationFinish(eFx.fizzled, animStartMs)
         } else {
+            current = postEnemyStep
             _activeDuel.value = current
         }
 
@@ -1522,6 +1716,7 @@ class WizardViewModel(
     }
 
     private suspend fun handleDuelVictory(duel: DuelState) {
+        worldState.triggerWorldAction(com.example.world3d.WorldActionAnim.VICTORY_CHEER, 1.35f)
         val save = (wizardState.value as? UiState.Success)?.data ?: return
         val earnedXp = duel.xpReward
         val earnedGold = duel.goldReward
