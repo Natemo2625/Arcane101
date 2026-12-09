@@ -7,28 +7,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -69,7 +58,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.CoopBattleRepository
 import com.example.data.SocialRepository
 import com.example.data.WizardRepository
-import com.example.security.IntegrityGuard
 import com.example.ui.AuthScreen
 import com.example.ui.DuelCombatScreen
 import com.example.ui.SocialHubScreen
@@ -116,7 +104,6 @@ fun AppContent() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val integrityReport = remember(context) { IntegrityGuard.verifyEnvironment(context) }
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var authSessionNonce by remember { mutableIntStateOf(0) }
@@ -155,13 +142,7 @@ fun AppContent() {
     }
 
     val user = currentUser
-    if (!integrityReport.isTrusted) {
-        SecurityIntegrityLockScreen(
-            reason = integrityReport.reason,
-            onSignOut = null,
-            onExit = { (context as? Activity)?.finishAffinity() }
-        )
-    } else if (isSigningOut) {
+    if (isSigningOut) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -186,7 +167,6 @@ fun AppContent() {
             AuthenticatedGameHost(
                 currentUserId = user.uid,
                 sessionNonce = authSessionNonce,
-                apkFingerprint = integrityReport.apkFingerprint,
                 onRequestSignOut = { performCleanSignOut() }
             )
         }
@@ -197,7 +177,6 @@ fun AppContent() {
 private fun AuthenticatedGameHost(
     currentUserId: String,
     sessionNonce: Int,
-    apkFingerprint: String,
     onRequestSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -214,8 +193,7 @@ private fun AuthenticatedGameHost(
                 WizardViewModel(
                     repository = WizardRepository(db),
                     coopRepository = CoopBattleRepository(db),
-                    currentUserId = currentUserId,
-                    apkFingerprint = apkFingerprint
+                    currentUserId = currentUserId
                 )
             }
         }
@@ -238,7 +216,6 @@ private fun AuthenticatedGameHost(
     val wizardState by wizardViewModel.wizardState.collectAsStateWithLifecycle()
     val isInWizardSelect by wizardViewModel.isInWizardSelect.collectAsStateWithLifecycle()
     val isCreatingWizard by wizardViewModel.isCreatingWizard.collectAsStateWithLifecycle()
-    val integrityViolation by wizardViewModel.integrityViolation.collectAsStateWithLifecycle()
     val requiresDeletionReauth by wizardViewModel.requiresDeletionReauth.collectAsStateWithLifecycle()
     val accountDeletedSignOut by wizardViewModel.accountDeletedSignOut.collectAsStateWithLifecycle()
     val showTutorial by wizardViewModel.showTutorial.collectAsStateWithLifecycle()
@@ -329,18 +306,11 @@ private fun AuthenticatedGameHost(
             }
 
             wizListRes is UiState.Success && settingsRes is UiState.Success -> {
-                val violation = integrityViolation
                 val wizards = wizListRes.data
                 val settings = settingsRes.data
                 val activeWizard = (wizardState as? UiState.Success)?.data ?: wizards.firstOrNull()
 
-                if (violation != null) {
-                    SecurityIntegrityLockScreen(
-                        reason = violation,
-                        onSignOut = onRequestSignOut,
-                        onExit = { (context as? Activity)?.finishAffinity() }
-                    )
-                } else if (wizards.isEmpty() || isCreatingWizard) {
+                if (wizards.isEmpty() || isCreatingWizard) {
                     BackHandler(enabled = isCreatingWizard && wizards.isNotEmpty()) {
                         wizardViewModel.cancelCreateWizard()
                     }
@@ -543,69 +513,6 @@ private fun AuthenticatedGameHost(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun SecurityIntegrityLockScreen(
-    reason: String,
-    onSignOut: (() -> Unit)?,
-    onExit: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-            .testTag("integrity_lock_screen"),
-        contentAlignment = Alignment.Center
-    ) {
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error),
-            modifier = Modifier.widthIn(max = 520.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Security,
-                    contentDescription = "Security check failed",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(44.dp)
-                )
-                Text(
-                    text = "Security & Integrity Protection",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.error
-                )
-                Text(
-                    text = reason,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (onSignOut != null) {
-                        OutlinedButton(
-                            onClick = onSignOut,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Text("Sign Out")
-                        }
-                    }
-                    Button(
-                        onClick = onExit,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text("Exit App")
-                    }
-                }
-            }
-        }
     }
 }
 

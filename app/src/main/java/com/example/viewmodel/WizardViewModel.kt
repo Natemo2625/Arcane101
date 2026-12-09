@@ -30,7 +30,6 @@ import com.example.model.WizardAppearance
 import com.example.model.WizardAppearanceCatalog
 import com.example.model.WizardSave
 import com.example.model.WorldData
-import com.example.security.IntegrityGuard
 import com.example.world3d.DuelAvatarRenderInfo
 import com.example.world3d.DuelEnemyRenderInfo
 import com.example.world3d.WorldActionAnim
@@ -70,8 +69,7 @@ sealed interface UiState<out T> {
 class WizardViewModel(
     private val repository: WizardRepository,
     private val coopRepository: CoopBattleRepository,
-    val currentUserId: String,
-    private val apkFingerprint: String = ""
+    val currentUserId: String
 ) : ViewModel() {
 
     val worldState = WorldGameState()
@@ -87,9 +85,6 @@ class WizardViewModel(
     private val _isCreatingWizard = MutableStateFlow(false)
     val isCreatingWizard: StateFlow<Boolean> = _isCreatingWizard.asStateFlow()
 
-    private val _integrityViolation = MutableStateFlow<String?>(null)
-    val integrityViolation: StateFlow<String?> = _integrityViolation.asStateFlow()
-
     private val _requiresDeletionReauth = MutableStateFlow(false)
     val requiresDeletionReauth: StateFlow<Boolean> = _requiresDeletionReauth.asStateFlow()
 
@@ -99,7 +94,6 @@ class WizardViewModel(
     private val _showTutorial = MutableStateFlow(false)
     val showTutorial: StateFlow<Boolean> = _showTutorial.asStateFlow()
     private var tutorialDismissedThisSession = false
-    private val sealedSaveHmacs = mutableMapOf<String, String>()
 
     private var deletionTriggered = false
     private var deletionInFlight = false
@@ -233,12 +227,6 @@ class WizardViewModel(
                     ?: list.firstOrNull()?.id
                 val active = list.firstOrNull { it.id == preferredId }
                 if (active != null) {
-                    val saveViolation = IntegrityGuard.validateSaveIntegrity(active)
-                    if (saveViolation != null) {
-                        _integrityViolation.value = saveViolation
-                    } else if (apkFingerprint.isNotBlank()) {
-                        sealedSaveHmacs[active.id] = IntegrityGuard.computeSaveSeal(active, apkFingerprint)
-                    }
                     worldState.playerName = active.wizardName.ifBlank { "Wizard" }
                     worldState.playerSchool = active.magicSchool
                     worldState.playerAppearance = active.appearance
@@ -401,11 +389,6 @@ class WizardViewModel(
     }
 
     fun selectWizardAndPlay(wizard: WizardSave) {
-        val saveViolation = IntegrityGuard.validateSaveIntegrity(wizard)
-        if (saveViolation != null) {
-            _integrityViolation.value = saveViolation
-            return
-        }
         _selectedWizardId.value = wizard.id
         _isCreatingWizard.value = false
         _isInWizardSelect.value = false
