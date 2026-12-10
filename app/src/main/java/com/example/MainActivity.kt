@@ -55,9 +55,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.audio.ArcaneAudioManager
 import com.example.data.CoopBattleRepository
 import com.example.data.SocialRepository
 import com.example.data.WizardRepository
+import com.example.model.SpiralZone
 import com.example.ui.AuthScreen
 import com.example.ui.DuelCombatScreen
 import com.example.ui.SocialHubScreen
@@ -90,6 +92,7 @@ private enum class GameTab {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ArcaneAudioManager.init(applicationContext)
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
@@ -109,6 +112,19 @@ fun AppContent() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var authSessionNonce by remember { mutableIntStateOf(0) }
     var isSigningOut by remember { mutableStateOf(false) }
+
+    val appLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(appLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> ArcaneAudioManager.setAppForeground(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> ArcaneAudioManager.setAppForeground(false)
+                else -> Unit
+            }
+        }
+        appLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { appLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -154,6 +170,16 @@ fun AppContent() {
             }
         }
     } else if (user == null) {
+        LaunchedEffect(Unit) {
+            ArcaneAudioManager.setSceneMusic(
+                inAuthOrMenu = true,
+                inDuel = false,
+                duelIsBoss = false,
+                duelIsPvp = false,
+                zone = SpiralZone.WIZARD_COMMONS,
+                equippedCastleId = "castle_dorm"
+            )
+        }
         AuthScreen(
             onAuthSuccess = {
                 val next = Firebase.auth.currentUser
@@ -234,6 +260,7 @@ private fun AuthenticatedGameHost(
     val tradesState by socialViewModel.trades.collectAsStateWithLifecycle()
     val petHatchSessionsState by socialViewModel.petHatchSessions.collectAsStateWithLifecycle()
     val socialFeedback by socialViewModel.feedback.collectAsStateWithLifecycle()
+    val isAudioMuted by ArcaneAudioManager.isMuted.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(GameTab.WORLD) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -318,6 +345,32 @@ private fun AuthenticatedGameHost(
                 val settings = settingsRes.data
                 val activeWizard = (wizardState as? UiState.Success)?.data ?: wizards.firstOrNull()
 
+                LaunchedEffect(
+                    wizards.isEmpty(),
+                    isCreatingWizard,
+                    isInWizardSelect,
+                    activeWizard?.userId,
+                    activeWizard?.equippedCastleId,
+                    activeDuel != null,
+                    activeDuel?.isPvp
+                ) {
+                    while (true) {
+                        val inMenu = wizards.isEmpty() || isCreatingWizard || isInWizardSelect || activeWizard == null
+                        val duelNow = activeDuel
+                        val castleId = wizardViewModel.worldState.equippedCastleId
+                            .ifBlank { activeWizard?.equippedCastleId ?: "castle_dorm" }
+                        ArcaneAudioManager.setSceneMusic(
+                            inAuthOrMenu = inMenu,
+                            inDuel = duelNow != null,
+                            duelIsBoss = duelNow?.enemies?.any { it.isBoss } == true,
+                            duelIsPvp = duelNow?.isPvp == true,
+                            zone = wizardViewModel.worldState.zone,
+                            equippedCastleId = castleId
+                        )
+                        delay(150L)
+                    }
+                }
+
                 if (wizards.isEmpty() || isCreatingWizard) {
                     BackHandler(enabled = isCreatingWizard && wizards.isNotEmpty()) {
                         wizardViewModel.cancelCreateWizard()
@@ -370,7 +423,9 @@ private fun AuthenticatedGameHost(
                             onForceResolveRound = { wizardViewModel.forceResolveCoopRoundNow() },
                             onAdvanceGauntletRoom = { wizardViewModel.advanceGauntletNextRoom() },
                             onEquipGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
-                            onExitDuel = { fled -> wizardViewModel.exitDuel(fled) }
+                            onExitDuel = { fled -> wizardViewModel.exitDuel(fled) },
+                            isAudioMuted = isAudioMuted,
+                            onToggleAudioMute = { ArcaneAudioManager.toggleMute() }
                         )
                     } else {
                         when (currentTab) {
@@ -414,7 +469,9 @@ private fun AuthenticatedGameHost(
                                 onRespondFriendRequest = { id, accept -> socialViewModel.respondFriendRequest(id, accept) },
                                 onUnfriend = { id -> socialViewModel.unfriend(id) },
                                 onTeleportToFriend = { target -> wizardViewModel.teleportToFriend(target) },
-                                onSyncWorldPresence = { force -> wizardViewModel.syncWorldPresence(force) }
+                                onSyncWorldPresence = { force -> wizardViewModel.syncWorldPresence(force) },
+                                isAudioMuted = isAudioMuted,
+                                onToggleAudioMute = { ArcaneAudioManager.toggleMute() }
                             )
 
                             GameTab.SPELLBOOK -> SpellbookScreen(

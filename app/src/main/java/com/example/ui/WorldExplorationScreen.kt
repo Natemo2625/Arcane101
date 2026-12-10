@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.AutoStories
@@ -97,6 +99,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
+import com.example.audio.ArcaneAudioManager
 import com.example.model.CastleItem
 import com.example.model.CoopDuelBattle
 import com.example.model.EnemyTemplate
@@ -174,7 +177,9 @@ fun WorldExplorationScreen(
     onRespondFriendRequest: (String, Boolean) -> Unit = { _, _ -> },
     onUnfriend: (String) -> Unit = {},
     onTeleportToFriend: (PublicWizard) -> Unit = {},
-    onSyncWorldPresence: (Boolean) -> Unit = {}
+    onSyncWorldPresence: (Boolean) -> Unit = {},
+    isAudioMuted: Boolean = false,
+    onToggleAudioMute: () -> Unit = {}
 ) {
     var currentZone by remember { mutableStateOf(worldState.zone) }
     var nearby by remember { mutableStateOf<NearbyInteraction?>(null) }
@@ -523,6 +528,29 @@ fun WorldExplorationScreen(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.background.copy(alpha = 0.84f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isAudioMuted) MaterialTheme.colorScheme.outline else AstralGold.copy(alpha = 0.7f)
+                        )
+                    ) {
+                        IconButton(
+                            onClick = onToggleAudioMute,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("audio_mute_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isAudioMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isAudioMuted) "Unmute audio" else "Mute audio",
+                                tint = if (isAudioMuted) MaterialTheme.colorScheme.onSurfaceVariant else AstralGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.84f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         IconButton(
@@ -680,6 +708,10 @@ fun WorldExplorationScreen(
                                 is NearbyInteraction.TalkNpc -> {
                                     worldState.triggerWorldAction(WorldActionAnim.GREET_NPC, 0.9f)
                                     if (currentNearby.npc.opensHousing) {
+                                        ArcaneAudioManager.playDialogueSpeech(
+                                            currentNearby.npc.school,
+                                            currentNearby.npc.dialogue
+                                        )
                                         showHousingDialog = true
                                     } else {
                                         activeNpc = currentNearby.npc
@@ -941,8 +973,13 @@ fun WorldExplorationScreen(
         }
     }
 
-    // NPC Dialogue Dialog
+    // NPC Dialogue Dialog + School-Styled Character Speech Sound
     val npc = activeNpc
+    LaunchedEffect(npc?.id) {
+        if (npc != null) {
+            ArcaneAudioManager.playDialogueSpeech(npc.school, npc.dialogue)
+        }
+    }
     if (npc != null) {
         AlertDialog(
             onDismissRequest = { activeNpc = null },
@@ -963,18 +1000,21 @@ fun WorldExplorationScreen(
                 when {
                     npc.opensShop -> {
                         Button(onClick = {
+                            ArcaneAudioManager.playDialogueAdvance(npc.school)
                             activeNpc = null
                             showBazaarShop = true
                         }) { Text("Open Grand Exchange") }
                     }
                     npc.opensSocial -> {
                         Button(onClick = {
+                            ArcaneAudioManager.playDialogueAdvance(npc.school)
                             activeNpc = null
                             onOpenSocialHub()
                         }) { Text("Open Social Hub") }
                     }
                     npc.opensSpellTrainer -> {
                         Button(onClick = {
+                            ArcaneAudioManager.playDialogueAdvance(npc.school)
                             trainerSchool = npc.school
                             activeNpc = null
                             showSpellTrainer = true
@@ -982,18 +1022,25 @@ fun WorldExplorationScreen(
                     }
                     npc.opensHousing -> {
                         Button(onClick = {
+                            ArcaneAudioManager.playDialogueAdvance(npc.school)
                             activeNpc = null
                             showHousingDialog = true
                         }) { Text("Decorate Estate") }
                     }
                     else -> {
-                        Button(onClick = { activeNpc = null }) { Text("Farewell") }
+                        Button(onClick = {
+                            ArcaneAudioManager.playDialogueAdvance(npc.school)
+                            activeNpc = null
+                        }) { Text("Farewell") }
                     }
                 }
             },
             dismissButton = {
                 if (npc.opensShop || npc.opensSocial || npc.opensSpellTrainer || npc.opensHousing) {
-                    TextButton(onClick = { activeNpc = null }) { Text("Close") }
+                    TextButton(onClick = {
+                        ArcaneAudioManager.playDialogueAdvance(npc.school)
+                        activeNpc = null
+                    }) { Text("Close") }
                 }
             }
         )

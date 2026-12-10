@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.ArcaneAudioManager
+import com.example.model.MagicSchool
 
 private data class TutorialLesson(
     val title: String,
@@ -132,6 +135,14 @@ fun AcademyTutorialOverlay(
     val current = lessons[stepIndex]
     val isLast = stepIndex == lessons.lastIndex
 
+    LaunchedEffect(stepIndex) {
+        ArcaneAudioManager.playDialogueSpeech(
+            school = MagicSchool.BALANCE,
+            text = current.body,
+            isMentor = true
+        )
+    }
+
     BackHandler(enabled = true) {
         when {
             stepIndex > 0 -> stepIndex -= 1
@@ -203,7 +214,10 @@ fun AcademyTutorialOverlay(
 
                     if (isOptional) {
                         TextButton(
-                            onClick = onDismissOptional,
+                            onClick = {
+                                ArcaneAudioManager.playDialogueAdvance(MagicSchool.BALANCE)
+                                onDismissOptional()
+                            },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("tutorial_skip_button")
@@ -260,7 +274,12 @@ fun AcademyTutorialOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
-                        onClick = { if (stepIndex > 0) stepIndex -= 1 },
+                        onClick = {
+                            if (stepIndex > 0) {
+                                ArcaneAudioManager.playDialogueAdvance(MagicSchool.BALANCE)
+                                stepIndex -= 1
+                            }
+                        },
                         enabled = stepIndex > 0,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
@@ -291,7 +310,10 @@ fun AcademyTutorialOverlay(
 
                     if (!isLast) {
                         Button(
-                            onClick = { stepIndex += 1 },
+                            onClick = {
+                                ArcaneAudioManager.playDialogueAdvance(MagicSchool.BALANCE)
+                                stepIndex += 1
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = current.accentColor),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
@@ -308,7 +330,10 @@ fun AcademyTutorialOverlay(
                         }
                     } else {
                         Button(
-                            onClick = onComplete,
+                            onClick = {
+                                ArcaneAudioManager.playDialogueAdvance(MagicSchool.BALANCE)
+                                onComplete()
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = current.accentColor),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)

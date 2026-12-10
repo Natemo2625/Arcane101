@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Castle
 import androidx.compose.material.icons.filled.Chair
@@ -113,7 +115,9 @@ fun DuelCombatScreen(
     onForceResolveRound: () -> Unit = {},
     onAdvanceGauntletRoom: () -> Unit = {},
     onEquipGear: (GearItem) -> Unit,
-    onExitDuel: (Boolean) -> Unit
+    onExitDuel: (Boolean) -> Unit,
+    isAudioMuted: Boolean = false,
+    onToggleAudioMute: () -> Unit = {}
 ) {
     BackHandler {
         onExitDuel(duel.phase != DuelPhase.VICTORY)
@@ -319,6 +323,21 @@ fun DuelCombatScreen(
                                 .testTag("enemy_plate_$idx")
                         )
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onToggleAudioMute,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("duel_audio_mute_button")
+                ) {
+                    Icon(
+                        imageVector = if (isAudioMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = if (isAudioMuted) "Unmute audio" else "Mute audio",
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
 
                 OutlinedButton(
