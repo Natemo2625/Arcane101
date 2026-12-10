@@ -97,6 +97,7 @@ import com.example.model.CastleItem
 import com.example.model.CoopDuelBattle
 import com.example.model.EnemyTemplate
 import com.example.model.FurnitureItem
+import com.example.model.FurnitureShape
 import com.example.model.GearItem
 import com.example.model.GearRarity
 import com.example.model.GearSlot
@@ -156,7 +157,11 @@ fun WorldExplorationScreen(
     tutorialAlreadyCompleted: Boolean = false,
     onOpenTutorial: () -> Unit = {},
     onCompleteTutorial: () -> Unit = {},
-    onDismissTutorialOptional: () -> Unit = {}
+    onDismissTutorialOptional: () -> Unit = {},
+    onInteractEstateBuff: (String, Boolean) -> Unit = { _, _ -> },
+    onStartTrainingDummyDuel: () -> Unit = {},
+    onStartCastlePvp: () -> Unit = {},
+    onStartGauntletRun: (String) -> Unit = {}
 ) {
     var currentZone by remember { mutableStateOf(worldState.zone) }
     var nearby by remember { mutableStateOf<NearbyInteraction?>(null) }
@@ -166,6 +171,8 @@ fun WorldExplorationScreen(
     var showHousingDialog by remember { mutableStateOf(false) }
     var showSpiralDoor by remember { mutableStateOf(false) }
     var showOpenBattlesDialog by remember { mutableStateOf(false) }
+    var showGauntletsDialog by remember { mutableStateOf(false) }
+    var showCastlePvpDialog by remember { mutableStateOf(false) }
     var showWardrobe by remember { mutableStateOf(false) }
     var showSpellTrainer by remember { mutableStateOf(false) }
     var trainerSchool by remember(wizard.magicSchool) { mutableStateOf(wizard.magicSchool) }
@@ -178,7 +185,7 @@ fun WorldExplorationScreen(
             ?.filter {
                 it.status == "active" &&
                     it.joinable &&
-                    it.participantIds.size < 4 &&
+                    it.participantIds.size < it.maxPlayers &&
                     !it.participantIds.contains(wizard.userId)
             }
             ?: emptyList()
@@ -427,7 +434,7 @@ fun WorldExplorationScreen(
                             .heightIn(min = 44.dp)
                             .clickable {
                                 val nextZone = if (currentZone == SpiralZone.WIZARD_DORM) SpiralZone.WIZARD_COMMONS else SpiralZone.WIZARD_DORM
-                                worldState.teleportToZone(nextZone, 0f, 2f)
+                                worldState.teleportToZone(nextZone, 0f, 3.8f)
                                 currentZone = nextZone
                                 onZoneChanged(nextZone)
                             }
@@ -534,6 +541,14 @@ fun WorldExplorationScreen(
                         onClick = { showOpenBattlesDialog = true },
                         modifier = Modifier.testTag("open_battles_button")
                     )
+                    HudMiniActionChip(
+                        icon = Icons.Filled.Castle,
+                        label = "Gauntlets",
+                        tint = AstralGold,
+                        bg = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
+                        onClick = { showGauntletsDialog = true },
+                        modifier = Modifier.testTag("open_gauntlets_button")
+                    )
                     if (currentZone == SpiralZone.WIZARD_COMMONS) {
                         HudMiniActionChip(
                             icon = Icons.Filled.LocalHospital,
@@ -593,6 +608,8 @@ fun WorldExplorationScreen(
                         modifier = Modifier.testTag("tutorial_hud_button")
                     )
                 }
+
+                ArcaneMiniRadar(worldState = worldState)
             }
         }
 
@@ -634,13 +651,31 @@ fun WorldExplorationScreen(
                                     currentZone = currentNearby.portal.targetZone
                                     onZoneChanged(currentZone)
                                 }
+                                is NearbyInteraction.InteractFurniture -> {
+                                    when (currentNearby.furniture.shape) {
+                                        FurnitureShape.THRONE -> worldState.toggleThroneSeat(
+                                            slotIndex = currentNearby.slotIndex,
+                                            fx = currentNearby.x,
+                                            fz = currentNearby.z,
+                                            faceYaw = currentNearby.faceYaw
+                                        )
+                                        FurnitureShape.BRAZIER -> worldState.toggleBrazier(currentNearby.slotIndex)
+                                        FurnitureShape.FOUNTAIN -> onInteractEstateBuff(currentNearby.furniture.name, true)
+                                        FurnitureShape.ALCHEMY_TABLE -> onInteractEstateBuff(currentNearby.furniture.name, false)
+                                        FurnitureShape.TRAINING_DUMMY -> onStartTrainingDummyDuel()
+                                        else -> worldState.triggerWorldAction(WorldActionAnim.GREET_NPC, 0.8f)
+                                    }
+                                }
+                                NearbyInteraction.EnterCastlePvp -> showCastlePvpDialog = true
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = when (currentNearby) {
                                 is NearbyInteraction.EnterDuel -> HealthCrimson
                                 is NearbyInteraction.TravelPortal -> ManaCyan
+                                is NearbyInteraction.InteractFurniture -> LifeEmerald
                                 is NearbyInteraction.TalkNpc -> MaterialTheme.colorScheme.primary
+                                NearbyInteraction.EnterCastlePvp -> ManaCyan
                             },
                             contentColor = Color.White
                         ),
@@ -653,11 +688,34 @@ fun WorldExplorationScreen(
                             is NearbyInteraction.TalkNpc -> if (currentNearby.npc.opensHousing) "Decorate Estate (${currentNearby.npc.name})" else "Talk to ${currentNearby.npc.name}"
                             is NearbyInteraction.EnterDuel -> "Enter Duel: ${currentNearby.spawn.enemy.name} (Rank ${currentNearby.spawn.enemy.rank})"
                             is NearbyInteraction.TravelPortal -> "Astral Portal -> ${currentNearby.portal.targetZone.displayName}"
+                            is NearbyInteraction.InteractFurniture -> when (currentNearby.furniture.shape) {
+                                FurnitureShape.THRONE -> if (worldState.seatedFurnitureSlotIndex == currentNearby.slotIndex) {
+                                    "Stand Up"
+                                } else {
+                                    "Sit in ${currentNearby.furniture.name}"
+                                }
+                                FurnitureShape.BRAZIER -> if (worldState.dousedBrazierSlots.contains(currentNearby.slotIndex)) {
+                                    "Kindle ${currentNearby.furniture.name}"
+                                } else {
+                                    "Douse ${currentNearby.furniture.name}"
+                                }
+                                FurnitureShape.FOUNTAIN, FurnitureShape.ALCHEMY_TABLE -> "Channel ${currentNearby.furniture.name}"
+                                FurnitureShape.CRYSTAL_GLOBE, FurnitureShape.ORRERY -> "Scry ${currentNearby.furniture.name}"
+                                FurnitureShape.TRAINING_DUMMY -> "Spar ${currentNearby.furniture.name} (DPS Meter)"
+                                else -> "Inspect ${currentNearby.furniture.name}"
+                            }
+                            NearbyInteraction.EnterCastlePvp -> "Castle 4v4 PvP Dueling Sigil"
                         }
                         Icon(
                             imageVector = when (currentNearby) {
-                                is NearbyInteraction.EnterDuel -> Icons.Filled.SportsKabaddi
+                                is NearbyInteraction.EnterDuel, NearbyInteraction.EnterCastlePvp -> Icons.Filled.SportsKabaddi
                                 is NearbyInteraction.TravelPortal -> Icons.Filled.Bolt
+                                is NearbyInteraction.InteractFurniture -> when (currentNearby.furniture.shape) {
+                                    FurnitureShape.THRONE -> Icons.Filled.Chair
+                                    FurnitureShape.FOUNTAIN, FurnitureShape.ALCHEMY_TABLE -> Icons.Filled.AutoAwesome
+                                    FurnitureShape.TRAINING_DUMMY -> Icons.Filled.SportsKabaddi
+                                    else -> Icons.Filled.Home
+                                }
                                 is NearbyInteraction.TalkNpc -> if (currentNearby.npc.opensHousing) Icons.Filled.Chair else Icons.Filled.AutoStories
                             },
                             contentDescription = label,
@@ -907,6 +965,32 @@ fun WorldExplorationScreen(
         )
     }
 
+    if (showGauntletsDialog) {
+        GauntletsAndBountiesDialog(
+            wizard = wizard,
+            onStartGauntlet = { gauntletId ->
+                showGauntletsDialog = false
+                onStartGauntletRun(gauntletId)
+            },
+            onDismiss = { showGauntletsDialog = false }
+        )
+    }
+
+    if (showCastlePvpDialog) {
+        CastlePvpSigilDialog(
+            openPvpBattles = joinableBattles.filter { it.isPvp },
+            onHostPvp = {
+                showCastlePvpDialog = false
+                onStartCastlePvp()
+            },
+            onJoinPvp = { battle ->
+                showCastlePvpDialog = false
+                onJoinBattle(battle)
+            },
+            onDismiss = { showCastlePvpDialog = false }
+        )
+    }
+
     // Arcane Spell Trainer Dialog (landscape-sized)
     if (showSpellTrainer) {
         AlertDialog(
@@ -1050,7 +1134,7 @@ fun WorldExplorationScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    worldState.teleportToZone(z, 0f, 2f)
+                                    worldState.teleportToZone(z, 0f, 3.8f)
                                     currentZone = z
                                     onZoneChanged(z)
                                     showSpiralDoor = false
@@ -1262,7 +1346,7 @@ fun WorldExplorationScreen(
                             }
                             val filteredGear = SpellCatalog.gearCatalog.filter {
                                 (shopSlotFilter == null || it.slot == shopSlotFilter) &&
-                                    (!shopItemSpellsOnly || it.grantedSpellIds.isNotEmpty())
+                                (!shopItemSpellsOnly || it.grantedSpellIds.isNotEmpty() || it.mayCastAbilities.isNotEmpty() || it.willCastAbilities.isNotEmpty())
                             }
                             LazyColumn(
                                 modifier = Modifier.heightIn(max = 215.dp),
@@ -1519,6 +1603,42 @@ fun GearShopItemCard(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                    }
+                }
+                gear.mayCastAbilities.forEach { mc ->
+                    val mcSpell = SpellCatalog.getSpell(mc.spellId)
+                    val petTag = if (gear.slot == GearSlot.PET) "Pet May-Cast" else "May-Cast"
+                    val triggerDesc = mc.label.ifBlank { mcSpell.name }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = AstralGold.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, AstralGold.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "$petTag (${mc.chancePercent}%): $triggerDesc",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AstralGold,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                gear.willCastAbilities.forEach { wc ->
+                    val wcSpell = SpellCatalog.getSpell(wc.spellId)
+                    val petTag = if (gear.slot == GearSlot.PET) "Pet Will-Cast" else "Will-Cast"
+                    val abilityDesc = wc.label.ifBlank { wcSpell.name }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = LifeEmerald.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, LifeEmerald.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "$petTag (0 Pips • ${wc.cooldownRounds}r CD): $abilityDesc",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LifeEmerald,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
                     }
                 }
                 if (isSameSchoolPinBlocked) {
@@ -1999,7 +2119,7 @@ private fun JoinActiveBattlesDialog(
         modifier = Modifier
             .fillMaxWidth(0.88f)
             .widthIn(max = 680.dp),
-        title = { Text("Join Active Co-op Battles (Up to 4 Wizards)", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("Join Active Battles (Co-op & 4v4 PvP)", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 260.dp),
@@ -2012,22 +2132,27 @@ private fun JoinActiveBattlesDialog(
                         val joinable = openBattlesState.data.filter {
                             it.status == "active" &&
                                 it.joinable &&
-                                it.participantIds.size < 4 &&
+                                it.participantIds.size < it.maxPlayers &&
                                 !it.participantIds.contains(wizard.userId)
                         }
                         if (joinable.isEmpty()) {
                             EmptyStateCard(
                                 title = "No Open Battles to Join",
-                                subtitle = "Start a duel in any realm or wait for another wizard to enter a Duel Circle."
+                                subtitle = "Start a duel, enter a Gauntlet, or host a 4v4 Castle PvP match from your Dorm Sigil!"
                             )
                         } else {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(joinable, key = { it.id }) { battle ->
                                     val enemySchool = battle.enemyMagicSchool
+                                    val subLine = if (battle.isPvp) {
+                                        "4v4 PvP • Alpha ${battle.teamCount(0)}/4 vs Omega ${battle.teamCount(1)}/4 (You join Team ${if (battle.nextAlternatingTeamIndex() == 0) "Alpha" else "Omega"})"
+                                    } else {
+                                        "${battle.participantIds.size}/${battle.maxPlayers} Wizards • ${battle.enemyHp}/${battle.enemyMaxHp} Enemy HP"
+                                    }
                                     Card(
                                         shape = RoundedCornerShape(12.dp),
                                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                        border = BorderStroke(1.dp, enemySchool.accentColor.copy(alpha = 0.7f))
+                                        border = BorderStroke(1.dp, if (battle.isPvp) ManaCyan else enemySchool.accentColor.copy(alpha = 0.7f))
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -2038,9 +2163,9 @@ private fun JoinActiveBattlesDialog(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = battle.enemyName + if (battle.enemyIsBoss) " (Boss)" else "",
+                                                    text = (if (battle.isPvp) "Castle 4v4 PvP: " else "") + battle.enemyName + if (battle.enemyIsBoss) " (Boss)" else "",
                                                     style = MaterialTheme.typography.titleSmall,
-                                                    color = enemySchool.accentColor,
+                                                    color = if (battle.isPvp) ManaCyan else enemySchool.accentColor,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                                 Text(
@@ -2049,7 +2174,7 @@ private fun JoinActiveBattlesDialog(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 Text(
-                                                    text = "${battle.participantIds.size}/4 Wizards • ${battle.enemyHp}/${battle.enemyMaxHp} Enemy HP",
+                                                    text = subLine,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = ManaCyan
                                                 )
@@ -2076,3 +2201,177 @@ private fun JoinActiveBattlesDialog(
         }
     )
 }
+
+@Composable
+private fun GauntletsAndBountiesDialog(
+    wizard: WizardSave,
+    onStartGauntlet: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val todayUtc = SpellCatalog.utcTodayString()
+    val dailyBounties = remember(todayUtc) { SpellCatalog.dailyBountiesForDate(todayUtc) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.90f)
+            .widthIn(max = 720.dp),
+        title = { Text("Co-op Dungeon Gauntlets & Daily Boss Bounties", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 270.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "gauntlet_sec") {
+                    Text(
+                        text = "Linked 3-Room Dungeon Gauntlets (Reagents, Badges & Sovereign Pins)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = AstralGold
+                    )
+                }
+                items(SpellCatalog.gauntletCatalog, key = { it.id }) { gauntlet ->
+                    val rewardReagentsText = gauntlet.rewardReagents.entries.joinToString(", ") { (rId, cnt) ->
+                        "${cnt}x ${SpellCatalog.getReagent(rId).name}"
+                    }
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        border = BorderStroke(1.dp, gauntlet.school.accentColor.copy(alpha = 0.75f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(gauntlet.title, style = MaterialTheme.typography.titleSmall, color = gauntlet.school.accentColor)
+                                Text(gauntlet.subtitle, style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = "Bonus: +${gauntlet.bonusXp} XP, +${gauntlet.bonusGold}g, $rewardReagentsText + Sovereign Pin Drop",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AstralGold
+                                )
+                            }
+                            Button(
+                                onClick = { onStartGauntlet(gauntlet.id) },
+                                modifier = Modifier.testTag("start_${gauntlet.id}_button")
+                            ) {
+                                Text("Enter")
+                            }
+                        }
+                    }
+                }
+                item(key = "bounty_sec") {
+                    Text(
+                        text = "Daily Boss Bounties ($todayUtc UTC)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ManaCyan
+                    )
+                }
+                items(dailyBounties, key = { it.id }) { bounty ->
+                    val claimed = wizard.dailyBountyDate == todayUtc && wizard.claimedBountyIds.contains(bounty.id)
+                    val reagent = SpellCatalog.getReagent(bounty.rewardReagentId)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, if (claimed) LifeEmerald else reagent.school.accentColor)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${bounty.title} (${bounty.targetZone.displayName})", style = MaterialTheme.typography.labelMedium, color = reagent.school.accentColor)
+                                Text("+${bounty.rewardXp} XP • +${bounty.rewardGold}g • +${bounty.rewardReagentCount}x ${reagent.name}", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(
+                                text = if (claimed) "CLAIMED" else "HUNT IN REALM",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (claimed) LifeEmerald else ManaCyan
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
+private fun CastlePvpSigilDialog(
+    openPvpBattles: List<CoopDuelBattle>,
+    onHostPvp: () -> Unit,
+    onJoinPvp: (CoopDuelBattle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.86f)
+            .widthIn(max = 620.dp),
+        title = { Text("Castle 4v4 PvP Dueling Sigil", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Up to 4 wizards per side (Team Alpha vs Team Omega). Each new challenger automatically alternates sides as they join!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onHostPvp,
+                    colors = ButtonDefaults.buttonColors(containerColor = ManaCyan, contentColor = Color.White),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("host_castle_pvp_button")
+                ) {
+                    Text("Host New 4v4 Castle PvP Battle")
+                }
+                if (openPvpBattles.isNotEmpty()) {
+                    Text("Open Castle PvP Matches:", style = MaterialTheme.typography.labelLarge, color = AstralGold)
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 160.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(openPvpBattles, key = { it.id }) { b ->
+                            val nextSide = if (b.nextAlternatingTeamIndex() == 0) "Alpha" else "Omega"
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, ManaCyan)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${b.hostName}'s 4v4 Arena", style = MaterialTheme.typography.labelLarge)
+                                        Text(
+                                            text = "Alpha ${b.teamCount(0)}/4 vs Omega ${b.teamCount(1)}/4 • Joins Team $nextSide",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ManaCyan
+                                        )
+                                    }
+                                    Button(onClick = { onJoinPvp(b) }) { Text("Join") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+

@@ -565,6 +565,8 @@ class WizardRepository(
                 .forEach { refsToDelete.add(it.reference) }
             db.collection("trades").whereArrayContains("participantIds", uid).get().await().documents
                 .forEach { refsToDelete.add(it.reference) }
+            db.collection("pet_hatch_sessions").whereArrayContains("participantIds", uid).get().await().documents
+                .forEach { refsToDelete.add(it.reference) }
             db.collection("duel_battles").whereArrayContains("participantIds", uid).get().await().documents
                 .filter { it.getString("hostId") == uid }
                 .forEach { refsToDelete.add(it.reference) }

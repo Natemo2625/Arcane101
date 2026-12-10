@@ -799,6 +799,18 @@ object WorldData {
                 EnemyGearDrop("hat_relic_helios", 20)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_obsidian_throne", 24))
+        ),
+        EnemyTemplate(
+            id = "training_dummy",
+            name = "Arcane Sparring Dummy",
+            school = MagicSchool.BALANCE,
+            rank = 1,
+            maxHp = 99999,
+            isBoss = false,
+            spellIds = listOf("scarab", "balance_blade"),
+            xpReward = 0,
+            goldReward = 0,
+            tcDropId = null
         )
     ).associateBy { it.id }
 
@@ -885,7 +897,7 @@ object WorldData {
             ),
             enemies = emptyList(),
             portals = listOf(
-                WorldPortal("portal_dorm_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, 13f, 0f, 2f)
+                WorldPortal("portal_dorm_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, 13f, 0f, 3.8f)
             ),
             wisps = emptyList()
         )
@@ -1087,7 +1099,7 @@ object WorldData {
                 WorldEnemySpawn("ss_boss_wyrm", enemyTemplates.getValue("void_dragon"), 0f, 20f, 0.8f)
             ),
             portals = listOf(
-                WorldPortal("portal_ss_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, -28f, -21f, -2f),
+                WorldPortal("portal_ss_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, 0f, -28f, -25.5f, -2f),
                 WorldPortal("portal_ss_glacier", "Frostvault Citadel", SpiralZone.GLACIER_SPIRE, -28f, 0f, 21f, 0f),
                 WorldPortal("portal_ss_canopy", "Emerald Canopy", SpiralZone.VERDANT_CANOPY, 28f, 0f, 0f, -21f)
             ),
@@ -1335,7 +1347,7 @@ object WorldData {
             ),
             portals = listOf(
                 WorldPortal("portal_an_thunder", "Stormcrest Isles", SpiralZone.THUNDER_ARCHIPELAGO, 0f, -28f, 21f, 0f),
-                WorldPortal("portal_an_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, -28f, 0f, 0f, 2f)
+                WorldPortal("portal_an_commons", "Starfall Plaza", SpiralZone.WIZARD_COMMONS, -28f, 0f, 0f, 3.8f)
             ),
             wisps = listOf(
                 WorldWisp("w_an1", -15f, -9f, true),

@@ -25,6 +25,7 @@ class SpiralWorldRenderer(
     private var lastFrameMs = startTimeMs
     private var viewportWidth = 1
     private var viewportHeight = 1
+    private var smoothedCamDist = 8.2f
     private val playerWorldPos = FloatArray(4)
     private val playerClipPos = FloatArray(4)
 
@@ -69,7 +70,7 @@ class SpiralWorldRenderer(
         when {
             state.previewMode -> renderCharacterPreview(elapsed)
             state.duelMode -> renderDuelArena(elapsed, dt)
-            else -> renderWorldExploration(elapsed)
+            else -> renderWorldExploration(elapsed, dt)
         }
     }
 
@@ -136,7 +137,7 @@ class SpiralWorldRenderer(
         state.projectedNameplates = emptyList()
     }
 
-    private fun renderWorldExploration(t: Float) {
+    private fun renderWorldExploration(t: Float, dt: Float) {
         val zone = state.zone
         val content = WorldData.getZoneContent(zone)
         val sky = zone.skyBottom
@@ -149,10 +150,26 @@ class SpiralWorldRenderer(
 
         val camRadYaw = Math.toRadians(state.cameraYaw.toDouble())
         val camRadPitch = Math.toRadians(state.cameraPitch.toDouble())
-        val dist = if (zone.isPrivateEstate) 7.4f else 8.2f
-        val horizDist = (dist * cos(camRadPitch)).toFloat()
-        val camX = state.playerX + (sin(camRadYaw) * horizDist).toFloat()
-        val camZ = state.playerZ + (cos(camRadYaw) * horizDist).toFloat()
+        val desiredDist = if (zone.isPrivateEstate) 7.4f else 8.2f
+        val dirX = sin(camRadYaw).toFloat()
+        val dirZ = cos(camRadYaw).toFloat()
+        val cosPitch = cos(camRadPitch).toFloat()
+        val safeDist = WorldCollision.clampCameraDistance(
+            zone = zone,
+            content = content,
+            targetX = state.playerX,
+            targetZ = state.playerZ,
+            camDirX = dirX,
+            camDirZ = dirZ,
+            cosPitch = cosPitch,
+            desiredDist = desiredDist
+        )
+        val lerpRate = (1f - kotlin.math.exp(-dt * 10f)).coerceIn(0.08f, 1f)
+        smoothedCamDist += (safeDist - smoothedCamDist) * lerpRate
+        val dist = smoothedCamDist.coerceIn(2.4f, desiredDist)
+        val horizDist = dist * cosPitch
+        val camX = state.playerX + dirX * horizDist
+        val camZ = state.playerZ + dirZ * horizDist
         val camY = (1.6f + (dist * sin(camRadPitch)).toFloat()).coerceAtLeast(1.8f)
 
         Matrix.setLookAtM(
@@ -216,7 +233,8 @@ class SpiralWorldRenderer(
                 equippedHatId = "hat_prof",
                 equippedRobeId = "robe_prof",
                 isNpc = true,
-                npcRoleHint = npc.role
+                npcRoleHint = npc.role,
+                npcId = npc.id
             )
             ctx.drawMesh(ctx.diamondMesh, npc.x, 2.52f + sin(t * 3f) * 0.08f, npc.z, 0.16f, 0.26f, 0.16f, rotY = t * 80f, r = 0.98f, g = 0.84f, b = 0.24f, emissive = 0.9f, mat = MaterialPreset.MAGIC_CRYSTAL)
             val dSq = (npc.x - state.playerX) * (npc.x - state.playerX) + (npc.z - state.playerZ) * (npc.z - state.playerZ)
@@ -304,10 +322,22 @@ class SpiralWorldRenderer(
             equippedRobeId = state.equippedRobeId,
             equippedWandId = state.equippedWandId,
             worldActionType = state.worldActionType,
-            worldActionProgress = worldActionProg
+            worldActionProgress = worldActionProg,
+            isSeated = state.isSeatedOnThrone
         )
         val petCheer = if (state.worldActionType == WorldActionAnim.VICTORY_CHEER) worldActionProg else 0f
-        HumanAvatar3D.drawCompanionPet(ctx, state.playerX, state.playerZ, state.playerYaw, state.equippedPetId, t, castReact = petCheer)
+        HumanAvatar3D.drawCompanionPet(
+            ctx = ctx,
+            playerX = state.playerX,
+            playerZ = state.playerZ,
+            playerYaw = state.playerYaw,
+            petId = state.equippedPetId,
+            t = t,
+            castReact = petCheer,
+            petXOverride = state.petX,
+            petZOverride = state.petZ,
+            petYawOverride = state.petYaw
+        )
         projectToScreen(state.playerX, 2.38f, state.playerZ)?.let { (sx, sy) ->
             framePlates.add(
                 ProjectedNameplate(
@@ -345,7 +375,14 @@ class SpiralWorldRenderer(
         ctx.setPlayerCutout(ndcX, ndcY, playerFwdDist, aspect, fwdX, fwdY, fwdZ)
 
         if (zone.isPrivateEstate) {
-            EstateAndScenery3D.drawPrivateEstateProps(ctx, state.equippedCastleId, state.placedFurnitureIds, t)
+            EstateAndScenery3D.drawPrivateEstateProps(
+                ctx = ctx,
+                castleId = state.equippedCastleId,
+                placedFurnitureIds = state.placedFurnitureIds,
+                t = t,
+                dousedBrazierSlots = state.dousedBrazierSlots,
+                buffPulse = state.estateBuffTimer
+            )
         } else {
             EnvironmentScenery3D.drawOutdoorProps(ctx, zone, t)
         }
@@ -460,7 +497,9 @@ class SpiralWorldRenderer(
                 )
             )
         }
-        val enemyCount = enemyList.size
+        val oppWizards = if (state.duelIsPvp) state.duelOpposingWizards else emptyList()
+        val isPvpRender = state.duelIsPvp && oppWizards.isNotEmpty()
+        val enemyCount = if (isPvpRender) oppWizards.size else enemyList.size
 
         fun wizardCoord(orderIdx: Int): Pair<Float, Float> {
             return when (count) {
@@ -504,7 +543,11 @@ class SpiralWorldRenderer(
         }
 
         fun enemyCoordForSlot(slotIndex: Int): Pair<Float, Float> {
-            val foundIdx = enemyList.indexOfFirst { it.slotIndex == slotIndex }
+            val foundIdx = if (isPvpRender) {
+                oppWizards.indexOfFirst { it.slotIndex == slotIndex }
+            } else {
+                enemyList.indexOfFirst { it.slotIndex == slotIndex }
+            }
             return if (foundIdx >= 0) enemyCoord(foundIdx) else enemyCoord(0)
         }
 
@@ -532,6 +575,8 @@ class SpiralWorldRenderer(
                 mat = MaterialPreset.MAGIC_CRYSTAL
             )
             val isCasting = state.duelAnimActive && state.duelAnimFromPlayer && wiz.slotIndex == state.duelAnimCasterSlot
+            val isWizardCasting = isCasting && !state.duelAnimFromPet
+            val isPetCasting = isCasting && state.duelAnimFromPet
             val isHit = state.duelAnimActive && !state.duelAnimFromPlayer &&
                 (state.duelAnimKind == SpellKind.AOE_DAMAGE || wiz.slotIndex == state.duelAnimTargetSlot)
             HumanAvatar3D.drawHumanWizard(
@@ -546,21 +591,31 @@ class SpiralWorldRenderer(
                 appearance = wiz.appearance,
                 scale = if (wiz.isAlive) 1.0f else 0.90f,
                 timeSec = t,
-                castPose = if (isCasting) casterPose else 0f,
+                castPose = if (isWizardCasting) casterPose else 0f,
                 hitRecoil = if (isHit) victimRecoil else 0f,
                 equippedHatId = wiz.equippedHatId,
                 equippedRobeId = wiz.equippedRobeId,
                 equippedWandId = wiz.equippedWandId,
-                castKind = if (isCasting) state.duelAnimKind else SpellKind.DAMAGE,
-                castFizzled = isCasting && state.duelAnimFizzled,
+                castKind = if (isWizardCasting) state.duelAnimKind else SpellKind.DAMAGE,
+                castFizzled = isWizardCasting && state.duelAnimFizzled,
                 isAlive = wiz.isAlive,
-                worldActionType = if (idx == 0) state.worldActionType else WorldActionAnim.NONE,
-                worldActionProgress = if (idx == 0) duelActionProg else 0f
+                worldActionType = when {
+                    isPetCasting -> WorldActionAnim.GREET_NPC
+                    idx == 0 -> state.worldActionType
+                    else -> WorldActionAnim.NONE
+                },
+                worldActionProgress = if (isPetCasting) casterPose else if (idx == 0) duelActionProg else 0f
             )
             HumanAvatar3D.drawCompanionPet(
-                ctx, wx, wz, wyaw, wiz.equippedPetId, t,
+                ctx = ctx,
+                playerX = wx,
+                playerZ = wz,
+                playerYaw = wyaw,
+                petId = wiz.equippedPetId,
+                t = t,
                 castReact = if (isCasting && !state.duelAnimFizzled) casterPose else 0f,
-                isAlive = wiz.isAlive
+                isAlive = wiz.isAlive,
+                isPetCasting = isPetCasting && !state.duelAnimFizzled
             )
             projectToScreen(wx, 2.38f, wz)?.let { (sx, sy) ->
                 duelPlates.add(
@@ -578,54 +633,125 @@ class SpiralWorldRenderer(
             }
         }
 
-        enemyList.forEachIndexed { idx, en ->
-            val (ex, ez) = enemyCoord(idx)
-            val eyaw = -ex * 9f
-            val ringScale = if (en.isBoss) 1.75f else 1.35f
-            ctx.drawMesh(
-                ctx.ringMesh,
-                ex, 0.06f, ez,
-                ringScale, 0.45f, ringScale,
-                rotY = -t * (38f + idx * 7f),
-                r = en.school.r, g = en.school.g, b = en.school.b,
-                emissive = if (en.isAlive) 0.75f else 0.22f,
-                mat = MaterialPreset.MAGIC_CRYSTAL
-            )
-            val isEnemyCasting = state.duelAnimActive && !state.duelAnimFromPlayer && en.slotIndex == state.duelAnimCasterSlot
-            val isEnemyHit = state.duelAnimActive && state.duelAnimFromPlayer &&
-                (state.duelAnimKind == SpellKind.AOE_DAMAGE || en.slotIndex == state.duelAnimTargetSlot)
-            val baseScale = if (en.isBoss) 1.28f else 1.04f
-            EnemyModels3D.drawEnemyModel(
-                ctx = ctx,
-                enemyId = en.enemyId,
-                school = en.school,
-                isBoss = en.isBoss,
-                x = ex,
-                z = ez,
-                yaw = eyaw,
-                t = t + idx * 0.6f,
-                scale = baseScale,
-                castPose = if (isEnemyCasting) casterPose else 0f,
-                hitRecoil = if (isEnemyHit) victimRecoil else 0f,
-                castKind = if (isEnemyCasting) state.duelAnimKind else SpellKind.DAMAGE,
-                castFizzled = isEnemyCasting && state.duelAnimFizzled,
-                isAlive = en.isAlive
-            )
-            if (en.isAlive) {
-                val enemyHeadY = if (en.isBoss) 2.95f else 2.40f
-                projectToScreen(ex, enemyHeadY, ez)?.let { (sx, sy) ->
-                    duelPlates.add(
-                        ProjectedNameplate(
-                            id = "duel_enemy_${en.slotIndex}",
-                            label = en.name,
-                            subLabel = if (en.isBoss) "Boss • Rk.${en.rank}" else "Rk.${en.rank}",
-                            screenX = sx,
-                            screenY = sy,
-                            school = en.school,
-                            isBoss = en.isBoss,
-                            kind = NameplateKind.ENEMY
+        if (isPvpRender) {
+            oppWizards.forEachIndexed { idx, opp ->
+                val (ex, ez) = enemyCoord(idx)
+                val eyaw = -ex * 9f
+                ctx.drawMesh(
+                    ctx.ringMesh,
+                    ex, 0.06f, ez,
+                    1.32f, 0.45f, 1.32f,
+                    rotY = -t * (38f + idx * 7f),
+                    r = opp.school.r, g = opp.school.g, b = opp.school.b,
+                    emissive = if (opp.isAlive) 0.78f else 0.22f,
+                    mat = MaterialPreset.MAGIC_CRYSTAL
+                )
+                val isOppCasting = state.duelAnimActive && !state.duelAnimFromPlayer && opp.slotIndex == state.duelAnimCasterSlot
+                val isOppWizCasting = isOppCasting && !state.duelAnimFromPet
+                val isOppPetCasting = isOppCasting && state.duelAnimFromPet
+                val isOppHit = state.duelAnimActive && state.duelAnimFromPlayer &&
+                    (state.duelAnimKind == SpellKind.AOE_DAMAGE || opp.slotIndex == state.duelAnimTargetSlot)
+                HumanAvatar3D.drawHumanWizard(
+                    ctx = ctx,
+                    x = ex,
+                    z = ez,
+                    yaw = eyaw,
+                    walkPhase = 0f,
+                    walkBlend = 0f,
+                    idleBob = if (opp.isAlive) sin(t * 2.5f + idx * 0.9f) * 0.02f else -0.02f,
+                    school = opp.school,
+                    appearance = opp.appearance,
+                    scale = if (opp.isAlive) 1.0f else 0.90f,
+                    timeSec = t,
+                    castPose = if (isOppWizCasting) casterPose else 0f,
+                    hitRecoil = if (isOppHit) victimRecoil else 0f,
+                    equippedHatId = opp.equippedHatId,
+                    equippedRobeId = opp.equippedRobeId,
+                    equippedWandId = opp.equippedWandId,
+                    castKind = if (isOppWizCasting) state.duelAnimKind else SpellKind.DAMAGE,
+                    castFizzled = isOppWizCasting && state.duelAnimFizzled,
+                    isAlive = opp.isAlive,
+                    worldActionType = if (isOppPetCasting) WorldActionAnim.GREET_NPC else WorldActionAnim.NONE,
+                    worldActionProgress = if (isOppPetCasting) casterPose else 0f
+                )
+                HumanAvatar3D.drawCompanionPet(
+                    ctx = ctx,
+                    playerX = ex,
+                    playerZ = ez,
+                    playerYaw = eyaw,
+                    petId = opp.equippedPetId,
+                    t = t,
+                    castReact = if (isOppCasting && !state.duelAnimFizzled) casterPose else 0f,
+                    isAlive = opp.isAlive,
+                    isPetCasting = isOppPetCasting && !state.duelAnimFizzled
+                )
+                if (opp.isAlive) {
+                    projectToScreen(ex, 2.38f, ez)?.let { (sx, sy) ->
+                        duelPlates.add(
+                            ProjectedNameplate(
+                                id = "duel_opp_${opp.slotIndex}",
+                                label = opp.wizardName,
+                                subLabel = "${opp.school.displayName} • Rival",
+                                screenX = sx,
+                                screenY = sy,
+                                school = opp.school,
+                                isBoss = false,
+                                kind = NameplateKind.ENEMY
+                            )
                         )
-                    )
+                    }
+                }
+            }
+        } else {
+            enemyList.forEachIndexed { idx, en ->
+                val (ex, ez) = enemyCoord(idx)
+                val eyaw = -ex * 9f
+                val ringScale = if (en.isBoss) 1.75f else 1.35f
+                ctx.drawMesh(
+                    ctx.ringMesh,
+                    ex, 0.06f, ez,
+                    ringScale, 0.45f, ringScale,
+                    rotY = -t * (38f + idx * 7f),
+                    r = en.school.r, g = en.school.g, b = en.school.b,
+                    emissive = if (en.isAlive) 0.75f else 0.22f,
+                    mat = MaterialPreset.MAGIC_CRYSTAL
+                )
+                val isEnemyCasting = state.duelAnimActive && !state.duelAnimFromPlayer && en.slotIndex == state.duelAnimCasterSlot
+                val isEnemyHit = state.duelAnimActive && state.duelAnimFromPlayer &&
+                    (state.duelAnimKind == SpellKind.AOE_DAMAGE || en.slotIndex == state.duelAnimTargetSlot)
+                val baseScale = if (en.isBoss) 1.28f else 1.04f
+                EnemyModels3D.drawEnemyModel(
+                    ctx = ctx,
+                    enemyId = en.enemyId,
+                    school = en.school,
+                    isBoss = en.isBoss,
+                    x = ex,
+                    z = ez,
+                    yaw = eyaw,
+                    t = t + idx * 0.6f,
+                    scale = baseScale,
+                    castPose = if (isEnemyCasting) casterPose else 0f,
+                    hitRecoil = if (isEnemyHit) victimRecoil else 0f,
+                    castKind = if (isEnemyCasting) state.duelAnimKind else SpellKind.DAMAGE,
+                    castFizzled = isEnemyCasting && state.duelAnimFizzled,
+                    isAlive = en.isAlive
+                )
+                if (en.isAlive) {
+                    val enemyHeadY = if (en.isBoss) 2.95f else 2.40f
+                    projectToScreen(ex, enemyHeadY, ez)?.let { (sx, sy) ->
+                        duelPlates.add(
+                            ProjectedNameplate(
+                                id = "duel_enemy_${en.slotIndex}",
+                                label = en.name,
+                                subLabel = if (en.isBoss) "Boss • Rk.${en.rank}" else "Rk.${en.rank}",
+                                screenX = sx,
+                                screenY = sy,
+                                school = en.school,
+                                isBoss = en.isBoss,
+                                kind = NameplateKind.ENEMY
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -636,13 +762,25 @@ class SpiralWorldRenderer(
             val (tWizX, tWizZ) = coordForSlot(state.duelAnimTargetSlot)
             val (cEnX, cEnZ) = enemyCoordForSlot(state.duelAnimCasterSlot)
             val (tEnX, tEnZ) = enemyCoordForSlot(state.duelAnimTargetSlot)
-            val casterPos = if (state.duelAnimFromPlayer) cWizX to cWizZ else cEnX to cEnZ
+            val casterPos = if (state.duelAnimFromPlayer) {
+                if (state.duelAnimFromPet) {
+                    HumanAvatar3D.companionPetWorldPos(cWizX, cWizZ, 180f - cWizX * 9f)
+                } else {
+                    cWizX to cWizZ
+                }
+            } else {
+                if (isPvpRender && state.duelAnimFromPet) {
+                    HumanAvatar3D.companionPetWorldPos(cEnX, cEnZ, -cEnX * 9f)
+                } else {
+                    cEnX to cEnZ
+                }
+            }
             val oppPos = if (state.duelAnimFromPlayer) {
                 if (state.duelAnimKind == SpellKind.AOE_DAMAGE && enemyCount > 1) 0f to -3.28f else tEnX to tEnZ
             } else {
                 tWizX to tWizZ
             }
-            val selfTargetPos = if (state.duelAnimFromPlayer) tWizX to tWizZ else cEnX to cEnZ
+            val selfTargetPos = if (state.duelAnimFromPlayer) tWizX to tWizZ else tEnX to tEnZ
             val targetPos = if (state.duelAnimKind in listOf(SpellKind.HEAL, SpellKind.HOT, SpellKind.BLADE, SpellKind.SHIELD)) {
                 selfTargetPos
             } else {
@@ -652,8 +790,13 @@ class SpiralWorldRenderer(
                 state.duelAnimKind in listOf(SpellKind.HEAL, SpellKind.HOT, SpellKind.BLADE, SpellKind.SHIELD) ->
                     listOf(selfTargetPos)
                 state.duelAnimFromPlayer && state.duelAnimKind == SpellKind.AOE_DAMAGE ->
-                    enemyList.mapIndexedNotNull { idx, en -> if (en.isAlive) enemyCoord(idx) else null }
-                        .ifEmpty { listOf(targetPos) }
+                    if (isPvpRender) {
+                        oppWizards.mapIndexedNotNull { idx, opp -> if (opp.isAlive) enemyCoord(idx) else null }
+                            .ifEmpty { listOf(targetPos) }
+                    } else {
+                        enemyList.mapIndexedNotNull { idx, en -> if (en.isAlive) enemyCoord(idx) else null }
+                            .ifEmpty { listOf(targetPos) }
+                    }
                 !state.duelAnimFromPlayer && state.duelAnimKind == SpellKind.AOE_DAMAGE ->
                     wizards.mapIndexedNotNull { idx, wiz -> if (wiz.isAlive) wizardCoord(idx) else null }
                         .ifEmpty { listOf(targetPos) }

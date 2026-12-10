@@ -7,6 +7,7 @@ import com.example.data.SocialRepository
 import com.example.model.BazaarOffer
 import com.example.model.CommonsMessage
 import com.example.model.Friendship
+import com.example.model.PetHatchSession
 import com.example.model.PublicWizard
 import com.example.model.TradeSession
 import com.example.model.WizardSave
@@ -88,6 +89,12 @@ class SocialViewModel(
     val trades: StateFlow<UiState<List<TradeSession>>> =
         repository.observeTrades(currentUserId).toUiStateFlow("trades")
 
+    val petHatchSessions: StateFlow<UiState<List<PetHatchSession>>> =
+        repository.observePetHatchSessions(currentUserId).toUiStateFlow("pet hatches")
+
+    private val settlingTradeIds = mutableSetOf<String>()
+    private val claimingHatchIds = mutableSetOf<String>()
+
     private val _feedback = MutableStateFlow<String?>(null)
     val feedback: StateFlow<String?> = _feedback.asStateFlow()
 
@@ -160,10 +167,11 @@ class SocialViewModel(
         partner: PublicWizard,
         cards: List<String>,
         gold: Long,
+        gearIds: List<String> = emptyList(),
         onStarted: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
-            repository.startLiveTrade(initiator, partner, cards, gold)
+            repository.startLiveTrade(initiator, partner, cards, gold, gearIds)
                 .onSuccess { id ->
                     _feedback.value = "Trade window opened with ${partner.wizardName}!"
                     onStarted(id)
@@ -172,9 +180,15 @@ class SocialViewModel(
         }
     }
 
-    fun updateTradeOffer(trade: TradeSession, cards: List<String>, gold: Long) {
+    fun updateTradeOffer(
+        me: WizardSave,
+        trade: TradeSession,
+        cards: List<String>,
+        gold: Long,
+        gearIds: List<String> = emptyList()
+    ) {
         viewModelScope.launch {
-            repository.updateLiveTradeOffer(trade, cards, gold)
+            repository.updateLiveTradeOffer(me, trade, cards, gold, gearIds)
                 .onSuccess { _feedback.value = "Offer updated." }
                 .onFailure { _feedback.value = it.localizedMessage ?: "Offer update failed." }
         }
@@ -184,9 +198,31 @@ class SocialViewModel(
         viewModelScope.launch {
             repository.acceptLiveTrade(me, trade)
                 .onSuccess { completed ->
-                    _feedback.value = if (completed) "Trade completed! Items exchanged." else "Offer locked! Waiting for partner."
+                    _feedback.value = if (completed) "Trade completed! Items & gear exchanged." else "Offer locked! Waiting for partner."
                 }
                 .onFailure { _feedback.value = it.localizedMessage ?: "Accept failed." }
+        }
+    }
+
+    fun claimCompletedTradeIfNeeded(me: WizardSave, trade: TradeSession) {
+        if (trade.status != "completed") return
+        if (trade.appliedByIds.contains(me.userId)) return
+        if (!settlingTradeIds.add(trade.id)) return
+        viewModelScope.launch {
+            try {
+                repository.claimCompletedTrade(me, trade)
+                    .onSuccess { applied ->
+                        if (applied) {
+                            _feedback.value = "Received traded items & gear from ${if (trade.initiatorId == me.userId) trade.partnerName else trade.initiatorName}!"
+                        }
+                    }
+                    .onFailure {
+                        settlingTradeIds.remove(trade.id)
+                    }
+            } catch (e: CancellationException) {
+                settlingTradeIds.remove(trade.id)
+                throw e
+            }
         }
     }
 
@@ -195,6 +231,91 @@ class SocialViewModel(
             repository.cancelLiveTrade(tradeId)
                 .onSuccess { _feedback.value = "Trade cancelled." }
                 .onFailure { _feedback.value = it.localizedMessage ?: "Cancel failed." }
+        }
+    }
+
+    fun startPetHatch(
+        initiator: WizardSave,
+        partner: PublicWizard,
+        myPetId: String,
+        mayCastSpellId: String,
+        willCastSpellId: String,
+        statModType: String,
+        onStarted: (String) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.startPetHatchSession(
+                initiator = initiator,
+                partner = partner,
+                myPetId = myPetId,
+                mayCastSpellId = mayCastSpellId,
+                willCastSpellId = willCastSpellId,
+                statModType = statModType
+            ).onSuccess { id ->
+                _feedback.value = "Pet Hatchery opened with ${partner.wizardName} (any level allowed)!"
+                onStarted(id)
+            }.onFailure {
+                _feedback.value = it.localizedMessage ?: "Could not open Pet Hatchery."
+            }
+        }
+    }
+
+    fun updatePetHatch(
+        me: WizardSave,
+        session: PetHatchSession,
+        myPetId: String,
+        mayCastSpellId: String,
+        willCastSpellId: String,
+        statModType: String
+    ) {
+        viewModelScope.launch {
+            repository.updatePetHatchSession(me, session, myPetId, mayCastSpellId, willCastSpellId, statModType)
+                .onSuccess { _feedback.value = "Hatchery inheritance updated." }
+                .onFailure { _feedback.value = it.localizedMessage ?: "Update failed." }
+        }
+    }
+
+    fun acceptPetHatch(me: WizardSave, session: PetHatchSession) {
+        viewModelScope.launch {
+            repository.acceptPetHatchSession(me, session)
+                .onSuccess { completed ->
+                    _feedback.value = if (completed) {
+                        "Egg hatched! Claiming inherited talents & stat boon..."
+                    } else {
+                        "Hatchery locked! Waiting for friend to accept."
+                    }
+                }
+                .onFailure { _feedback.value = it.localizedMessage ?: "Accept failed." }
+        }
+    }
+
+    fun claimCompletedPetHatchIfNeeded(me: WizardSave, session: PetHatchSession) {
+        if (session.status != "completed") return
+        if (session.claimedByIds.contains(me.userId)) return
+        if (!claimingHatchIds.add(session.id)) return
+        viewModelScope.launch {
+            try {
+                repository.claimCompletedPetHatch(me, session)
+                    .onSuccess { trait ->
+                        if (trait != null) {
+                            _feedback.value = "Pet hatched! Inherited ${trait.mayCastLabel}, ${trait.willCastLabel}, +${trait.statBonusValue} ${trait.statBonusType}."
+                        }
+                    }
+                    .onFailure {
+                        claimingHatchIds.remove(session.id)
+                    }
+            } catch (e: CancellationException) {
+                claimingHatchIds.remove(session.id)
+                throw e
+            }
+        }
+    }
+
+    fun cancelPetHatch(hatchId: String) {
+        viewModelScope.launch {
+            repository.cancelPetHatchSession(hatchId)
+                .onSuccess { _feedback.value = "Pet Hatchery closed." }
+                .onFailure { _feedback.value = it.localizedMessage ?: "Close failed." }
         }
     }
 

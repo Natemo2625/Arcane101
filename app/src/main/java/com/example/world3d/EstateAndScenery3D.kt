@@ -9,7 +9,7 @@ import kotlin.math.sin
 
 object EstateAndScenery3D {
 
-    private val estateSlots: List<Pair<Float, Float>> = listOf(
+    internal val estateSlots: List<Pair<Float, Float>> = listOf(
         -5.8f to -5.2f,
         5.8f to -5.2f,
         -7.2f to 0.0f,
@@ -58,7 +58,9 @@ object EstateAndScenery3D {
         ctx: WorldRenderContext,
         castleId: String,
         placedFurnitureIds: List<String>,
-        t: Float
+        t: Float,
+        dousedBrazierSlots: Set<Int> = emptySet(),
+        buffPulse: Float = 0f
     ) {
         val castle = SpellCatalog.getCastle(castleId)
         val wl = castle.wallColor
@@ -87,11 +89,28 @@ object EstateAndScenery3D {
         ctx.drawMesh(ctx.torusMesh, 0f, 5.45f, 0f, 2.4f, 0.75f, 2.4f, rotY = t * 24f, r = 0.96f, g = 0.80f, b = 0.28f, emissive = 0.35f, mat = MaterialPreset.METAL_GOLD)
         ctx.drawMesh(ctx.diamondMesh, 0f, 5.45f + sin(t * 2f) * 0.12f, 0f, 0.42f, 0.68f, 0.42f, rotY = -t * 50f, r = ac.first, g = ac.second, b = ac.third, emissive = 0.9f, mat = MaterialPreset.MAGIC_CRYSTAL)
 
+        // Castle 4v4 PvP Dueling Sigil at (0f, -4.0f)
+        ctx.drawMesh(ctx.groundDiscMesh, 0f, 0.048f, -4.0f, 1.82f, 0.05f, 1.82f, r = 0.15f, g = 0.14f, b = 0.25f, mat = MaterialPreset.MARBLE)
+        ctx.drawMesh(ctx.ringMesh, 0f, 0.072f, -4.0f, 1.72f, 0.45f, 1.72f, rotY = t * 28f, r = 0.98f, g = 0.78f, b = 0.24f, emissive = 0.72f, mat = MaterialPreset.MAGIC_CRYSTAL)
+        ctx.drawMesh(ctx.ringMesh, 0f, 0.082f, -4.0f, 1.20f, 0.45f, 1.20f, rotY = -t * 42f, r = 0.22f, g = 0.88f, b = 1.0f, emissive = 0.75f, mat = MaterialPreset.MAGIC_CRYSTAL)
+        val sigilBob = sin(t * 3.0f) * 0.08f
+        ctx.drawMesh(ctx.diamondMesh, -0.26f, 1.18f + sigilBob, -4.0f, 0.16f, 0.32f, 0.16f, rotY = t * 70f, rotZ = 24f, r = 0.98f, g = 0.76f, b = 0.22f, emissive = 0.88f, mat = MaterialPreset.MAGIC_CRYSTAL)
+        ctx.drawMesh(ctx.diamondMesh, 0.26f, 1.18f - sigilBob, -4.0f, 0.16f, 0.32f, 0.16f, rotY = -t * 70f, rotZ = -24f, r = 0.25f, g = 0.86f, b = 1.0f, emissive = 0.88f, mat = MaterialPreset.MAGIC_CRYSTAL)
+
         // Placed furniture around gallery
         for ((index, furnId) in placedFurnitureIds.take(estateSlots.size).withIndex()) {
             val furn = SpellCatalog.getFurniture(furnId)
             val (fx, fz) = estateSlots[index]
-            drawFurniturePiece(ctx, furn, fx, fz, t, index)
+            drawFurniturePiece(
+                ctx = ctx,
+                item = furn,
+                x = fx,
+                z = fz,
+                t = t,
+                slotIdx = index,
+                brazierLit = index !in dousedBrazierSlots,
+                buffPulse = buffPulse
+            )
         }
     }
 
@@ -101,11 +120,14 @@ object EstateAndScenery3D {
         x: Float,
         z: Float,
         t: Float,
-        slotIdx: Int
+        slotIdx: Int,
+        brazierLit: Boolean = true,
+        buffPulse: Float = 0f
     ) {
         val p = item.primaryRgb
         val a = item.accentRgb
         val faceYaw = Math.toDegrees(kotlin.math.atan2(-x.toDouble(), -z.toDouble())).toFloat()
+        val pulseBoost = if (buffPulse > 0f) sin(t * 10f) * 0.2f + 0.35f else 0f
 
         when (item.shape) {
             FurnitureShape.RUG -> {
@@ -139,14 +161,18 @@ object EstateAndScenery3D {
                 for (lx in listOf(-0.68f, 0.68f)) {
                     ctx.drawLocal(ctx.columnMesh, x, 0.44f, z, faceYaw, 1f, lx, 0f, 0f, 0.12f, 0.88f, 0.12f, r = p.first * 0.8f, g = p.second * 0.8f, b = p.third * 0.8f, mat = MaterialPreset.WOOD_POLISHED)
                 }
-                ctx.drawLocal(ctx.diamondMesh, x, 1.24f, z, t * 65f, 1f, -0.35f, 0f, 0f, 0.15f, 0.26f, 0.15f, r = a.first, g = a.second, b = a.third, emissive = 0.85f, mat = MaterialPreset.MAGIC_CRYSTAL)
-                ctx.drawLocal(ctx.sphereMesh, x, 1.18f, z, faceYaw, 1f, 0.35f, 0f, 0f, 0.18f, 0.22f, 0.18f, r = 0.45f, g = 0.85f, b = 1.0f, emissive = 0.72f, mat = MaterialPreset.WATER)
+                ctx.drawLocal(ctx.diamondMesh, x, 1.24f + pulseBoost * 0.18f, z, t * (65f + pulseBoost * 160f), 1f, -0.35f, 0f, 0f, 0.15f, 0.26f, 0.15f, r = a.first, g = a.second, b = a.third, emissive = (0.85f + pulseBoost).coerceAtMost(1f), mat = MaterialPreset.MAGIC_CRYSTAL)
+                ctx.drawLocal(ctx.sphereMesh, x, 1.18f, z, faceYaw, 1f, 0.35f, 0f, 0f, 0.18f, 0.22f, 0.18f, r = 0.45f, g = 0.85f, b = 1.0f, emissive = (0.72f + pulseBoost).coerceAtMost(1f), mat = MaterialPreset.WATER)
             }
             FurnitureShape.BRAZIER -> {
                 ctx.drawGroundShadow(x, z, 0.68f, 0.28f)
                 ctx.drawLocal(ctx.columnMesh, x, 0.55f, z, faceYaw, 1f, 0f, 0f, 0f, 0.38f, 1.1f, 0.38f, r = p.first, g = p.second, b = p.third, mat = MaterialPreset.METAL_BRASS)
                 ctx.drawLocal(ctx.torusMesh, x, 1.15f, z, faceYaw, 1f, 0f, 0f, 0f, 0.58f, 0.45f, 0.58f, r = p.first * 1.15f, g = p.second * 1.15f, b = p.third * 1.15f, mat = MaterialPreset.METAL_GOLD)
-                ctx.drawLocal(ctx.diamondMesh, x, 1.56f + sin(t * 5f + slotIdx) * 0.08f, z, t * 90f, 1f, 0f, 0f, 0f, 0.30f, 0.46f, 0.30f, r = a.first, g = a.second, b = a.third, emissive = 0.95f, mat = MaterialPreset.LAVA)
+                if (brazierLit) {
+                    ctx.drawLocal(ctx.diamondMesh, x, 1.56f + sin(t * 5f + slotIdx) * 0.08f, z, t * 90f, 1f, 0f, 0f, 0f, 0.30f, 0.46f, 0.30f, r = a.first, g = a.second, b = a.third, emissive = 0.95f, mat = MaterialPreset.LAVA)
+                } else {
+                    ctx.drawLocal(ctx.sphereMesh, x, 1.24f, z, faceYaw, 1f, 0f, 0f, 0f, 0.18f, 0.08f, 0.18f, r = 0.22f, g = 0.18f, b = 0.18f, emissive = 0.08f, mat = MaterialPreset.STONE)
+                }
             }
             FurnitureShape.THRONE -> {
                 ctx.drawGroundShadow(x, z, 0.88f, 0.28f)
@@ -160,7 +186,10 @@ object EstateAndScenery3D {
                 ctx.drawLocal(ctx.groundDiscMesh, x, 0.28f, z, faceYaw, 1f, 0f, 0f, 0f, 1.35f, 0.56f, 1.35f, r = p.first, g = p.second, b = p.third, mat = MaterialPreset.MARBLE)
                 ctx.drawLocal(ctx.torusMesh, x, 0.58f, z, faceYaw, 1f, 0f, 0f, 0f, 1.38f, 0.42f, 1.38f, r = p.first * 1.05f, g = p.second * 1.05f, b = p.third * 1.05f, mat = MaterialPreset.MARBLE)
                 ctx.drawLocal(ctx.columnMesh, x, 0.88f, z, faceYaw, 1f, 0f, 0f, 0f, 0.28f, 1.15f, 0.28f, r = p.first * 0.9f, g = p.second * 0.9f, b = p.third * 0.9f, mat = MaterialPreset.MARBLE)
-                ctx.drawLocal(ctx.groundDiscMesh, x, 0.58f, z, faceYaw, 1f, 0f, 0f, 0f, 1.18f, 0.08f, 1.18f, r = a.first, g = a.second, b = a.third, emissive = 0.48f, mat = MaterialPreset.WATER)
+                ctx.drawLocal(ctx.groundDiscMesh, x, 0.58f, z, faceYaw, 1f, 0f, 0f, 0f, 1.18f, 0.08f, 1.18f, r = a.first, g = a.second, b = a.third, emissive = (0.48f + pulseBoost).coerceAtMost(1f), mat = MaterialPreset.WATER)
+                if (buffPulse > 0f) {
+                    ctx.drawLocal(ctx.ringMesh, x, 1.15f + (1.6f - buffPulse) * 0.55f, z, t * 140f, 1f, 0f, 0f, 0f, 1.45f, 0.42f, 1.45f, r = 0.35f, g = 0.92f, b = 1.0f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                }
             }
             FurnitureShape.STATUE -> {
                 ctx.drawGroundShadow(x, z, 0.82f, 0.28f)
@@ -179,6 +208,18 @@ object EstateAndScenery3D {
                 ctx.drawLocal(ctx.sphereMesh, x, 1.55f, z, t * 40f, 1f, 0f, 0f, 0f, 0.30f, 0.30f, 0.30f, r = 1.0f, g = 0.86f, b = 0.28f, emissive = 0.9f, mat = MaterialPreset.MAGIC_CRYSTAL)
                 ctx.drawLocal(ctx.torusMesh, x, 1.55f, z, t * 65f, 1f, 0f, 0f, 0f, 0.85f, 0.85f, 0.85f, rotX = 28f, r = p.first, g = p.second, b = p.third, emissive = 0.55f, mat = MaterialPreset.METAL_GOLD)
                 ctx.drawLocal(ctx.torusMesh, x, 1.55f, z, -t * 85f, 1f, 0f, 0f, 0f, 0.65f, 0.65f, 0.65f, rotX = -42f, r = a.first, g = a.second, b = a.third, emissive = 0.65f, mat = MaterialPreset.METAL_STEEL)
+            }
+            FurnitureShape.TRAINING_DUMMY -> {
+                val sway = sin(t * 2.1f + slotIdx) * 2.5f
+                ctx.drawGroundShadow(x, z, 0.72f, 0.28f)
+                ctx.drawLocal(ctx.groundDiscMesh, x, 0.06f, z, faceYaw, 1f, 0f, 0f, 0f, 0.56f, 0.12f, 0.56f, r = 0.42f, g = 0.28f, b = 0.16f, mat = MaterialPreset.WOOD_POLISHED)
+                ctx.drawLocal(ctx.columnMesh, x, 0.72f, z, faceYaw, 1f, 0f, 0f, 0f, 0.13f, 1.38f, 0.13f, r = 0.48f, g = 0.32f, b = 0.18f, mat = MaterialPreset.WOOD_BARK)
+                ctx.drawLocal(ctx.boxMesh, x, 1.38f, z, faceYaw, 1f, 0f, 0f, 0f, 0.96f, 0.14f, 0.14f, rotZ = sway, r = 0.52f, g = 0.36f, b = 0.20f, mat = MaterialPreset.WOOD_POLISHED)
+                ctx.drawLocal(ctx.torsoMesh, x, 1.18f, z, faceYaw, 1f, 0f, 0f, 0f, 0.30f, 0.64f, 0.25f, rotZ = sway, r = 0.84f, g = 0.68f, b = 0.38f, mat = MaterialPreset.CLOTH)
+                ctx.drawLocal(ctx.ringMesh, x, 1.22f, z, faceYaw, 1f, 0f, 0f, 0.22f, 0.24f, 0.24f, 0.24f, rotX = 90f, r = 0.92f, g = 0.24f, b = 0.18f, emissive = 0.35f, mat = MaterialPreset.METAL_GOLD)
+                ctx.drawLocal(ctx.sphereMesh, x, 1.22f, z, faceYaw, 1f, 0f, 0f, 0.24f, 0.07f, 0.07f, 0.04f, r = 1.0f, g = 0.84f, b = 0.22f, emissive = 0.55f, mat = MaterialPreset.METAL_GOLD)
+                ctx.drawLocal(ctx.headMesh, x, 1.66f, z, faceYaw, 1f, 0f, 0f, 0f, 0.20f, 0.24f, 0.20f, rotZ = sway, r = 0.86f, g = 0.72f, b = 0.44f, mat = MaterialPreset.CLOTH)
+                ctx.drawLocal(ctx.bladeMesh, x, 1.42f, z, faceYaw, 1f, 0.48f, 0f, 0.12f, 0.06f, 0.62f, 0.09f, rotX = 48f, r = 0.62f, g = 0.44f, b = 0.24f, mat = MaterialPreset.WOOD_POLISHED)
             }
         }
     }

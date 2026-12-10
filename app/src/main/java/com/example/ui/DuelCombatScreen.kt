@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SkipNext
@@ -82,6 +83,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.combat.CombatantState
 import com.example.combat.DuelPhase
 import com.example.combat.DuelState
+import com.example.combat.WillCastSlotState
 import com.example.model.GearItem
 import com.example.model.GearRarity
 import com.example.model.SpellCatalog
@@ -103,10 +105,12 @@ fun DuelCombatScreen(
     worldState: WorldGameState,
     onSelectCard: (Int) -> Unit,
     onTargetEnemy: (Int) -> Unit,
+    onUseWillCast: (String, Int) -> Unit = { _, _ -> },
     onToggleDiscard: () -> Unit,
     onDrawTreasureCard: () -> Unit,
     onPassTurn: () -> Unit,
     onForceResolveRound: () -> Unit = {},
+    onAdvanceGauntletRoom: () -> Unit = {},
     onEquipGear: (GearItem) -> Unit,
     onExitDuel: (Boolean) -> Unit
 ) {
@@ -118,9 +122,16 @@ fun DuelCombatScreen(
     var sidePopupVisible by remember { mutableStateOf(false) }
     var joinLogPopupVisible by remember { mutableStateOf(false) }
     var joinLogText by remember { mutableStateOf<String?>(null) }
+    var selectedWillCastId by remember { mutableStateOf<String?>(null) }
     var nameplates by remember { mutableStateOf<List<ProjectedNameplate>>(emptyList()) }
     val latestFx = duel.lastFx
     val topLog = duel.combatLog.firstOrNull()
+
+    LaunchedEffect(duel.selectedHandIndex, duel.phase) {
+        if (duel.selectedHandIndex != null || duel.phase != DuelPhase.PLANNING) {
+            selectedWillCastId = null
+        }
+    }
 
     LaunchedEffect(worldState) {
         while (true) {
@@ -266,7 +277,9 @@ fun DuelCombatScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                 ) {
                     itemsIndexed(duel.enemies) { idx, enemy ->
-                        val targetHighlight = enemy.isAlive && duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING
+                        val targetHighlight = enemy.isAlive &&
+                            duel.phase == DuelPhase.PLANNING &&
+                            (duel.selectedHandIndex != null || selectedWillCastId != null)
                         val isEnemyFlashing = enemyTargetImpact && latestFx != null && latestFx.fromPlayer && !latestFx.isHeal &&
                             (latestFx.spellKind == SpellKind.AOE_DAMAGE || idx == latestFx.targetSlot)
                         CombatantPlate(
@@ -274,7 +287,17 @@ fun DuelCombatScreen(
                             isTargetedHighlight = targetHighlight,
                             isHitFlashing = isEnemyFlashing,
                             compact = true,
-                            onClick = { if (targetHighlight) onTargetEnemy(idx) },
+                            onClick = {
+                                if (targetHighlight) {
+                                    val wcId = selectedWillCastId
+                                    if (wcId != null) {
+                                        selectedWillCastId = null
+                                        onUseWillCast(wcId, idx)
+                                    } else {
+                                        onTargetEnemy(idx)
+                                    }
+                                }
+                            },
                             modifier = Modifier
                                 .widthIn(
                                     min = 122.dp,
@@ -301,6 +324,82 @@ fun DuelCombatScreen(
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Text("Flee", fontSize = 11.sp)
+                }
+            }
+
+            if (duel.isTrainingDummy) {
+                val roundsElapsed = duel.round.coerceAtLeast(1)
+                val dpr = duel.totalDamageDealt / roundsElapsed
+                val procPct = if (duel.mayCastRolls > 0) (duel.mayCastProcs * 100) / duel.mayCastRolls else 0
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                    border = BorderStroke(1.2.dp, AstralGold.copy(alpha = 0.8f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("training_dummy_dps_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "SPARRING DPS METER • Total ${duel.totalDamageDealt} Dmg • DPR $dpr/rd • Peak ${duel.peakHitDamage}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AstralGold
+                            )
+                            Text(
+                                text = "May-Cast Procs: ${duel.mayCastProcs}/${duel.mayCastRolls} ($procPct%) • Dummy auto-resets HP",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ManaCyan
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onExitDuel(false) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .testTag("end_sparring_button")
+                        ) {
+                            Text("End Sparring", style = MaterialTheme.typography.labelSmall, color = AstralGold)
+                        }
+                    }
+                }
+            } else if (duel.gauntletId.isNotBlank()) {
+                val gauntletTitle = SpellCatalog.getGauntlet(duel.gauntletId)?.title ?: "Dungeon Gauntlet"
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, AstralGold.copy(alpha = 0.75f)),
+                    modifier = Modifier.testTag("gauntlet_stage_banner")
+                ) {
+                    Text(
+                        text = "$gauntletTitle • Chamber ${duel.gauntletStage}/${duel.gauntletTotalStages}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = AstralGold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            } else if (duel.isPvp) {
+                val allyTeamLabel = if (duel.myTeamIndex == 0) "Team Alpha" else "Team Omega"
+                val oppTeamLabel = if (duel.myTeamIndex == 0) "Team Omega" else "Team Alpha"
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, ManaCyan.copy(alpha = 0.75f)),
+                    modifier = Modifier.testTag("castle_pvp_banner")
+                ) {
+                    Text(
+                        text = "CASTLE 4v4 PVP • $allyTeamLabel (${duel.teammates.size}/4) vs $oppTeamLabel (${duel.opposingWizards.size.coerceAtLeast(duel.enemies.size)}/4)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ManaCyan,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
                 }
             }
 
@@ -421,12 +520,17 @@ fun DuelCombatScreen(
                             }
                         }
                     }
-                } else if (duel.phase == DuelPhase.PLANNING && (duel.discardMode || selectedIdx != null)) {
-                    val prompt = if (duel.discardMode) {
-                        "Discard Mode: Tap any card to discard it."
-                    } else {
-                        val card = duel.hand.getOrNull(selectedIdx!!)
-                        "Selected ${card?.name}. Tap card again or tap Enemy to cast!"
+                } else if (duel.phase == DuelPhase.PLANNING && (duel.discardMode || selectedIdx != null || selectedWillCastId != null)) {
+                    val prompt = when {
+                        duel.discardMode -> "Discard Mode: Tap any card to discard it."
+                        selectedWillCastId != null -> {
+                            val wc = duel.willCastSlots.firstOrNull { it.id == selectedWillCastId }
+                            "Will-Cast ${wc?.label ?: "Ability"}: Tap an Enemy target or tap badge again!"
+                        }
+                        else -> {
+                            val card = duel.hand.getOrNull(selectedIdx!!)
+                            "Selected ${card?.name}. Tap card again or tap Enemy to cast!"
+                        }
                     }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -442,30 +546,69 @@ fun DuelCombatScreen(
                 }
             }
 
-            // BOTTOM LANDSCAPE ROW: Player Status & Controls (left) + 7-Card Hand (right)
-            Row(
+            // BOTTOM AREA: Optional Pet / Gear Will-Cast Bar + Player Controls + 7-Card Hand
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Bottom
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Column(
-                    modifier = Modifier.widthIn(min = 240.dp, max = 300.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                if (duel.phase == DuelPhase.PLANNING && duel.willCastSlots.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(duel.willCastSlots) { idx, wcSlot ->
+                            WillCastAbilityChip(
+                                slot = wcSlot,
+                                selected = selectedWillCastId == wcSlot.id,
+                                enabled = wcSlot.isReady,
+                                onClick = {
+                                    val livingIndices = duel.enemies.mapIndexedNotNull { eIdx, e -> if (e.isAlive) eIdx else null }
+                                    val isTargetedAttack = wcSlot.spell.kind in listOf(
+                                        SpellKind.DAMAGE, SpellKind.DOT, SpellKind.DRAIN, SpellKind.TRAP, SpellKind.WEAKNESS
+                                    )
+                                    if (!isTargetedAttack || livingIndices.size <= 1 || selectedWillCastId == wcSlot.id) {
+                                        selectedWillCastId = null
+                                        onUseWillCast(wcSlot.id, livingIndices.firstOrNull() ?: 0)
+                                    } else {
+                                        selectedWillCastId = wcSlot.id
+                                    }
+                                },
+                                modifier = Modifier.testTag("will_cast_chip_$idx")
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Bottom
                 ) {
-                    CombatantPlate(
-                        combatant = duel.player,
-                        isTargetedHighlight = false,
-                        isHitFlashing = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal,
-                        onClick = {
-                            if (duel.selectedHandIndex != null && duel.phase == DuelPhase.PLANNING) {
-                                val firstLiving = duel.enemies.indexOfFirst { it.isAlive }.takeIf { it >= 0 } ?: 0
-                                onTargetEnemy(firstLiving)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("player_plate")
-                    )
+                    Column(
+                        modifier = Modifier.widthIn(min = 240.dp, max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CombatantPlate(
+                            combatant = duel.player,
+                            isTargetedHighlight = false,
+                            isHitFlashing = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal,
+                            onClick = {
+                                if (duel.phase == DuelPhase.PLANNING) {
+                                    val firstLiving = duel.enemies.indexOfFirst { it.isAlive }.takeIf { it >= 0 } ?: 0
+                                    val wcId = selectedWillCastId
+                                    if (wcId != null) {
+                                        selectedWillCastId = null
+                                        onUseWillCast(wcId, firstLiving)
+                                    } else if (duel.selectedHandIndex != null) {
+                                        onTargetEnemy(firstLiving)
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("player_plate")
+                        )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -539,6 +682,7 @@ fun DuelCombatScreen(
                             modifier = Modifier.testTag("hand_card_$idx")
                         )
                     }
+                }
                 }
             }
         }
@@ -636,6 +780,22 @@ fun DuelCombatScreen(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 horizontalAlignment = Alignment.End
                             ) {
+                                if (fx.fromPet || fx.summaryText.startsWith("[")) {
+                                    val badge = when {
+                                        fx.summaryText.startsWith("[Pet May-Cast") -> "PET MAY-CAST"
+                                        fx.summaryText.startsWith("[Gear May-Cast") -> "GEAR MAY-CAST"
+                                        fx.fromPet -> "PET WILL-CAST"
+                                        else -> "GEAR WILL-CAST"
+                                    }
+                                    Text(
+                                        text = badge,
+                                        fontSize = 8.5.sp,
+                                        lineHeight = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = AstralGold,
+                                        maxLines = 1
+                                    )
+                                }
                                 Text(
                                     text = if (fx.fizzled) "FIZZLE!" else fx.spellName,
                                     fontSize = 11.sp,
@@ -723,23 +883,39 @@ fun DuelCombatScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        val hasNextGauntletRoom = duel.phase == DuelPhase.VICTORY &&
+                            duel.gauntletId.isNotBlank() &&
+                            duel.gauntletStage in 1 until duel.gauntletTotalStages
                         Text(
-                            text = if (duel.phase == DuelPhase.VICTORY) "VICTORY!" else "DEFEATED",
+                            text = if (duel.phase == DuelPhase.VICTORY) {
+                                if (duel.isPvp) "TEAM VICTORY!" else "VICTORY!"
+                            } else {
+                                if (duel.isPvp) "TEAM DEFEATED" else "DEFEATED"
+                            },
                             style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.Bold,
                             color = if (duel.phase == DuelPhase.VICTORY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
                         Text(
                             text = if (duel.phase == DuelPhase.VICTORY) {
-                                if (duel.teammates.size > 1 && duel.enemies.size > 1) {
-                                    "Your ${duel.teammates.size}-wizard party vanquished ${duel.enemyTemplate.name} & reinforcements!"
-                                } else if (duel.teammates.size > 1) {
-                                    "Your ${duel.teammates.size}-wizard party vanquished ${duel.enemyTemplate.name}!"
-                                } else {
-                                    "You vanquished ${duel.enemyTemplate.name}!"
+                                when {
+                                    duel.isPvp -> "Your ${if (duel.myTeamIndex == 0) "Team Alpha" else "Team Omega"} squad claimed the Castle Dueling Sigil!"
+                                    duel.gauntletId.isNotBlank() -> {
+                                        val gTitle = SpellCatalog.getGauntlet(duel.gauntletId)?.title ?: "Gauntlet"
+                                        if (hasNextGauntletRoom) {
+                                            "Cleared Chamber ${duel.gauntletStage}/${duel.gauntletTotalStages} of $gTitle! Ready for the next boss chamber."
+                                        } else {
+                                            "Conquered all ${duel.gauntletTotalStages} chambers of $gTitle! Reagents, Badge & Sovereign loot awarded!"
+                                        }
+                                    }
+                                    duel.teammates.size > 1 && duel.enemies.size > 1 ->
+                                        "Your ${duel.teammates.size}-wizard party vanquished ${duel.enemyTemplate.name} & reinforcements!"
+                                    duel.teammates.size > 1 ->
+                                        "Your ${duel.teammates.size}-wizard party vanquished ${duel.enemyTemplate.name}!"
+                                    else -> "You vanquished ${duel.enemyTemplate.name}!"
                                 }
                             } else {
-                                "${duel.enemyTemplate.name} overwhelmed your wards. Head back to the Starfall Fountain to recover!"
+                                "${duel.enemyTemplate.name} overwhelmed your wards. Head back to recover!"
                             },
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -869,7 +1045,25 @@ fun DuelCombatScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (droppedGear != null) {
+                            if (hasNextGauntletRoom) {
+                                Button(
+                                    onClick = onAdvanceGauntletRoom,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AstralGold,
+                                        contentColor = MaterialTheme.colorScheme.background
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("gauntlet_next_chamber_button")
+                                ) {
+                                    Text(
+                                        text = "Next Chamber (${duel.gauntletStage + 1}/${duel.gauntletTotalStages})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else if (droppedGear != null) {
                                 OutlinedButton(
                                     onClick = {
                                         onEquipGear(droppedGear)
@@ -900,7 +1094,7 @@ fun DuelCombatScreen(
                                     .height(48.dp)
                                     .testTag("return_to_world_button")
                             ) {
-                                Text("Return to the Realm", style = MaterialTheme.typography.labelLarge)
+                                Text(if (hasNextGauntletRoom) "Leave Gauntlet" else "Return to the Realm", style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -1203,6 +1397,58 @@ private fun DuelSpellCard(
                         else -> spell.school.accentColor
                     },
                     fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WillCastAbilityChip(
+    slot: WillCastSlotState,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = if (slot.fromPet) AstralGold else ManaCyan
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = when {
+            selected -> accent.copy(alpha = 0.28f)
+            enabled -> MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.70f)
+        },
+        border = BorderStroke(if (selected) 2.dp else 1.2.dp, if (enabled) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        modifier = modifier
+            .heightIn(min = 42.dp)
+            .alpha(if (enabled) 1f else 0.58f)
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = if (slot.fromPet) Icons.Filled.Pets else Icons.Filled.AutoAwesome,
+                contentDescription = if (slot.fromPet) "Pet Will-Cast" else "Gear Will-Cast",
+                tint = accent,
+                modifier = Modifier.size(16.dp)
+            )
+            Column {
+                Text(
+                    text = "${if (slot.fromPet) "PET" else "GEAR"} • ${slot.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Text(
+                    text = if (enabled) "${slot.spell.name} (0 Pip)" else "${slot.spell.name} • CD ${slot.remainingCooldown}r",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }

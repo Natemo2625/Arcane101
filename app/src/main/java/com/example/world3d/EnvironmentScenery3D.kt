@@ -9,6 +9,18 @@ import kotlin.math.sin
 
 object EnvironmentScenery3D {
 
+    internal val lanternSpots: List<Pair<Float, Float>> = listOf(
+        -8f to -2.7f, 8f to -2.7f, -8f to 2.7f, 8f to 2.7f,
+        -2.7f to -8f, 2.7f to -8f, -2.7f to 8f, 2.7f to 8f
+    )
+
+    internal val biomeCorners: List<Pair<Float, Float>> = listOf(
+        -11f to -11f, 11f to -11f, -11f to 11f, 11f to 11f,
+        -22f to -12f, 22f to -12f, -22f to 12f, 22f to 12f,
+        -12f to -22f, 12f to -22f, -12f to 22f, 12f to 22f,
+        -26f to -26f, 26f to -26f, -26f to 26f, 26f to 26f
+    )
+
     fun drawZoneSkyAndHorizon(
         ctx: WorldRenderContext,
         zone: SpiralZone,
@@ -233,20 +245,13 @@ object EnvironmentScenery3D {
         }
 
         // 2. Pathway Lantern Posts along main crossroads (gives depth and warm pools of light)
-        val lanternSpots = listOf(-8f to -2.7f, 8f to -2.7f, -8f to 2.7f, 8f to 2.7f, -2.7f to -8f, 2.7f to -8f, -2.7f to 8f, 2.7f to 8f)
         for ((lx, lz) in lanternSpots) {
             ctx.drawMesh(ctx.cylinderMesh, lx, 1.1f, lz, 0.08f, 2.2f, 0.08f, r = 0.18f, g = 0.18f, b = 0.22f, mat = MaterialPreset.METAL_STEEL)
             ctx.drawMesh(ctx.diamondMesh, lx, 2.28f, lz, 0.16f, 0.24f, 0.16f, r = 1.0f, g = 0.84f, b = 0.34f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL)
         }
 
         // 3. Natural Biome Clusters (Gnarled Trees, Grass Tufts, Boulders, Ponds, Gears, Crystals)
-        val corners = listOf(
-            -11f to -11f, 11f to -11f, -11f to 11f, 11f to 11f,
-            -22f to -12f, 22f to -12f, -22f to 12f, 22f to 12f,
-            -12f to -22f, 12f to -22f, -12f to 22f, 12f to 22f,
-            -26f to -26f, 26f to -26f, -26f to 26f, 26f to 26f
-        )
-        for ((idx, pos) in corners.withIndex()) {
+        for ((idx, pos) in biomeCorners.withIndex()) {
             val (px, pz) = pos
             val rot = idx * 43f
             when (zone) {

@@ -93,12 +93,28 @@ data class TeammateUiState(
     val equippedHatId: String = "hat_apprentice",
     val equippedRobeId: String = "robe_apprentice",
     val equippedWandId: String = "wand_ember",
-    val equippedPetId: String = "pet_imp"
+    val equippedPetId: String = "pet_imp",
+    val teamIndex: Int = 0,
+    val equippedBadgeId: String = ""
 )
+
+data class WillCastSlotState(
+    val id: String,
+    val gearId: String,
+    val gearName: String,
+    val fromPet: Boolean,
+    val spell: SpellDef,
+    val label: String,
+    val cooldownRounds: Int,
+    val remainingCooldown: Int = 0
+) {
+    val isReady: Boolean get() = remainingCooldown <= 0
+}
 
 data class CastFxEvent(
     val eventId: Long = System.nanoTime(),
     val fromPlayer: Boolean,
+    val fromPet: Boolean = false,
     val casterUid: String = "",
     val casterSlot: Int = 0,
     val targetSlot: Int = 0,
@@ -119,6 +135,7 @@ data class DuelState(
     val phase: DuelPhase = DuelPhase.PLANNING,
     val player: CombatantState,
     val teammates: List<TeammateUiState> = emptyList(),
+    val opposingWizards: List<TeammateUiState> = emptyList(),
     val enemies: List<CombatantState>,
     val enemyTemplate: EnemyTemplate,
     val drawPile: List<SpellDef>,
@@ -127,10 +144,28 @@ data class DuelState(
     val discardPile: List<SpellDef> = emptyList(),
     val selectedHandIndex: Int? = null,
     val discardMode: Boolean = false,
+    val hatId: String = "hat_apprentice",
+    val robeId: String = "robe_apprentice",
+    val wandId: String = "wand_ember",
+    val petId: String = "pet_imp",
+    val pinId: String = "pin_none",
+    val hatchedTrait: com.example.model.HatchedPetTrait? = null,
+    val willCastSlots: List<WillCastSlotState> = emptyList(),
     val combatLog: List<String> = listOf("Duel begun! Select a spell card to cast."),
     val lastFx: CastFxEvent? = null,
     val waitingSummary: String? = null,
     val turnSecondsRemaining: Int? = null,
+    val isTrainingDummy: Boolean = false,
+    val isPvp: Boolean = false,
+    val myTeamIndex: Int = 0,
+    val winningTeam: Int = -1,
+    val gauntletId: String = "",
+    val gauntletStage: Int = 0,
+    val gauntletTotalStages: Int = 0,
+    val totalDamageDealt: Int = 0,
+    val peakHitDamage: Int = 0,
+    val mayCastProcs: Int = 0,
+    val mayCastRolls: Int = 0,
     val xpReward: Int = 0,
     val goldReward: Int = 0,
     val tcRewardId: String? = null,

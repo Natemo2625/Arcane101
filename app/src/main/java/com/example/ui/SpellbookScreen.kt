@@ -40,6 +40,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -89,6 +90,9 @@ fun SpellbookScreen(
     onSellTreasureCard: (String) -> Unit = {},
     onSellFurniture: (String) -> Unit = {},
     onSellCastle: (String) -> Unit = {},
+    onFeedPetSnack: () -> Unit = {},
+    onCraftRecipe: (String) -> Unit = {},
+    onEquipBadge: (String) -> Unit = {},
     onBackToWorld: () -> Unit,
     onOpenSocialHub: () -> Unit
 ) {
@@ -104,7 +108,8 @@ fun SpellbookScreen(
         "Treasure (${wizard.treasureCards.size})",
         "Gear & Pins",
         "Castles & Housing",
-        "Quests"
+        "Quests",
+        "Pets & Forge"
     )
 
     Scaffold(
@@ -453,7 +458,7 @@ fun SpellbookScreen(
                     )).toSet()
                     val filteredGear = SpellCatalog.gearCatalog.filter {
                         (gearSlotFilter == null || it.slot == gearSlotFilter) &&
-                            (!gearItemSpellsOnly || it.grantedSpellIds.isNotEmpty())
+                            (!gearItemSpellsOnly || it.grantedSpellIds.isNotEmpty() || it.mayCastAbilities.isNotEmpty() || it.willCastAbilities.isNotEmpty())
                     }
                     items(filteredGear, key = { it.id }) { gear ->
                         val equipped = gear.id in listOf(
@@ -668,6 +673,238 @@ fun SpellbookScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                6 -> {
+                    val petId = wizard.equippedPetId.ifBlank { "pet_imp" }
+                    val petGear = SpellCatalog.getGear(petId)
+                    val petAff = wizard.petAffinityFor(petId)
+                    val hatched = wizard.hatchedTraitFor(petId)
+                    val todayUtc = SpellCatalog.utcTodayString()
+                    val dailyBounties = SpellCatalog.dailyBountiesForDate(todayUtc)
+
+                    item(key = "pet_affinity_card") {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            border = BorderStroke(1.2.dp, petGear.school.accentColor.copy(alpha = 0.75f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Companion Pet: ${petGear.name}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = petGear.school.accentColor
+                                )
+                                Text(
+                                    text = "Hatching Affinity: $petAff/${SpellCatalog.MAX_PET_AFFINITY} (Win duels or feed snacks; at 100/100 hatch in Social -> Pet Hatchery at any level!)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                LinearProgressIndicator(
+                                    progress = { (petAff.toFloat() / SpellCatalog.MAX_PET_AFFINITY.toFloat()).coerceIn(0f, 1f) },
+                                    color = if (petAff >= SpellCatalog.MAX_PET_AFFINITY) LifeEmerald else AstralGold,
+                                    trackColor = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (hatched != null) {
+                                    val statMeta = SpellCatalog.PetStatModType.fromKey(hatched.statBonusType)
+                                    Text(
+                                        text = "Inherited Traits: May-Cast ${hatched.mayCastLabel} • Will-Cast ${hatched.willCastLabel} • +${hatched.statBonusValue}${statMeta.unit}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ManaCyan,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = onFeedPetSnack,
+                                        enabled = petAff < SpellCatalog.MAX_PET_AFFINITY && wizard.gold >= SpellCatalog.PET_SNACK_GOLD_COST,
+                                        modifier = Modifier.testTag("feed_pet_snack_button")
+                                    ) {
+                                        Text(
+                                            if (petAff >= SpellCatalog.MAX_PET_AFFINITY) "Ready to Hatch (100/100)"
+                                            else "Feed Snack (-${SpellCatalog.PET_SNACK_GOLD_COST}g, +${SpellCatalog.PET_SNACK_AFFINITY_GAIN} Aff.)"
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = onOpenSocialHub,
+                                        modifier = Modifier.testTag("go_pet_hatchery_button")
+                                    ) {
+                                        Text("Hatchery")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "badges_header") {
+                        Text(
+                            text = "Cosmetic Badges (Unlocked ${wizard.unlockedBadgeIds.size}/${SpellCatalog.badgeCatalog.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AstralGold
+                        )
+                    }
+                    item(key = "badges_row") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(SpellCatalog.badgeCatalog) { badge ->
+                                val unlocked = wizard.unlockedBadgeIds.contains(badge.id)
+                                val equipped = wizard.equippedBadgeId == badge.id
+                                Card(
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (equipped) badge.school.primaryColor.copy(alpha = 0.25f)
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    ),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (equipped) AstralGold else if (unlocked) badge.school.accentColor else MaterialTheme.colorScheme.outline
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(badge.title, style = MaterialTheme.typography.labelLarge, color = badge.school.accentColor)
+                                        Text(badge.unlockHint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        OutlinedButton(
+                                            onClick = { onEquipBadge(if (equipped) "" else badge.id) },
+                                            enabled = unlocked,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.testTag("equip_badge_${badge.id}")
+                                        ) {
+                                            Text(
+                                                when {
+                                                    equipped -> "Equipped"
+                                                    unlocked -> "Equip"
+                                                    else -> "Locked"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "bounties_header") {
+                        Text(
+                            text = "Daily Boss Bounties ($todayUtc UTC)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ManaCyan
+                        )
+                    }
+                    items(dailyBounties, key = { it.id }) { bounty ->
+                        val claimed = wizard.dailyBountyDate == todayUtc && wizard.claimedBountyIds.contains(bounty.id)
+                        val reagent = SpellCatalog.getReagent(bounty.rewardReagentId)
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            border = BorderStroke(1.dp, if (claimed) LifeEmerald else reagent.school.accentColor)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(bounty.title, style = MaterialTheme.typography.titleSmall, color = reagent.school.accentColor)
+                                    Text("Realm: ${bounty.targetZone.displayName}", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        "Reward: +${bounty.rewardXp} XP • +${bounty.rewardGold}g • +${bounty.rewardReagentCount}x ${reagent.name}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AstralGold
+                                    )
+                                }
+                                Text(
+                                    text = if (claimed) "CLAIMED" else "ACTIVE",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (claimed) LifeEmerald else ManaCyan
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "reagents_header") {
+                        Text(
+                            text = "Reagent Pouch & Sovereign Crafting Workshop",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AstralGold
+                        )
+                    }
+                    item(key = "reagents_pouch") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(SpellCatalog.reagentCatalog) { reagent ->
+                                val owned = wizard.reagents[reagent.id] ?: 0L
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, reagent.school.accentColor.copy(alpha = 0.65f))
+                                ) {
+                                    Text(
+                                        text = "${reagent.name}: $owned",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = reagent.school.accentColor,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(SpellCatalog.craftingRecipes, key = { it.id }) { recipe ->
+                        val output = SpellCatalog.getGear(recipe.outputGearId)
+                        val hasGold = wizard.gold >= recipe.goldCost
+                        val hasReagents = recipe.reagentCosts.all { (rId, req) -> (wizard.reagents[rId] ?: 0L) >= req }
+                        val alreadyOwned = wizard.ownedGearIds.contains(output.id)
+                        val costsText = recipe.reagentCosts.entries.joinToString(", ") { (rId, req) ->
+                            val rName = SpellCatalog.getReagent(rId).name
+                            val have = wizard.reagents[rId] ?: 0L
+                            "$have/${req} $rName"
+                        }
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            border = BorderStroke(1.dp, output.school.accentColor.copy(alpha = 0.7f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "${output.name} (${output.rarity.label})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = output.school.accentColor
+                                    )
+                                    Text(output.description, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        text = "Cost: ${recipe.goldCost}g • $costsText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (hasGold && hasReagents) LifeEmerald else AstralGold
+                                    )
+                                }
+                                Button(
+                                    onClick = { onCraftRecipe(recipe.id) },
+                                    enabled = hasGold && hasReagents,
+                                    modifier = Modifier.testTag("craft_${recipe.id}_button")
+                                ) {
+                                    Text(if (alreadyOwned) "Craft Copy" else "Craft")
                                 }
                             }
                         }

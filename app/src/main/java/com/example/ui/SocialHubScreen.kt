@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,12 +46,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -72,7 +74,9 @@ import com.example.model.BazaarOffer
 import com.example.model.CommonsMessage
 import com.example.model.CoopDuelBattle
 import com.example.model.Friendship
+import com.example.model.GearSlot
 import com.example.model.MagicSchool
+import com.example.model.PetHatchSession
 import com.example.model.PublicWizard
 import com.example.model.SpellCatalog
 import com.example.model.TradeSession
@@ -97,22 +101,43 @@ fun SocialHubScreen(
     onPostBazaarOffer: (String, String, Long) -> Unit,
     onClaimBazaarOffer: (BazaarOffer) -> Unit,
     onCancelBazaarOffer: (BazaarOffer) -> Unit,
-    onStartLiveTrade: (PublicWizard, List<String>, Long) -> Unit,
-    onUpdateLiveTrade: (TradeSession, List<String>, Long) -> Unit,
+    onStartLiveTrade: (PublicWizard, List<String>, Long, List<String>) -> Unit,
+    onUpdateLiveTrade: (TradeSession, List<String>, Long, List<String>) -> Unit,
     onAcceptLiveTrade: (TradeSession) -> Unit,
     onCancelLiveTrade: (String) -> Unit,
+    onClaimCompletedTrade: (TradeSession) -> Unit = {},
     onBackToWorld: () -> Unit,
     onOpenSpellbook: () -> Unit,
     openBattlesState: UiState<List<CoopDuelBattle>> = UiState.Success(emptyList()),
-    onJoinBattle: (CoopDuelBattle) -> Unit = {}
+    onJoinBattle: (CoopDuelBattle) -> Unit = {},
+    petHatchSessionsState: UiState<List<PetHatchSession>> = UiState.Success(emptyList()),
+    onStartPetHatch: (PublicWizard, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    onUpdatePetHatch: (PetHatchSession, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    onAcceptPetHatch: (PetHatchSession) -> Unit = {},
+    onClaimPetHatch: (PetHatchSession) -> Unit = {},
+    onCancelPetHatch: (String) -> Unit = {}
 ) {
     BackHandler { onBackToWorld() }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showPostBazaarDialog by remember { mutableStateOf(false) }
     var tradeTargetWizard by remember { mutableStateOf<PublicWizard?>(null) }
     var editingTradeSession by remember { mutableStateOf<TradeSession?>(null) }
+    var hatchTargetWizard by remember { mutableStateOf<PublicWizard?>(null) }
+    var editingHatchSession by remember { mutableStateOf<PetHatchSession?>(null) }
 
-    val tabs = listOf("Plaza Chat", "Wizards", "Exchange", "Live Trades", "Active Duels")
+    LaunchedEffect(tradesState, wizard.userId, wizard.id) {
+        val list = (tradesState as? UiState.Success)?.data.orEmpty()
+        list.filter { it.status == "completed" && !it.appliedByIds.contains(wizard.userId) }
+            .forEach { onClaimCompletedTrade(it) }
+    }
+
+    LaunchedEffect(petHatchSessionsState, wizard.userId, wizard.id) {
+        val list = (petHatchSessionsState as? UiState.Success)?.data.orEmpty()
+        list.filter { it.status == "completed" && !it.claimedByIds.contains(wizard.userId) }
+            .forEach { onClaimPetHatch(it) }
+    }
+
+    val tabs = listOf("Plaza Chat", "Wizards", "Exchange", "Live Trades", "Active Duels", "Pet Hatchery")
 
     Scaffold(
         topBar = {
@@ -192,7 +217,7 @@ fun SocialHubScreen(
                     }
                 }
 
-                TabRow(selectedTabIndex = selectedTab) {
+                ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
                     tabs.forEachIndexed { idx, label ->
                         Tab(
                             selected = selectedTab == idx,
@@ -217,12 +242,15 @@ fun SocialHubScreen(
                 )
                 1 -> WizardsAndFriendsTab(
                     myUid = wizard.userId,
+                    myLevel = wizard.level.toInt(),
+                    myPetAffinity = wizard.petAffinityFor(wizard.equippedPetId),
                     publicWizardsState = publicWizardsState,
                     friendshipsState = friendshipsState,
                     onSendFriendRequest = onSendFriendRequest,
                     onRespondFriendRequest = onRespondFriendRequest,
                     onUnfriend = onUnfriend,
-                    onProposeTrade = { target -> tradeTargetWizard = target }
+                    onProposeTrade = { target -> tradeTargetWizard = target },
+                    onProposeHatch = { target -> hatchTargetWizard = target }
                 )
                 2 -> BazaarOffersTab(
                     wizard = wizard,
@@ -243,6 +271,13 @@ fun SocialHubScreen(
                     openBattlesState = openBattlesState,
                     onJoinBattle = onJoinBattle
                 )
+                5 -> PetHatcheryTab(
+                    wizard = wizard,
+                    sessionsState = petHatchSessionsState,
+                    onEditHatch = { session -> editingHatchSession = session },
+                    onAcceptHatch = onAcceptPetHatch,
+                    onCancelHatch = onCancelPetHatch
+                )
             }
         }
     }
@@ -261,14 +296,14 @@ fun SocialHubScreen(
     val startTarget = tradeTargetWizard
     if (startTarget != null) {
         SelectTradeOfferDialog(
-            title = "Start Trade with ${startTarget.wizardName}",
-            ownedCards = wizard.treasureCards,
-            maxGold = wizard.gold,
+            title = "Start Trade with ${startTarget.wizardName} (Lv.${startTarget.level})",
+            wizard = wizard,
             initialCards = emptyList(),
+            initialGearIds = emptyList(),
             initialGold = 0L,
             onDismiss = { tradeTargetWizard = null },
-            onConfirm = { cards, gold ->
-                onStartLiveTrade(startTarget, cards, gold)
+            onConfirm = { cards, gold, gearIds ->
+                onStartLiveTrade(startTarget, cards, gold, gearIds)
                 tradeTargetWizard = null
                 selectedTab = 3
             }
@@ -280,14 +315,47 @@ fun SocialHubScreen(
         val isInit = editTrade.initiatorId == wizard.userId
         SelectTradeOfferDialog(
             title = "Update Your Trade Offer",
-            ownedCards = wizard.treasureCards,
-            maxGold = wizard.gold,
+            wizard = wizard,
             initialCards = if (isInit) editTrade.initiatorCards else editTrade.partnerCards,
+            initialGearIds = if (isInit) editTrade.initiatorGearIds else editTrade.partnerGearIds,
             initialGold = if (isInit) editTrade.initiatorGold else editTrade.partnerGold,
             onDismiss = { editingTradeSession = null },
-            onConfirm = { cards, gold ->
-                onUpdateLiveTrade(editTrade, cards, gold)
+            onConfirm = { cards, gold, gearIds ->
+                onUpdateLiveTrade(editTrade, cards, gold, gearIds)
                 editingTradeSession = null
+            }
+        )
+    }
+
+    val hatchTarget = hatchTargetWizard
+    if (hatchTarget != null) {
+        SelectPetHatchDialog(
+            title = "Hatch Max-Affinity Pet with ${hatchTarget.wizardName} (Any Lv)",
+            wizard = wizard,
+            initialMayCast = SpellCatalog.getGear(wizard.equippedPetId).mayCastAbilities.firstOrNull()?.spellId ?: "fire_cat",
+            initialWillCast = SpellCatalog.getGear(wizard.equippedPetId).willCastAbilities.firstOrNull()?.spellId ?: "fire_blade",
+            initialStatMod = SpellCatalog.PetStatModType.DAMAGE.key,
+            onDismiss = { hatchTargetWizard = null },
+            onConfirm = { mcId, wcId, statKey ->
+                onStartPetHatch(hatchTarget, wizard.equippedPetId.ifBlank { "pet_imp" }, mcId, wcId, statKey)
+                hatchTargetWizard = null
+                selectedTab = 5
+            }
+        )
+    }
+
+    val editHatch = editingHatchSession
+    if (editHatch != null) {
+        SelectPetHatchDialog(
+            title = "Update Pet Hatchery Talents",
+            wizard = wizard,
+            initialMayCast = editHatch.chosenMayCastSpellId,
+            initialWillCast = editHatch.chosenWillCastSpellId,
+            initialStatMod = editHatch.chosenStatModType,
+            onDismiss = { editingHatchSession = null },
+            onConfirm = { mcId, wcId, statKey ->
+                onUpdatePetHatch(editHatch, wizard.equippedPetId.ifBlank { "pet_imp" }, mcId, wcId, statKey)
+                editingHatchSession = null
             }
         )
     }
@@ -432,12 +500,15 @@ private fun CommonsChatTab(
 @Composable
 private fun WizardsAndFriendsTab(
     myUid: String,
+    myLevel: Int,
+    myPetAffinity: Int,
     publicWizardsState: UiState<List<PublicWizard>>,
     friendshipsState: UiState<List<Friendship>>,
     onSendFriendRequest: (PublicWizard) -> Unit,
     onRespondFriendRequest: (String, Boolean) -> Unit,
     onUnfriend: (String) -> Unit,
-    onProposeTrade: (PublicWizard) -> Unit
+    onProposeTrade: (PublicWizard) -> Unit,
+    onProposeHatch: (PublicWizard) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -553,10 +624,26 @@ private fun WizardsAndFriendsTab(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Add")
                                 }
-                                Button(onClick = { onProposeTrade(w) }) {
+                                OutlinedButton(
+                                    onClick = { onProposeHatch(w) },
+                                    enabled = myPetAffinity >= SpellCatalog.MAX_PET_AFFINITY,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.testTag("propose_hatch_${w.userId}")
+                                ) {
+                                    Icon(Icons.Filled.Pets, contentDescription = "Hatch Pet (Any Level)", modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(if (myPetAffinity >= SpellCatalog.MAX_PET_AFFINITY) "Hatch" else "${myPetAffinity}/100")
+                                }
+                                val levelMatched = SpellCatalog.canTradeAtLevels(myLevel, w.level.toInt())
+                                Button(
+                                    onClick = { onProposeTrade(w) },
+                                    enabled = levelMatched
+                                ) {
                                     Icon(Icons.Filled.SwapHoriz, contentDescription = "Trade", modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Trade (${w.featuredTcCount})")
+                                    Text(
+                                        if (levelMatched) "Trade (${w.featuredTcCount})" else "Lv ±${SpellCatalog.MAX_TRADE_LEVEL_DIFF}"
+                                    )
                                 }
                             }
                         }
@@ -688,8 +775,11 @@ private fun LiveTradesTab(
                         val theirAccepted = if (isInit) trade.partnerAccepted else trade.initiatorAccepted
                         val myCards = if (isInit) trade.initiatorCards else trade.partnerCards
                         val theirCards = if (isInit) trade.partnerCards else trade.initiatorCards
+                        val myGear = if (isInit) trade.initiatorGearIds else trade.partnerGearIds
+                        val theirGear = if (isInit) trade.partnerGearIds else trade.initiatorGearIds
                         val myGold = if (isInit) trade.initiatorGold else trade.partnerGold
                         val theirGold = if (isInit) trade.partnerGold else trade.initiatorGold
+                        val partnerLevel = if (isInit) trade.partnerLevel else trade.initiatorLevel
 
                         Card(
                             shape = RoundedCornerShape(14.dp),
@@ -706,15 +796,19 @@ private fun LiveTradesTab(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Trade with $partnerName", style = MaterialTheme.typography.titleSmall, color = AstralGold)
+                                    Text("Trade with $partnerName (Lv.$partnerLevel • ±${SpellCatalog.MAX_TRADE_LEVEL_DIFF})", style = MaterialTheme.typography.titleSmall, color = AstralGold)
                                     Text(trade.status.uppercase(), style = MaterialTheme.typography.labelSmall, color = LifeEmerald)
                                 }
+                                val myGearNames = myGear.map { SpellCatalog.getGear(it).name }
+                                val theirGearNames = theirGear.map { SpellCatalog.getGear(it).name }
+                                val mySummary = (myCards.map { SpellCatalog.getSpell(it).name } + myGearNames).ifEmpty { listOf("No Items") }.joinToString()
+                                val theirSummary = (theirCards.map { SpellCatalog.getSpell(it).name } + theirGearNames).ifEmpty { listOf("No Items") }.joinToString()
                                 Text(
-                                    text = "Your Offer: ${myGold}g + ${myCards.map { SpellCatalog.getSpell(it).name }.ifEmpty { listOf("No Cards") }.joinToString()}",
+                                    text = "Your Offer: ${myGold}g + $mySummary",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
-                                    text = "Their Offer: ${theirGold}g + ${theirCards.map { SpellCatalog.getSpell(it).name }.ifEmpty { listOf("No Cards") }.joinToString()}",
+                                    text = "Their Offer: ${theirGold}g + $theirSummary",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
@@ -846,14 +940,30 @@ private fun PostBazaarOfferDialog(
 @Composable
 private fun SelectTradeOfferDialog(
     title: String,
-    ownedCards: List<String>,
-    maxGold: Long,
+    wizard: WizardSave,
     initialCards: List<String>,
+    initialGearIds: List<String>,
     initialGold: Long,
     onDismiss: () -> Unit,
-    onConfirm: (List<String>, Long) -> Unit
+    onConfirm: (List<String>, Long, List<String>) -> Unit
 ) {
+    val ownedCards = wizard.treasureCards
+    val tradableGear = remember(
+        wizard.ownedGearIds,
+        wizard.equippedHatId,
+        wizard.equippedRobeId,
+        wizard.equippedWandId,
+        wizard.equippedPetId,
+        wizard.equippedPinId
+    ) {
+        SpellCatalog.tradableSpareGearFor(wizard)
+    }
     val chosenCards = remember { mutableStateListOf<String>().apply { addAll(initialCards) } }
+    val chosenGear = remember {
+        mutableStateListOf<String>().apply {
+            addAll(initialGearIds.filter { SpellCatalog.isGearTradable(it, wizard) }.take(2))
+        }
+    }
     var goldText by remember { mutableStateOf(initialGold.toString()) }
 
     AlertDialog(
@@ -887,10 +997,45 @@ private fun SelectTradeOfferDialog(
                         }
                     }
                 }
+
+                Text(
+                    text = "Spare Gear (${chosenGear.size}/2 • Unequipped, Lv ±${SpellCatalog.MAX_TRADE_LEVEL_DIFF}):",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                if (tradableGear.isEmpty()) {
+                    Text(
+                        text = "No unequipped non-starter Gear in bag (unequip gear in Spellbook to trade it).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(tradableGear, key = { it.id }) { gear ->
+                            val selected = chosenGear.contains(gear.id)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) LifeEmerald.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant,
+                                border = if (selected) BorderStroke(1.dp, LifeEmerald) else null,
+                                modifier = Modifier.clickable {
+                                    if (selected) chosenGear.remove(gear.id)
+                                    else if (chosenGear.size < 2) chosenGear.add(gear.id)
+                                }
+                            ) {
+                                Text(
+                                    text = "${gear.name} (${gear.slot.name})",
+                                    color = if (selected) LifeEmerald else MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = goldText,
                     onValueChange = { raw -> goldText = raw.filter { it.isDigit() }.take(5) },
-                    label = { Text("Gold to Offer (max $maxGold)") },
+                    label = { Text("Gold to Offer (max ${wizard.gold})") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -899,8 +1044,8 @@ private fun SelectTradeOfferDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val gold = (goldText.toLongOrNull() ?: 0L).coerceIn(0L, maxGold.coerceAtMost(50000L))
-                    onConfirm(chosenCards.toList(), gold)
+                    val gold = (goldText.toLongOrNull() ?: 0L).coerceIn(0L, wizard.gold.coerceAtMost(50000L))
+                    onConfirm(chosenCards.toList(), gold, chosenGear.toList())
                 }
             ) { Text("Confirm Offer") }
         },
@@ -935,11 +1080,20 @@ private fun ActiveDuelsTab(
                     items(activeList, key = { it.id }) { battle ->
                         val school = battle.enemyMagicSchool
                         val alreadyIn = battle.participantIds.contains(wizard.userId)
-                        val isFull = battle.participantIds.size >= 4 || !battle.joinable
+                        val isFull = battle.participantIds.size >= battle.maxPlayers || !battle.joinable
+                        val titlePrefix = when {
+                            battle.isPvp -> "Castle 4v4 PvP: "
+                            battle.gauntletId.isNotBlank() -> "[Gauntlet ${battle.gauntletStage}/3] "
+                            else -> ""
+                        }
+                        val teamStatus = if (battle.isPvp) {
+                            val nextSide = if (battle.nextAlternatingTeamIndex() == 0) "Alpha" else "Omega"
+                            " • Alpha ${battle.teamCount(0)}/4 vs Omega ${battle.teamCount(1)}/4 (Next: Team $nextSide)"
+                        } else ""
                         Card(
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                            border = BorderStroke(1.dp, school.accentColor.copy(alpha = 0.65f))
+                            border = BorderStroke(1.dp, if (battle.isPvp) ManaCyan else school.accentColor.copy(alpha = 0.65f))
                         ) {
                             Row(
                                 modifier = Modifier
@@ -950,9 +1104,9 @@ private fun ActiveDuelsTab(
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = battle.enemyName + if (battle.enemyIsBoss) " (Boss)" else "",
+                                        text = titlePrefix + battle.enemyName + if (battle.enemyIsBoss) " (Boss)" else "",
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = school.accentColor
+                                        color = if (battle.isPvp) ManaCyan else school.accentColor
                                     )
                                     Text(
                                         text = "Host: ${battle.hostName} • ${battle.zoneName} • Round ${battle.round}",
@@ -960,7 +1114,8 @@ private fun ActiveDuelsTab(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "${battle.participantIds.size}/4 Wizards • ${battle.enemyHp}/${battle.enemyMaxHp} HP",
+                                        text = "${battle.participantIds.size}/${battle.maxPlayers} Wizards$teamStatus" +
+                                            if (battle.isPvp) "" else " • ${battle.enemyHp}/${battle.enemyMaxHp} HP",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = ManaCyan
                                     )
@@ -973,7 +1128,8 @@ private fun ActiveDuelsTab(
                                     Text(
                                         when {
                                             alreadyIn -> "Joined"
-                                            isFull -> "Full (4/4)"
+                                            isFull -> "Full (${battle.maxPlayers}/${battle.maxPlayers})"
+                                            battle.isPvp -> "Join PvP"
                                             else -> "Join Battle"
                                         }
                                     )
@@ -986,3 +1142,214 @@ private fun ActiveDuelsTab(
         }
     }
 }
+
+@Composable
+private fun PetHatcheryTab(
+    wizard: WizardSave,
+    sessionsState: UiState<List<PetHatchSession>>,
+    onEditHatch: (PetHatchSession) -> Unit,
+    onAcceptHatch: (PetHatchSession) -> Unit,
+    onCancelHatch: (String) -> Unit
+) {
+    val myAff = wizard.petAffinityFor(wizard.equippedPetId.ifBlank { "pet_imp" })
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "hatchery_status") {
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                border = BorderStroke(1.dp, if (myAff >= SpellCatalog.MAX_PET_AFFINITY) LifeEmerald else AstralGold)
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "Pet Hatching & Stat Inheritance (Any Wizard Level!)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AstralGold
+                    )
+                    Text(
+                        text = "Equipped Pet: ${SpellCatalog.getGear(wizard.equippedPetId).name} • Affinity $myAff/${SpellCatalog.MAX_PET_AFFINITY}. Select any friend in the Wizards tab to start a Hatch!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        when (sessionsState) {
+            UiState.Loading -> item { CircularProgressIndicator() }
+            is UiState.Error -> item { Text(sessionsState.message, color = MaterialTheme.colorScheme.error) }
+            is UiState.Success -> {
+                if (sessionsState.data.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            title = "No Active Hatchery Eggs",
+                            subtitle = "Max out a pet's Affinity (100/100) via duels or Pet Snacks, then tap Hatch next to any Wizard!"
+                        )
+                    }
+                } else {
+                    items(sessionsState.data, key = { it.id }) { session ->
+                        val isInit = session.initiatorId == wizard.userId
+                        val partnerName = if (isInit) session.partnerName else session.initiatorName
+                        val myAccepted = if (isInit) session.initiatorAccepted else session.partnerAccepted
+                        val theirAccepted = if (isInit) session.partnerAccepted else session.initiatorAccepted
+                        val mcSpell = SpellCatalog.getSpell(SpellCatalog.resolveHatchSpellId(session.chosenMayCastSpellId, false).ifBlank { "fire_cat" })
+                        val wcSpell = SpellCatalog.getSpell(SpellCatalog.resolveHatchSpellId(session.chosenWillCastSpellId, true).ifBlank { "fire_blade" })
+                        val statMod = SpellCatalog.PetStatModType.fromKey(session.chosenStatModType)
+
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            border = BorderStroke(1.dp, if (session.status == "completed") LifeEmerald else ManaCyan)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = "Hatching with $partnerName • ${session.status.uppercase()}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (session.status == "completed") LifeEmerald else ManaCyan
+                                )
+                                Text(
+                                    text = "Inherited May-Cast: ${mcSpell.name} • Will-Cast: ${wcSpell.name} • Stat: +${statMod.bonusValue}${statMod.unit}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = "Locks: You=${if (myAccepted) "LOCKED" else "Pending"} • $partnerName=${if (theirAccepted) "LOCKED" else "Pending"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (session.status == "open") {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { onEditHatch(session) }, modifier = Modifier.weight(1f)) {
+                                            Text("Pick Talents")
+                                        }
+                                        Button(
+                                            onClick = { onAcceptHatch(session) },
+                                            enabled = !myAccepted,
+                                            modifier = Modifier.weight(1f).testTag("accept_hatch_${session.id}")
+                                        ) {
+                                            Text(if (theirAccepted) "Hatch Now!" else if (myAccepted) "Locked" else "Accept")
+                                        }
+                                        TextButton(onClick = { onCancelHatch(session.id) }) {
+                                            Text("Cancel", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectPetHatchDialog(
+    title: String,
+    wizard: WizardSave,
+    initialMayCast: String,
+    initialWillCast: String,
+    initialStatMod: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String, String) -> Unit
+) {
+    val petItems = remember { SpellCatalog.gearCatalog.filter { it.slot == GearSlot.PET } }
+    val mayCastSpellIds = remember(petItems) {
+        petItems.flatMap { it.mayCastAbilities }.map { it.spellId }.distinct()
+    }
+    val willCastSpellIds = remember(petItems) {
+        petItems.flatMap { it.willCastAbilities }.map { it.spellId }.distinct()
+    }
+    var chosenMayCast by remember {
+        mutableStateOf(
+            SpellCatalog.resolveHatchSpellId(initialMayCast, false)
+                .takeIf { it in mayCastSpellIds } ?: mayCastSpellIds.firstOrNull().orEmpty()
+        )
+    }
+    var chosenWillCast by remember {
+        mutableStateOf(
+            SpellCatalog.resolveHatchSpellId(initialWillCast, true)
+                .takeIf { it in willCastSpellIds } ?: willCastSpellIds.firstOrNull().orEmpty()
+        )
+    }
+    var chosenStatKey by remember { mutableStateOf(SpellCatalog.PetStatModType.fromKey(initialStatMod).key) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.88f)
+            .widthIn(max = 660.dp),
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Hatching Pet: ${SpellCatalog.getGear(wizard.equippedPetId).name} (100/100 Affinity)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LifeEmerald
+                )
+                Text("Choose Inherited May-Cast Spell:", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(mayCastSpellIds) { spId ->
+                        val sp = SpellCatalog.getSpell(spId)
+                        val active = spId == chosenMayCast
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) AstralGold.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant,
+                            border = if (active) BorderStroke(1.dp, AstralGold) else null,
+                            modifier = Modifier.clickable { chosenMayCast = spId }
+                        ) {
+                            Text(sp.name, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        }
+                    }
+                }
+
+                Text("Choose Inherited Will-Cast Spell:", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(willCastSpellIds) { spId ->
+                        val sp = SpellCatalog.getSpell(spId)
+                        val active = spId == chosenWillCast
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) ManaCyan.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant,
+                            border = if (active) BorderStroke(1.dp, ManaCyan) else null,
+                            modifier = Modifier.clickable { chosenWillCast = spId }
+                        ) {
+                            Text(sp.name, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        }
+                    }
+                }
+
+                Text("Choose Inherited Stat Modifier:", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(SpellCatalog.PetStatModType.entries) { st ->
+                        val active = st.key == chosenStatKey
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) LifeEmerald.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant,
+                            border = if (active) BorderStroke(1.dp, LifeEmerald) else null,
+                            modifier = Modifier.clickable { chosenStatKey = st.key }
+                        ) {
+                            Text("+${st.bonusValue}${st.unit}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(chosenMayCast, chosenWillCast, chosenStatKey) },
+                modifier = Modifier.testTag("confirm_pet_hatch_button")
+            ) {
+                Text("Confirm Hatch")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+

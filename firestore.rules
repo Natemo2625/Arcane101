@@ -51,46 +51,53 @@ service cloud.firestore {
              req.wins >= cur.wins && req.wins <= cur.wins + 1 &&
              req.gold <= cur.gold + 50000 &&
              req.xp <= cur.xp + 30000 &&
-             (!('ownedGearIds' in req) || !('ownedGearIds' in cur) || req.ownedGearIds.size() <= cur.ownedGearIds.size() + 8) &&
-             (!('ownedCastleIds' in req) || !('ownedCastleIds' in cur) || req.ownedCastleIds.size() <= cur.ownedCastleIds.size() + 3) &&
+             req.get('ownedGearIds', []).size() <= cur.get('ownedGearIds', []).size() + 8 &&
+             req.get('ownedCastleIds', []).size() <= cur.get('ownedCastleIds', []).size() + 3 &&
              req.treasureCards.size() <= cur.treasureCards.size() + 6;
     }
 
-    function isValidWizardSave(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.wizardName is string && data.wizardName.size() >= 2 && data.wizardName.size() <= 24 &&
-             isValidSchool(data.school) &&
-             data.level is int && data.level >= 1 && data.level <= 100 &&
-             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
-             data.gold is int && data.gold >= 0 && data.gold <= 10000000 &&
-             data.maxHp is int && data.maxHp >= 100 && data.maxHp <= 25000 &&
-             data.currentHp is int && data.currentHp >= 0 && data.currentHp <= 25000 &&
-             data.maxMana is int && data.maxMana >= 20 && data.maxMana <= 2000 &&
-             data.currentMana is int && data.currentMana >= 0 && data.currentMana <= 2000 &&
-             data.powerPipChance is int && data.powerPipChance >= 0 && data.powerPipChance <= 100 &&
-             data.accuracyBonus is int && data.accuracyBonus >= 0 && data.accuracyBonus <= 100 &&
-             data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
-             data.equippedHatId is string && data.equippedHatId.size() >= 1 && data.equippedHatId.size() <= 64 &&
-             data.equippedRobeId is string && data.equippedRobeId.size() >= 1 && data.equippedRobeId.size() <= 64 &&
-             data.equippedWandId is string && data.equippedWandId.size() >= 1 && data.equippedWandId.size() <= 64 &&
-             data.equippedPetId is string && data.equippedPetId.size() >= 1 && data.equippedPetId.size() <= 64 &&
-             (!('equippedPinId' in data) || (data.equippedPinId is string && data.equippedPinId.size() >= 1 && data.equippedPinId.size() <= 64)) &&
-             (!('equippedCastleId' in data) || (data.equippedCastleId is string && data.equippedCastleId.size() >= 1 && data.equippedCastleId.size() <= 64)) &&
-             isStringList(data.learnedSpellIds, 1, 150) &&
-             isStringList(data.deckSpellIds, 1, 40) &&
-             isStringList(data.treasureCards, 0, 50) &&
-             isStringList(data.completedQuestIds, 0, 150) &&
-             (!('ownedGearIds' in data) || isStringList(data.ownedGearIds, 0, 150)) &&
-             (!('ownedCastleIds' in data) || isStringList(data.ownedCastleIds, 0, 20)) &&
-             (!('ownedFurnitureIds' in data) || isStringList(data.ownedFurnitureIds, 0, 60)) &&
-             (!('placedFurnitureIds' in data) || isStringList(data.placedFurnitureIds, 0, 20)) &&
-             (!('skinToneIndex' in data) || (data.skinToneIndex is int && data.skinToneIndex >= 0 && data.skinToneIndex <= 5)) &&
-             (!('hairStyleIndex' in data) || (data.hairStyleIndex is int && data.hairStyleIndex >= 0 && data.hairStyleIndex <= 4)) &&
-             (!('hairColorIndex' in data) || (data.hairColorIndex is int && data.hairColorIndex >= 0 && data.hairColorIndex <= 6)) &&
-             (!('hatStyleIndex' in data) || (data.hatStyleIndex is int && data.hatStyleIndex >= 0 && data.hatStyleIndex <= 3)) &&
-             (!('robeTrimColorIndex' in data) || (data.robeTrimColorIndex is int && data.robeTrimColorIndex >= 0 && data.robeTrimColorIndex <= 5)) &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    function isValidWizardSave(d) {
+      return d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128 &&
+             d.wizardName is string && d.wizardName.size() >= 2 && d.wizardName.size() <= 24 &&
+             isValidSchool(d.school) &&
+             d.level is int && d.level >= 1 && d.level <= 100 &&
+             d.xp is int && d.xp >= 0 && d.xp <= 10000000 &&
+             d.gold is int && d.gold >= 0 && d.gold <= 10000000 &&
+             d.maxHp is int && d.maxHp >= 100 && d.maxHp <= 25000 &&
+             d.currentHp is int && d.currentHp >= 0 && d.currentHp <= 25000 &&
+             d.maxMana is int && d.maxMana >= 20 && d.maxMana <= 2000 &&
+             d.currentMana is int && d.currentMana >= 0 && d.currentMana <= 2000 &&
+             d.powerPipChance is int && d.powerPipChance >= 0 && d.powerPipChance <= 100 &&
+             d.accuracyBonus is int && d.accuracyBonus >= 0 && d.accuracyBonus <= 100 &&
+             d.wins is int && d.wins >= 0 && d.wins <= 1000000 &&
+             d.equippedHatId is string && d.equippedHatId.size() >= 1 && d.equippedHatId.size() <= 64 &&
+             d.equippedRobeId is string && d.equippedRobeId.size() >= 1 && d.equippedRobeId.size() <= 64 &&
+             d.equippedWandId is string && d.equippedWandId.size() >= 1 && d.equippedWandId.size() <= 64 &&
+             d.equippedPetId is string && d.equippedPetId.size() >= 1 && d.equippedPetId.size() <= 64 &&
+             d.get('equippedPinId', 'pin_none') is string && d.get('equippedPinId', 'pin_none').size() <= 64 &&
+             d.get('equippedCastleId', 'castle_dorm') is string && d.get('equippedCastleId', 'castle_dorm').size() <= 64 &&
+             d.learnedSpellIds is list && d.learnedSpellIds.size() >= 1 && d.learnedSpellIds.size() <= 150 &&
+             d.deckSpellIds is list && d.deckSpellIds.size() >= 1 && d.deckSpellIds.size() <= 40 &&
+             d.treasureCards is list && d.treasureCards.size() <= 50 &&
+             d.completedQuestIds is list && d.completedQuestIds.size() <= 150 &&
+             d.get('ownedGearIds', []) is list && d.get('ownedGearIds', []).size() <= 150 &&
+             d.get('ownedCastleIds', []) is list && d.get('ownedCastleIds', []).size() <= 20 &&
+             d.get('ownedFurnitureIds', []) is list && d.get('ownedFurnitureIds', []).size() <= 60 &&
+             d.get('placedFurnitureIds', []) is list && d.get('placedFurnitureIds', []).size() <= 20 &&
+             d.get('skinToneIndex', 0) in [0, 1, 2, 3, 4, 5] &&
+             d.get('hairStyleIndex', 0) in [0, 1, 2, 3, 4] &&
+             d.get('hairColorIndex', 0) in [0, 1, 2, 3, 4, 5, 6] &&
+             d.get('hatStyleIndex', 0) in [0, 1, 2, 3] &&
+             d.get('robeTrimColorIndex', 0) in [0, 1, 2, 3, 4, 5] &&
+             d.get('petAffinities', {}) is map && d.get('petAffinities', {}).size() <= 40 &&
+             d.get('hatchedPetTraits', {}) is map && d.get('hatchedPetTraits', {}).size() <= 40 &&
+             d.get('reagents', {}) is map && d.get('reagents', {}).size() <= 20 &&
+             d.get('unlockedBadgeIds', []) is list && d.get('unlockedBadgeIds', []).size() <= 30 &&
+             d.get('equippedBadgeId', '') is string && d.get('equippedBadgeId', '').size() <= 64 &&
+             d.get('dailyBountyDate', '') is string && d.get('dailyBountyDate', '').size() <= 20 &&
+             d.get('claimedBountyIds', []) is list && d.get('claimedBountyIds', []).size() <= 10 &&
+             d.createdAt is timestamp && d.createdAt <= request.time &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
     }
 
     function isValidPublicWizard(data) {
@@ -153,15 +160,22 @@ service cloud.firestore {
       return data.initiatorId is string && data.initiatorId.size() >= 1 && data.initiatorId.size() <= 128 &&
              data.initiatorName is string && data.initiatorName.size() >= 2 && data.initiatorName.size() <= 24 &&
              isValidSchool(data.initiatorSchool) &&
+             data.initiatorLevel is int && data.initiatorLevel >= 1 && data.initiatorLevel <= 100 &&
              data.partnerId is string && data.partnerId.size() >= 1 && data.partnerId.size() <= 128 &&
              data.partnerName is string && data.partnerName.size() >= 2 && data.partnerName.size() <= 24 &&
              isValidSchool(data.partnerSchool) &&
+             data.partnerLevel is int && data.partnerLevel >= 1 && data.partnerLevel <= 100 &&
+             (data.initiatorLevel - data.partnerLevel) >= -5 &&
+             (data.initiatorLevel - data.partnerLevel) <= 5 &&
              data.initiatorId != data.partnerId &&
              data.participantIds is list && data.participantIds.size() == 2 &&
              data.initiatorId in data.participantIds &&
              data.partnerId in data.participantIds &&
              isStringList(data.initiatorCards, 0, 4) &&
              isStringList(data.partnerCards, 0, 4) &&
+             isStringList(data.initiatorGearIds, 0, 2) &&
+             isStringList(data.partnerGearIds, 0, 2) &&
+             isStringList(data.appliedByIds, 0, 2) &&
              data.initiatorGold is int && data.initiatorGold >= 0 && data.initiatorGold <= 50000 &&
              data.partnerGold is int && data.partnerGold >= 0 && data.partnerGold <= 50000 &&
              data.initiatorAccepted is bool &&
@@ -171,8 +185,40 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidPetHatchSession(data) {
+      return data.initiatorId is string && data.initiatorId.size() >= 1 && data.initiatorId.size() <= 128 &&
+             data.initiatorName is string && data.initiatorName.size() >= 2 && data.initiatorName.size() <= 24 &&
+             isValidSchool(data.initiatorSchool) &&
+             data.initiatorLevel is int && data.initiatorLevel >= 1 && data.initiatorLevel <= 100 &&
+             data.initiatorPetId is string && data.initiatorPetId.size() >= 1 && data.initiatorPetId.size() <= 64 &&
+             data.initiatorAffinity is int && data.initiatorAffinity >= 100 && data.initiatorAffinity <= 100 &&
+             data.partnerId is string && data.partnerId.size() >= 1 && data.partnerId.size() <= 128 &&
+             data.partnerName is string && data.partnerName.size() >= 2 && data.partnerName.size() <= 24 &&
+             isValidSchool(data.partnerSchool) &&
+             data.partnerLevel is int && data.partnerLevel >= 1 && data.partnerLevel <= 100 &&
+             data.partnerPetId is string && data.partnerPetId.size() >= 1 && data.partnerPetId.size() <= 64 &&
+             data.partnerAffinity is int && data.partnerAffinity >= 100 && data.partnerAffinity <= 100 &&
+             data.initiatorId != data.partnerId &&
+             data.participantIds is list && data.participantIds.size() == 2 &&
+             data.initiatorId in data.participantIds &&
+             data.partnerId in data.participantIds &&
+             data.chosenMayCastSpellId is string && data.chosenMayCastSpellId.size() <= 64 &&
+             data.chosenWillCastSpellId is string && data.chosenWillCastSpellId.size() <= 64 &&
+             data.chosenStatModType in ['DAMAGE', 'ACCURACY', 'POWER_PIP', 'MAX_HP'] &&
+             data.initiatorAccepted is bool &&
+             data.partnerAccepted is bool &&
+             isStringList(data.claimedByIds, 0, 2) &&
+             data.status in ['open', 'completed', 'cancelled'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isValidDuelBattle(d) {
-      return d.hostId is string && d.hostId.size() >= 1 && d.hostId.size() <= 128 &&
+      let mode = d.get('mode', 'coop_pve');
+      let cap = (mode == 'pvp') ? 8 : 4;
+      let maxEvents = (mode == 'pvp') ? 24 : 12;
+      return mode in ['coop_pve', 'pvp'] &&
+             d.hostId is string && d.hostId.size() >= 1 && d.hostId.size() <= 128 &&
              d.zoneName is string && d.zoneName.size() >= 1 && d.zoneName.size() <= 40 &&
              d.enemyId is string && d.enemyId.size() >= 1 && d.enemyId.size() <= 64 &&
              d.enemyName is string && d.enemyName.size() >= 1 && d.enemyName.size() <= 64 &&
@@ -182,23 +228,27 @@ service cloud.firestore {
              d.enemyMaxHp is int && d.enemyMaxHp >= 50 && d.enemyMaxHp <= 250000 &&
              d.enemyRegularPips is int && d.enemyRegularPips >= 0 && d.enemyRegularPips <= 14 &&
              d.enemyPowerPips is int && d.enemyPowerPips >= 0 && d.enemyPowerPips <= 14 &&
-             (!('enemyEffects' in d) || d.enemyEffects is map) &&
-             (!('enemies' in d) || (d.enemies is list && d.enemies.size() >= 1 && d.enemies.size() <= 4)) &&
+             d.get('enemyEffects', {}) is map &&
+             d.get('enemies', []) is list && d.get('enemies', []).size() <= 4 &&
+             (mode == 'pvp' || !('enemies' in d) || d.enemies.size() >= 1) &&
+             d.get('gauntletId', '') is string && d.get('gauntletId', '').size() <= 64 &&
+             d.get('gauntletStage', 0) is int && d.get('gauntletStage', 0) >= 0 && d.get('gauntletStage', 0) <= 10 &&
+             d.get('winningTeam', -1) in [-1, 0, 1] &&
              d.round is int && d.round >= 1 && d.round <= 500 &&
              d.status in ['active', 'victory', 'defeat', 'cancelled'] &&
              d.joinable is bool &&
-             d.maxPlayers == 4 &&
-             isStringList(d.participantIds, 1, 4) &&
+             d.maxPlayers == cap &&
+             d.participantIds is list && d.participantIds.size() >= 1 && d.participantIds.size() <= cap &&
              d.hostId in d.participantIds &&
-             d.players is map && d.players.size() >= 1 && d.players.size() <= 4 &&
-             d.pendingActions is map && d.pendingActions.size() <= 4 &&
+             d.players is map && d.players.size() >= 1 && d.players.size() <= cap &&
+             d.pendingActions is map && d.pendingActions.size() <= cap &&
              d.combatLog is list && d.combatLog.size() <= 16 &&
              d.lastRoundSeq is int && d.lastRoundSeq >= 0 && d.lastRoundSeq <= 1000 &&
-             d.lastRoundEvents is list && d.lastRoundEvents.size() <= 12 &&
-             isStringList(d.claimedByIds, 0, 4) &&
+             d.lastRoundEvents is list && d.lastRoundEvents.size() <= maxEvents &&
+             d.claimedByIds is list && d.claimedByIds.size() <= cap &&
              d.xpReward is int && d.xpReward >= 0 && d.xpReward <= 500000 &&
              d.goldReward is int && d.goldReward >= 0 && d.goldReward <= 500000 &&
-             (!('roundStartedAt' in d) || (d.roundStartedAt is timestamp && d.roundStartedAt <= request.time)) &&
+             d.get('roundStartedAt', d.updatedAt) is timestamp && d.get('roundStartedAt', d.updatedAt) <= request.time &&
              d.createdAt is timestamp && d.createdAt <= request.time &&
              d.updatedAt is timestamp && d.updatedAt <= request.time;
     }
@@ -217,10 +267,10 @@ service cloud.firestore {
              req.maxPlayers == cur.maxPlayers &&
              isValidDuelBattle(req) &&
              (
-               // A: Another player joins active open battle (max 4 total)
+               // A: Another player joins active open battle (up to cur.maxPlayers total)
                (cur.status == 'active' &&
                 cur.joinable == true &&
-                cur.participantIds.size() < 4 &&
+                cur.participantIds.size() < cur.maxPlayers &&
                 !inCur &&
                 uid in req.participantIds &&
                 req.participantIds.size() == cur.participantIds.size() + 1 &&
@@ -255,7 +305,7 @@ service cloud.firestore {
                   'enemyHp', 'enemyMaxHp', 'enemyRegularPips', 'enemyPowerPips', 'enemyEffects', 'enemies',
                   'round', 'roundStartedAt', 'status', 'joinable', 'players', 'pendingActions', 'combatLog',
                   'lastRoundSeq', 'lastRoundEvents', 'xpReward', 'goldReward', 'tcRewardId',
-                  'gearDropId', 'furnitureDropId', 'castleDropId', 'updatedAt'
+                  'gearDropId', 'furnitureDropId', 'castleDropId', 'winningTeam', 'updatedAt'
                 ])) ||
 
                // D1: Last player cancels battle
@@ -312,6 +362,8 @@ service cloud.firestore {
                          'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
                          'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                         'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidWizardSave(incoming());
@@ -331,6 +383,8 @@ service cloud.firestore {
                          'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
                          'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                         'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                          'updatedAt'
                        ]);
 
@@ -396,14 +450,15 @@ service cloud.firestore {
                            'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
                            'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
                            'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                           'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                           'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                            'createdAt', 'updatedAt'
                          ]) &&
                          isValidWizardSave(incoming());
 
         allow update: if isSignedIn() &&
                          request.auth.uid == userId &&
-                         isValidId(userId) &&
-                         isValidId(wizardId) &&
+                         wizardId.size() <= 128 &&
                          request.resource.data.userId == resource.data.userId &&
                          request.resource.data.createdAt == resource.data.createdAt &&
                          canUpdateWizardProgression(resource.data, request.resource.data) &&
@@ -416,6 +471,8 @@ service cloud.firestore {
                            'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
                            'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
                            'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                           'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                           'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                            'updatedAt'
                          ]);
 
@@ -555,7 +612,7 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(offerId) && existing().sellerId == request.auth.uid;
     }
 
-    // --- 6. LIVE TWO-PLAYER TRADE SESSIONS ---
+    // --- 6. LIVE TWO-PLAYER LEVEL-GATED GEAR & TC TRADE SESSIONS ---
     match /trades/{tradeId} {
       allow get: if isSignedIn() && isValidId(tradeId) && (request.auth.uid in resource.data.participantIds);
       allow list: if isSignedIn() && (request.auth.uid in resource.data.participantIds);
@@ -567,52 +624,68 @@ service cloud.firestore {
                        incoming().partnerAccepted == false &&
                        incoming().partnerGold == 0 &&
                        incoming().partnerCards.size() == 0 &&
+                       incoming().partnerGearIds.size() == 0 &&
+                       incoming().appliedByIds.size() == 0 &&
                        incoming().keys().hasAll([
-                         'initiatorId', 'initiatorName', 'initiatorSchool',
-                         'partnerId', 'partnerName', 'partnerSchool',
+                         'initiatorId', 'initiatorName', 'initiatorSchool', 'initiatorLevel',
+                         'partnerId', 'partnerName', 'partnerSchool', 'partnerLevel',
                          'participantIds', 'initiatorCards', 'partnerCards',
+                         'initiatorGearIds', 'partnerGearIds',
                          'initiatorGold', 'partnerGold', 'initiatorAccepted', 'partnerAccepted',
-                         'status', 'createdAt', 'updatedAt'
+                         'appliedByIds', 'status', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'initiatorId', 'initiatorName', 'initiatorSchool',
-                         'partnerId', 'partnerName', 'partnerSchool',
+                         'initiatorId', 'initiatorName', 'initiatorSchool', 'initiatorLevel',
+                         'partnerId', 'partnerName', 'partnerSchool', 'partnerLevel',
                          'participantIds', 'initiatorCards', 'partnerCards',
+                         'initiatorGearIds', 'partnerGearIds',
                          'initiatorGold', 'partnerGold', 'initiatorAccepted', 'partnerAccepted',
-                         'status', 'createdAt', 'updatedAt'
+                         'appliedByIds', 'status', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidTradeSession(incoming());
 
       allow update: if isSignedIn() &&
                        isValidId(tradeId) &&
                        isValidTradeSession(incoming()) &&
-                       existing().status == 'open' &&
                        incoming().initiatorId == existing().initiatorId &&
                        incoming().partnerId == existing().partnerId &&
+                       incoming().initiatorLevel == existing().initiatorLevel &&
+                       incoming().partnerLevel == existing().partnerLevel &&
                        incoming().participantIds == existing().participantIds &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         ((request.auth.uid in existing().participantIds) &&
-                          incoming().status == 'cancelled' &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
-                         (request.auth.uid == existing().initiatorId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly([
-                            'initiatorCards', 'initiatorGold', 'initiatorAccepted', 'partnerAccepted', 'status', 'updatedAt'
-                          ]) &&
-                          (incoming().status == 'open' ||
-                           (incoming().status == 'completed' && incoming().initiatorAccepted == true && existing().partnerAccepted == true))) ||
-                         (request.auth.uid == existing().partnerId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly([
-                            'partnerCards', 'partnerGold', 'partnerAccepted', 'initiatorAccepted', 'status', 'updatedAt'
-                          ]) &&
-                          (incoming().status == 'open' ||
-                           (incoming().status == 'completed' && incoming().partnerAccepted == true && existing().initiatorAccepted == true)))
+                         (existing().status == 'open' &&
+                          (
+                            ((request.auth.uid in existing().participantIds) &&
+                             incoming().status == 'cancelled' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                            (request.auth.uid == existing().initiatorId &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'initiatorCards', 'initiatorGearIds', 'initiatorGold',
+                               'initiatorAccepted', 'partnerAccepted', 'status', 'appliedByIds', 'updatedAt'
+                             ]) &&
+                             (incoming().status == 'open' ||
+                              (incoming().status == 'completed' && incoming().initiatorAccepted == true && existing().partnerAccepted == true))) ||
+                            (request.auth.uid == existing().partnerId &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'partnerCards', 'partnerGearIds', 'partnerGold',
+                               'partnerAccepted', 'initiatorAccepted', 'status', 'appliedByIds', 'updatedAt'
+                             ]) &&
+                             (incoming().status == 'open' ||
+                              (incoming().status == 'completed' && incoming().partnerAccepted == true && existing().initiatorAccepted == true)))
+                          )) ||
+                         (existing().status == 'completed' &&
+                          (request.auth.uid in existing().participantIds) &&
+                          !(request.auth.uid in existing().appliedByIds) &&
+                          (request.auth.uid in incoming().appliedByIds) &&
+                          incoming().appliedByIds.hasAll(existing().appliedByIds) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['appliedByIds', 'updatedAt']))
                        );
 
       allow delete: if isSignedIn() && isValidId(tradeId) && (request.auth.uid in existing().participantIds);
     }
 
-    // --- 7. CO-OP JOINABLE DUEL BATTLES (Up to 4 Players) ---
+    // --- 7. CO-OP JOINABLE DUEL BATTLES (PvE up to 4 / Castle 4v4 PvP up to 8) ---
     match /duel_battles/{battleId} {
       allow get: if isSignedIn() && isValidId(battleId);
       allow list: if isSignedIn() && (resource.data.joinable == true || request.auth.uid in resource.data.participantIds);
@@ -626,7 +699,7 @@ service cloud.firestore {
                        request.auth.uid in incoming().players.keys() &&
                        incoming().status == 'active' &&
                        incoming().joinable == true &&
-                       incoming().maxPlayers == 4 &&
+                       incoming().maxPlayers in [4, 8] &&
                        incoming().round == 1 &&
                        incoming().lastRoundSeq == 0 &&
                        incoming().keys().hasAll([
@@ -642,13 +715,72 @@ service cloud.firestore {
                          'round', 'roundStartedAt', 'status', 'joinable', 'maxPlayers', 'participantIds',
                          'players', 'pendingActions', 'combatLog', 'lastRoundSeq', 'lastRoundEvents',
                          'claimedByIds', 'xpReward', 'goldReward', 'tcRewardId',
-                         'gearDropId', 'furnitureDropId', 'castleDropId', 'createdAt', 'updatedAt'
+                         'gearDropId', 'furnitureDropId', 'castleDropId',
+                         'mode', 'gauntletId', 'gauntletStage', 'winningTeam',
+                         'createdAt', 'updatedAt'
                        ]) &&
                        isValidDuelBattle(incoming());
 
       allow update: if isSignedIn() && isValidId(battleId) && canUpdateDuelBattle();
 
       allow delete: if isSignedIn() && isValidId(battleId) && request.auth.uid == existing().hostId;
+    }
+
+    // --- 8. PET HATCHING SESSIONS (Max Affinity 100/100 Required, Any Wizard Level) ---
+    match /pet_hatch_sessions/{hatchId} {
+      allow get: if isSignedIn() && isValidId(hatchId) && (request.auth.uid in resource.data.participantIds);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.participantIds);
+
+      allow create: if isSignedIn() &&
+                       isValidId(hatchId) &&
+                       incoming().initiatorId == request.auth.uid &&
+                       incoming().status == 'open' &&
+                       incoming().partnerAccepted == false &&
+                       incoming().claimedByIds.size() == 0 &&
+                       incoming().keys().hasAll([
+                         'initiatorId', 'initiatorName', 'initiatorSchool', 'initiatorLevel', 'initiatorPetId', 'initiatorAffinity',
+                         'partnerId', 'partnerName', 'partnerSchool', 'partnerLevel', 'partnerPetId', 'partnerAffinity',
+                         'participantIds', 'chosenMayCastSpellId', 'chosenWillCastSpellId', 'chosenStatModType',
+                         'initiatorAccepted', 'partnerAccepted', 'claimedByIds', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'initiatorId', 'initiatorName', 'initiatorSchool', 'initiatorLevel', 'initiatorPetId', 'initiatorAffinity',
+                         'partnerId', 'partnerName', 'partnerSchool', 'partnerLevel', 'partnerPetId', 'partnerAffinity',
+                         'participantIds', 'chosenMayCastSpellId', 'chosenWillCastSpellId', 'chosenStatModType',
+                         'initiatorAccepted', 'partnerAccepted', 'claimedByIds', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPetHatchSession(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(hatchId) &&
+                       isValidPetHatchSession(incoming()) &&
+                       incoming().initiatorId == existing().initiatorId &&
+                       incoming().partnerId == existing().partnerId &&
+                       incoming().participantIds == existing().participantIds &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (existing().status == 'open' &&
+                          (
+                            ((request.auth.uid in existing().participantIds) &&
+                             incoming().status == 'cancelled' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                            ((request.auth.uid in existing().participantIds) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'initiatorPetId', 'partnerPetId', 'chosenMayCastSpellId', 'chosenWillCastSpellId',
+                               'chosenStatModType', 'initiatorAccepted', 'partnerAccepted', 'status', 'claimedByIds', 'updatedAt'
+                             ]) &&
+                             (incoming().status == 'open' ||
+                              (incoming().status == 'completed' && incoming().initiatorAccepted == true && incoming().partnerAccepted == true)))
+                          )) ||
+                         (existing().status == 'completed' &&
+                          (request.auth.uid in existing().participantIds) &&
+                          !(request.auth.uid in existing().claimedByIds) &&
+                          (request.auth.uid in incoming().claimedByIds) &&
+                          incoming().claimedByIds.hasAll(existing().claimedByIds) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['claimedByIds', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(hatchId) && (request.auth.uid in existing().participantIds);
     }
   }
 }

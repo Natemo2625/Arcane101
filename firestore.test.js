@@ -419,27 +419,60 @@ test("BazaarOffer (/bazaar_offers): create, active query, non-seller claim succe
   );
 });
 
-test("TradeSession (/trades): two-player offer, mutual lock/completion succeed; premature completion & non-participant fail", async () => {
+test("TradeSession (/trades): level-gated (+-5) gear & TC trade, lock/completion & appliedByIds succeed; boosting diff >5 & premature completion fail", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
   const now = new Date(Date.now() - 2000);
 
+  // Boosting guard: level diff = 6 (12 vs 6) MUST FAIL
+  await assertFails(
+    aliceDb.collection("trades").doc("trade_boost_blocked").set({
+      initiatorId: ALICE_UID,
+      initiatorName: "Vespera",
+      initiatorSchool: "FIRE",
+      initiatorLevel: 12,
+      partnerId: BOB_UID,
+      partnerName: "Frostweaver",
+      partnerSchool: "ICE",
+      partnerLevel: 6,
+      participantIds: [ALICE_UID, BOB_UID],
+      initiatorCards: ["tc_meteor"],
+      partnerCards: [],
+      initiatorGearIds: ["hat_bazaar_frost"],
+      partnerGearIds: [],
+      initiatorGold: 100,
+      partnerGold: 0,
+      initiatorAccepted: false,
+      partnerAccepted: false,
+      appliedByIds: [],
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Level diff = 5 (10 vs 5) with 1 spare gear piece succeeds
   await assertSucceeds(
     aliceDb.collection("trades").doc("trade_1").set({
       initiatorId: ALICE_UID,
       initiatorName: "Vespera",
       initiatorSchool: "FIRE",
+      initiatorLevel: 10,
       partnerId: BOB_UID,
       partnerName: "Frostweaver",
       partnerSchool: "ICE",
+      partnerLevel: 5,
       participantIds: [ALICE_UID, BOB_UID],
       initiatorCards: ["tc_meteor"],
       partnerCards: [],
+      initiatorGearIds: ["hat_bazaar_frost"],
+      partnerGearIds: [],
       initiatorGold: 100,
       partnerGold: 0,
       initiatorAccepted: false,
       partnerAccepted: false,
+      appliedByIds: [],
       status: "open",
       createdAt: now,
       updatedAt: now,
@@ -456,6 +489,7 @@ test("TradeSession (/trades): two-player offer, mutual lock/completion succeed; 
   await assertSucceeds(
     bobDb.collection("trades").doc("trade_1").update({
       partnerCards: ["tc_tower_shield"],
+      partnerGearIds: ["wand_bazaar_storm"],
       partnerGold: 50,
       partnerAccepted: true,
       initiatorAccepted: false,
@@ -466,9 +500,18 @@ test("TradeSession (/trades): two-player offer, mutual lock/completion succeed; 
     aliceDb.collection("trades").doc("trade_1").update({
       initiatorAccepted: true,
       status: "completed",
+      appliedByIds: [ALICE_UID],
       updatedAt: new Date(Date.now() - 400),
     })
   );
+  // Bob claims his side of completed trade idempotently
+  await assertSucceeds(
+    bobDb.collection("trades").doc("trade_1").update({
+      appliedByIds: [ALICE_UID, BOB_UID],
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  // Mutating gold/cards after completion MUST FAIL
   await assertFails(
     bobDb.collection("trades").doc("trade_1").update({
       partnerGold: 0,
@@ -863,16 +906,47 @@ test("Full Account Deletion cleanup: owner queries & batch deletes across all co
       initiatorId: ALICE_UID,
       initiatorName: "Vespera",
       initiatorSchool: "FIRE",
+      initiatorLevel: 3,
       partnerId: BOB_UID,
       partnerName: "Frostweaver",
       partnerSchool: "ICE",
+      partnerLevel: 4,
       participantIds: [ALICE_UID, BOB_UID],
       initiatorCards: ["tc_meteor"],
       partnerCards: [],
+      initiatorGearIds: [],
+      partnerGearIds: [],
       initiatorGold: 50,
       partnerGold: 0,
       initiatorAccepted: false,
       partnerAccepted: false,
+      appliedByIds: [],
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("pet_hatch_sessions").doc("hatch_del_1").set({
+      initiatorId: ALICE_UID,
+      initiatorName: "Vespera",
+      initiatorSchool: "FIRE",
+      initiatorLevel: 3,
+      initiatorPetId: "pet_imp",
+      initiatorAffinity: 100,
+      partnerId: BOB_UID,
+      partnerName: "Frostweaver",
+      partnerSchool: "ICE",
+      partnerLevel: 4,
+      partnerPetId: "pet_phoenix",
+      partnerAffinity: 100,
+      participantIds: [ALICE_UID, BOB_UID],
+      chosenMayCastSpellId: "pet_phoenix",
+      chosenWillCastSpellId: "pet_imp",
+      chosenStatModType: "DAMAGE",
+      initiatorAccepted: false,
+      partnerAccepted: false,
+      claimedByIds: [],
       status: "open",
       createdAt: now,
       updatedAt: now,
@@ -893,6 +967,7 @@ test("Full Account Deletion cleanup: owner queries & batch deletes across all co
   const frSnap = await assertSucceeds(aliceDb.collection("friendships").where("participantIds", "array-contains", ALICE_UID).get());
   const bazSnap = await assertSucceeds(aliceDb.collection("bazaar_offers").where("sellerId", "==", ALICE_UID).get());
   const trSnap = await assertSucceeds(aliceDb.collection("trades").where("participantIds", "array-contains", ALICE_UID).get());
+  const hatchSnap = await assertSucceeds(aliceDb.collection("pet_hatch_sessions").where("participantIds", "array-contains", ALICE_UID).get());
   const duelSnap = await assertSucceeds(aliceDb.collection("duel_battles").where("participantIds", "array-contains", ALICE_UID).get());
 
   const refsToDelete = [
@@ -904,6 +979,7 @@ test("Full Account Deletion cleanup: owner queries & batch deletes across all co
     ...frSnap.docs.map((d) => d.ref),
     ...bazSnap.docs.map((d) => d.ref),
     ...trSnap.docs.map((d) => d.ref),
+    ...hatchSnap.docs.map((d) => d.ref),
     ...duelSnap.docs.filter((d) => d.data().hostId === ALICE_UID).map((d) => d.ref),
   ];
 
@@ -936,10 +1012,35 @@ test("Anti-cheat progression bounds & tutorialCompleted field enforcement", asyn
       .set(validWizardSave(ALICE_UID))
   );
 
-  // Legitimate battle win & level-up succeeds
+  // Legitimate battle win, level-up & extended affinity/hatched/reagent/badge/bounty fields succeed
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1")
-      .update({ level: 4, xp: 500, gold: 1200, wins: 5, updatedAt: now })
+      .update({
+        level: 4,
+        xp: 500,
+        gold: 1200,
+        wins: 5,
+        petAffinities: { pet_imp: 100 },
+        hatchedPetTraits: {
+          pet_imp: {
+            mayCastSpellId: "pet_phoenix",
+            mayCastLabel: "May-Cast Phoenix",
+            mayCastChance: 22,
+            willCastSpellId: "pet_star_dragon",
+            willCastLabel: "Will-Cast Starfall",
+            willCastCooldown: 3,
+            statBonusType: "DAMAGE",
+            statBonusValue: 8,
+            hatchedFromPetName: "Solar Phoenix",
+          },
+        },
+        reagents: { reagent_astral_ember: 3, reagent_chronos_cog: 2 },
+        unlockedBadgeIds: ["badge_bounty_hunter"],
+        equippedBadgeId: "badge_bounty_hunter",
+        dailyBountyDate: "2026-12-09",
+        claimedBountyIds: ["bounty_tidecaller"],
+        updatedAt: now,
+      })
   );
 
   // Tampered instant gold hack (+9,000,000) fails
@@ -961,6 +1062,236 @@ test("Anti-cheat progression bounds & tutorialCompleted field enforcement", asyn
       .update({ ownedGearIds: hackedGear, updatedAt: now })
   );
 });
+
+test("PetHatchSession (/pet_hatch_sessions): requires 100 affinity, allows any wizard level gap (Lv.50 vs Lv.1), dual acceptance & claim", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Fails if initiatorAffinity < 100
+  await assertFails(
+    aliceDb.collection("pet_hatch_sessions").doc("hatch_low_aff").set({
+      initiatorId: ALICE_UID,
+      initiatorName: "Vespera",
+      initiatorSchool: "FIRE",
+      initiatorLevel: 50,
+      initiatorPetId: "pet_phoenix",
+      initiatorAffinity: 90,
+      partnerId: BOB_UID,
+      partnerName: "NoviceBob",
+      partnerSchool: "ICE",
+      partnerLevel: 1,
+      partnerPetId: "pet_imp",
+      partnerAffinity: 100,
+      participantIds: [ALICE_UID, BOB_UID],
+      chosenMayCastSpellId: "pet_phoenix",
+      chosenWillCastSpellId: "pet_imp",
+      chosenStatModType: "DAMAGE",
+      initiatorAccepted: false,
+      partnerAccepted: false,
+      claimedByIds: [],
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Succeeds at ANY wizard level gap (Lv.50 vs Lv.1) when both have 100 affinity
+  await assertSucceeds(
+    aliceDb.collection("pet_hatch_sessions").doc("hatch_1").set({
+      initiatorId: ALICE_UID,
+      initiatorName: "Vespera",
+      initiatorSchool: "FIRE",
+      initiatorLevel: 50,
+      initiatorPetId: "pet_phoenix",
+      initiatorAffinity: 100,
+      partnerId: BOB_UID,
+      partnerName: "NoviceBob",
+      partnerSchool: "ICE",
+      partnerLevel: 1,
+      partnerPetId: "pet_imp",
+      partnerAffinity: 100,
+      participantIds: [ALICE_UID, BOB_UID],
+      chosenMayCastSpellId: "pet_phoenix",
+      chosenWillCastSpellId: "pet_imp",
+      chosenStatModType: "DAMAGE",
+      initiatorAccepted: false,
+      partnerAccepted: false,
+      claimedByIds: [],
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Outsider Charlie cannot read
+  await assertFails(charlieDb.collection("pet_hatch_sessions").doc("hatch_1").get());
+
+  // Premature completion before both accept MUST FAIL
+  await assertFails(
+    aliceDb.collection("pet_hatch_sessions").doc("hatch_1").update({
+      initiatorAccepted: true,
+      status: "completed",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Partner Bob updates partner pet & chosen traits and accepts
+  await assertSucceeds(
+    bobDb.collection("pet_hatch_sessions").doc("hatch_1").update({
+      partnerPetId: "pet_star_dragon",
+      chosenWillCastSpellId: "pet_star_dragon",
+      chosenStatModType: "POWER_PIP",
+      partnerAccepted: true,
+      initiatorAccepted: false,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+
+  // Initiator Alice accepts -> completed & claims her hatch
+  await assertSucceeds(
+    aliceDb.collection("pet_hatch_sessions").doc("hatch_1").update({
+      initiatorAccepted: true,
+      status: "completed",
+      claimedByIds: [ALICE_UID],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Partner Bob claims his hatch idempotently
+  await assertSucceeds(
+    bobDb.collection("pet_hatch_sessions").doc("hatch_1").update({
+      claimedByIds: [ALICE_UID, BOB_UID],
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Tampering traits after completion MUST FAIL
+  await assertFails(
+    bobDb.collection("pet_hatch_sessions").doc("hatch_1").update({
+      chosenStatModType: "MAX_HP",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+});
+
+test("Castle 4v4 PvP (/duel_battles): mode='pvp', maxPlayers=8 alternating Team 0/1 fill, rejecting 9th, resolving PvP victory", async () => {
+  const uids = Array.from({ length: 9 }, (_, i) => `pvp_wiz_${i + 1}`);
+  const dbs = uids.map((uid) => testEnv.authenticatedContext(uid).firestore());
+  const now = new Date(Date.now() - 2000);
+
+  function pvpSlot(uid, idx, teamIndex) {
+    return {
+      userId: uid,
+      wizardName: `Duelist${idx + 1}`,
+      school: idx % 2 === 0 ? "FIRE" : "ICE",
+      level: 10,
+      hp: 800,
+      maxHp: 800,
+      regularPips: 1,
+      powerPips: 1,
+      accuracyBonus: 6,
+      damageBonusPercent: 12,
+      slotIndex: idx,
+      teamIndex,
+      equippedHatId: "hat_apprentice",
+      equippedRobeId: "robe_apprentice",
+      equippedWandId: "wand_ember",
+      equippedPetId: "pet_imp",
+      skinToneIndex: 1,
+      hairStyleIndex: 0,
+      hairColorIndex: 1,
+      hatStyleIndex: 0,
+      robeTrimColorIndex: 0,
+    };
+  }
+
+  // Host (uid 0) creates Castle 4v4 PvP battle (Team 0 = 1/4, Team 1 = 0/4)
+  await assertSucceeds(
+    dbs[0].collection("duel_battles").doc("pvp_battle_1").set({
+      hostId: uids[0],
+      mode: "pvp",
+      zoneName: "Grand Estate Arena",
+      enemyId: "lost_soul",
+      enemyName: "Castle 4v4 Arena",
+      enemySchool: "BALANCE",
+      enemyIsBoss: false,
+      enemyHp: 100,
+      enemyMaxHp: 100,
+      enemyRegularPips: 0,
+      enemyPowerPips: 0,
+      enemyEffects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+      enemies: [],
+      round: 1,
+      status: "active",
+      joinable: true,
+      maxPlayers: 8,
+      winningTeam: -1,
+      participantIds: [uids[0]],
+      players: { [uids[0]]: pvpSlot(uids[0], 0, 0) },
+      pendingActions: {},
+      combatLog: ["Duelist1 opened the Castle 4v4 PvP Circle!"],
+      lastRoundSeq: 0,
+      lastRoundEvents: [],
+      claimedByIds: [],
+      xpReward: 0,
+      goldReward: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Joiners 1..7 alternate sides (1->Team1, 2->Team0, 3->Team1, ..., 7->Team1; 8th closes joinable)
+  const currentIds = [uids[0]];
+  for (let i = 1; i < 8; i++) {
+    currentIds.push(uids[i]);
+    const teamIdx = i % 2; // 0, 1, 0, 1, 0, 1, 0, 1 (4 per side)
+    await assertSucceeds(
+      dbs[i].collection("duel_battles").doc("pvp_battle_1").update({
+        participantIds: [...currentIds],
+        [`players.${uids[i]}`]: pvpSlot(uids[i], i, teamIdx),
+        joinable: currentIds.length < 8,
+        combatLog: [`Duelist${i + 1} joined Team ${teamIdx === 0 ? "Alpha" : "Omega"}!`],
+        updatedAt: new Date(Date.now() - (1500 - i * 100)),
+      })
+    );
+  }
+
+  // 9th player MUST FAIL to join an 8-player 4v4 PvP duel
+  await assertFails(
+    dbs[8].collection("duel_battles").doc("pvp_battle_1").update({
+      participantIds: [...currentIds, uids[8]],
+      [`players.${uids[8]}`]: pvpSlot(uids[8], 7, 0),
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Host resolves PvP victory for Team 0 (Team Alpha)
+  await assertSucceeds(
+    dbs[0].collection("duel_battles").doc("pvp_battle_1").update({
+      status: "victory",
+      winningTeam: 0,
+      joinable: false,
+      round: 2,
+      pendingActions: {},
+      lastRoundSeq: 1,
+      lastRoundEvents: [{ fromPlayer: true, casterUid: uids[0], casterSlot: 0, targetSlot: 1, casterName: "Duelist1", spellName: "Fire Cat", amount: 800 }],
+      xpReward: 140,
+      goldReward: 120,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // Participant from Team 1 can mark claimedByIds cleanly too
+  await assertSucceeds(
+    dbs[1].collection("duel_battles").doc("pvp_battle_1").update({
+      claimedByIds: [uids[1]],
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+});
+
 
 
 

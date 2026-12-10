@@ -11,6 +11,8 @@ import com.example.combat.DuelState
 import com.example.combat.TeammateUiState
 import com.example.data.AccountDeletionResult
 import com.example.data.CoopBattleRepository
+import com.example.data.ServerAuthorityClient
+import com.example.data.ServerCallOutcome
 import com.example.data.WizardRepository
 import com.example.model.AccountSettings
 import com.example.model.CastleItem
@@ -73,6 +75,7 @@ class WizardViewModel(
 ) : ViewModel() {
 
     val worldState = WorldGameState()
+    private val serverAuthority = ServerAuthorityClient()
 
     private val reloadTrigger = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
 
@@ -392,7 +395,7 @@ class WizardViewModel(
         _selectedWizardId.value = wizard.id
         _isCreatingWizard.value = false
         _isInWizardSelect.value = false
-        worldState.teleportToZone(SpiralZone.WIZARD_COMMONS, 0f, 2f)
+        worldState.teleportToZone(SpiralZone.WIZARD_COMMONS, 0f, 3.8f)
         val settings = (accountSettingsState.value as? UiState.Success)?.data
         if (settings?.tutorialCompleted != true && !tutorialDismissedThisSession) {
             _showTutorial.value = true
@@ -440,7 +443,7 @@ class WizardViewModel(
                 _selectedWizardId.value = slotId
                 _isCreatingWizard.value = false
                 _isInWizardSelect.value = false
-                worldState.teleportToZone(SpiralZone.WIZARD_COMMONS, 0f, 2f)
+                worldState.teleportToZone(SpiralZone.WIZARD_COMMONS, 0f, 3.8f)
                 if (shouldStartTutorial) {
                     tutorialDismissedThisSession = false
                     _showTutorial.value = true
@@ -630,7 +633,12 @@ class WizardViewModel(
 
     // === COMBAT (1-4 PLAYER CO-OP + POST-ANIMATION VICTORY/DEFEAT) ===
 
-    fun startDuel(enemyTemplate: EnemyTemplate) {
+    fun startDuel(
+        enemyTemplate: EnemyTemplate,
+        gauntletId: String = "",
+        gauntletStage: Int = 0,
+        gauntletTotalStages: Int = 0
+    ) {
         val save = (wizardState.value as? UiState.Success)?.data ?: return
         if (save.deckSpellIds.isEmpty()) {
             _bannerMessage.value = "Add at least 1 spell to your Deck in the Spellbook before dueling!"
@@ -642,7 +650,8 @@ class WizardViewModel(
         val pet = SpellCatalog.getGear(save.equippedPetId)
         val pin = SpellCatalog.getGear(save.equippedPinId)
 
-        val battleId = "battle_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val isDummy = enemyTemplate.id == "training_dummy"
+        val battleId = if (isDummy) null else "battle_${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val duel = CombatEngine.startDuel(
             wizard = save,
             enemyTemplate = enemyTemplate,
@@ -652,17 +661,139 @@ class WizardViewModel(
             pet = pet,
             pin = pin,
             powerPipChance = save.powerPipChance.toInt(),
-            battleId = battleId
+            battleId = battleId,
+            gauntletId = gauntletId,
+            gauntletStage = gauntletStage,
+            gauntletTotalStages = gauntletTotalStages
         )
 
         resetDuelRuntimeTracking()
+        worldState.duelIsPvp = false
+        worldState.duelIsTrainingDummy = isDummy
         worldState.duelEnemyId = enemyTemplate.id
         worldState.duelEnemySchool = enemyTemplate.school
         worldState.duelEnemyIsBoss = enemyTemplate.isBoss
         syncWorldDuelRenderers(duel.teammates, duel.enemies, enemyTemplate)
         worldState.clearDuelAnim()
         worldState.duelMode = true
-        _activeDuel.value = duel.copy(turnSecondsRemaining = 30)
+        _activeDuel.value = duel.copy(turnSecondsRemaining = if (isDummy) null else 30)
+        if (!isDummy) {
+            syncActiveTurnTimer()
+        }
+
+        if (battleId != null) {
+            coopCreateJob = viewModelScope.launch {
+                val res = coopRepository.createBattle(
+                    battleId = battleId,
+                    host = save,
+                    zone = worldState.zone,
+                    hostCombatant = duel.player,
+                    enemy = enemyTemplate,
+                    mode = "coop_pve",
+                    gauntletId = gauntletId,
+                    gauntletStage = gauntletStage
+                )
+                if (res.isSuccess) {
+                    coopSyncEnabled = true
+                    attachCoopBattleObserver(battleId, enemyTemplate)
+                } else {
+                    coopSyncEnabled = false
+                }
+            }
+        }
+    }
+
+    fun startTrainingDummyDuel() {
+        val dummy = WorldData.enemyTemplates["training_dummy"] ?: return
+        startDuel(dummy)
+    }
+
+    fun startGauntletRun(gauntletId: String) {
+        val gauntlet = SpellCatalog.getGauntlet(gauntletId) ?: return
+        val firstRoom = gauntlet.rooms.firstOrNull() ?: return
+        val enemy = WorldData.enemyTemplates[firstRoom.enemyId] ?: return
+        _bannerMessage.value = "Entered ${gauntlet.title} — Stage 1/${gauntlet.rooms.size}: ${firstRoom.roomTitle}!"
+        startDuel(
+            enemyTemplate = enemy,
+            gauntletId = gauntlet.id,
+            gauntletStage = 1,
+            gauntletTotalStages = gauntlet.rooms.size
+        )
+    }
+
+    fun advanceGauntletNextRoom() {
+        val current = _activeDuel.value ?: return
+        val gauntlet = SpellCatalog.getGauntlet(current.gauntletId) ?: return
+        val nextStage = current.gauntletStage + 1
+        val nextRoom = gauntlet.rooms.getOrNull(nextStage - 1)
+        if (nextRoom == null) {
+            exitDuel(fled = false)
+            return
+        }
+        val enemy = WorldData.enemyTemplates[nextRoom.enemyId] ?: return
+        exitDuel(fled = false)
+        _bannerMessage.value = "${gauntlet.title} — Stage $nextStage/${gauntlet.rooms.size}: ${nextRoom.roomTitle}!"
+        startDuel(
+            enemyTemplate = enemy,
+            gauntletId = gauntlet.id,
+            gauntletStage = nextStage,
+            gauntletTotalStages = gauntlet.rooms.size
+        )
+    }
+
+    fun startCastlePvpBattle() {
+        val save = (wizardState.value as? UiState.Success)?.data ?: return
+        if (save.deckSpellIds.isEmpty()) {
+            _bannerMessage.value = "Add at least 1 spell to your Deck in the Spellbook before entering Castle PvP!"
+            return
+        }
+        val hat = SpellCatalog.getGear(save.equippedHatId)
+        val robe = SpellCatalog.getGear(save.equippedRobeId)
+        val wand = SpellCatalog.getGear(save.equippedWandId)
+        val pet = SpellCatalog.getGear(save.equippedPetId)
+        val pin = SpellCatalog.getGear(save.equippedPinId)
+
+        val pvpPlaceholder = EnemyTemplate(
+            id = "pvp_arena",
+            name = "Castle 4v4 PvP",
+            school = MagicSchool.BALANCE,
+            rank = 1,
+            maxHp = 100,
+            isBoss = false,
+            spellIds = emptyList(),
+            xpReward = 140,
+            goldReward = 120,
+            tcDropId = null
+        )
+        val battleId = "pvp_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val duel = CombatEngine.startDuel(
+            wizard = save,
+            enemyTemplate = pvpPlaceholder,
+            hat = hat,
+            robe = robe,
+            wand = wand,
+            pet = pet,
+            pin = pin,
+            powerPipChance = save.powerPipChance.toInt(),
+            battleId = battleId
+        ).copy(
+            isPvp = true,
+            myTeamIndex = 0,
+            enemies = emptyList(),
+            opposingWizards = emptyList(),
+            combatLog = listOf("Opened 4v4 Castle PvP Circle! Wizards alternate teams as they join.")
+        )
+
+        resetDuelRuntimeTracking()
+        worldState.duelIsPvp = true
+        worldState.duelIsTrainingDummy = false
+        worldState.duelEnemyId = pvpPlaceholder.id
+        worldState.duelEnemySchool = MagicSchool.BALANCE
+        worldState.duelEnemyIsBoss = false
+        syncWorldDuelRenderers(duel.teammates, emptyList(), pvpPlaceholder, opposingWizards = emptyList())
+        worldState.clearDuelAnim()
+        worldState.duelMode = true
+        _activeDuel.value = duel
         syncActiveTurnTimer()
 
         coopCreateJob = viewModelScope.launch {
@@ -671,13 +802,15 @@ class WizardViewModel(
                 host = save,
                 zone = worldState.zone,
                 hostCombatant = duel.player,
-                enemy = enemyTemplate
+                enemy = pvpPlaceholder,
+                mode = "pvp"
             )
             if (res.isSuccess) {
                 coopSyncEnabled = true
-                attachCoopBattleObserver(battleId, enemyTemplate)
+                attachCoopBattleObserver(battleId, pvpPlaceholder)
             } else {
                 coopSyncEnabled = false
+                _bannerMessage.value = "Could not host online Castle PvP match."
             }
         }
     }
@@ -696,8 +829,13 @@ class WizardViewModel(
             _bannerMessage.value = "You are already in this battle!"
             return
         }
-        if (battle.participantIds.size >= 4 || !battle.joinable) {
-            _bannerMessage.value = "This battle is already full (4/4 wizards)."
+        val cap = battle.maxPlayers.coerceIn(4, 8)
+        if (battle.participantIds.size >= cap || !battle.joinable) {
+            _bannerMessage.value = if (battle.isPvp) {
+                "4v4 PvP circle is already full ($cap/$cap wizards)."
+            } else {
+                "This battle is already full ($cap/$cap wizards)."
+            }
             return
         }
 
@@ -711,7 +849,7 @@ class WizardViewModel(
             xpReward = 80,
             goldReward = 50,
             tcDropId = null,
-            spellIds = listOf("dark_sprite", "ghoul")
+            spellIds = if (battle.isPvp) emptyList() else listOf("dark_sprite", "ghoul")
         )
 
         val hat = SpellCatalog.getGear(save.equippedHatId)
@@ -740,7 +878,8 @@ class WizardViewModel(
                 val remainingDraw = deck.drop(7)
                 val tcDeck = save.treasureCards.map { SpellCatalog.getSpell(it) }.shuffled()
 
-                val teammatesUi = joined.orderedPlayers.map { slot ->
+                val myTeam = joined.players[currentUserId]?.teamIndex ?: 0
+                val allSlotsUi = joined.orderedPlayers.map { slot ->
                     TeammateUiState(
                         userId = slot.userId,
                         combatant = slot.toCombatantState(),
@@ -750,15 +889,27 @@ class WizardViewModel(
                         equippedHatId = slot.equippedHatId,
                         equippedRobeId = slot.equippedRobeId,
                         equippedWandId = slot.equippedWandId,
-                        equippedPetId = slot.equippedPetId
+                        equippedPetId = slot.equippedPetId,
+                        teamIndex = slot.teamIndex,
+                        equippedBadgeId = slot.equippedBadgeId
                     )
                 }
+                val teammatesUi = if (joined.isPvp) allSlotsUi.filter { it.teamIndex == myTeam } else allSlotsUi
+                val oppUi = if (joined.isPvp) allSlotsUi.filter { it.teamIndex != myTeam } else emptyList()
+                val initialEnemies = if (joined.isPvp) {
+                    oppUi.map { it.combatant.copy(isPlayer = false) }
+                } else {
+                    joined.toEnemyCombatants()
+                }
+                val hatchedTrait = save.hatchedTraitFor(pet.id)
+                val gauntlet = SpellCatalog.getGauntlet(joined.gauntletId)
 
-                val initialEnemies = joined.toEnemyCombatants()
+                worldState.duelIsPvp = joined.isPvp
+                worldState.duelIsTrainingDummy = false
                 worldState.duelEnemyId = enemyTemplate.id
                 worldState.duelEnemySchool = enemyTemplate.school
                 worldState.duelEnemyIsBoss = enemyTemplate.isBoss
-                syncWorldDuelRenderers(teammatesUi, initialEnemies, enemyTemplate)
+                syncWorldDuelRenderers(teammatesUi, initialEnemies, enemyTemplate, oppUi)
                 worldState.clearDuelAnim()
                 worldState.duelMode = true
 
@@ -771,14 +922,27 @@ class WizardViewModel(
                     phase = computeCoopPhase(joined, DuelPhase.PLANNING),
                     player = mySlot,
                     teammates = teammatesUi,
+                    opposingWizards = oppUi,
                     enemies = initialEnemies,
                     enemyTemplate = enemyTemplate,
                     drawPile = remainingDraw,
                     hand = initialHand,
                     treasureDeck = tcDeck,
+                    hatId = hat.id,
+                    robeId = robe.id,
+                    wandId = wand.id,
+                    petId = pet.id,
+                    pinId = pin.id,
+                    hatchedTrait = hatchedTrait,
+                    willCastSlots = CombatEngine.buildWillCastSlots(hat.id, robe.id, wand.id, pet.id, pin.id, hatchedTrait),
                     combatLog = joined.combatLog.ifEmpty { listOf("Joined ${joined.hostName}'s duel vs ${enemyTemplate.name}!") },
                     waitingSummary = buildWaitingSummary(joined),
-                    turnSecondsRemaining = 30
+                    turnSecondsRemaining = 30,
+                    isPvp = joined.isPvp,
+                    myTeamIndex = myTeam,
+                    gauntletId = joined.gauntletId,
+                    gauntletStage = joined.gauntletStage,
+                    gauntletTotalStages = gauntlet?.rooms?.size ?: 0
                 )
                 syncActiveTurnTimer()
                 attachCoopBattleObserver(joined.id, enemyTemplate)
@@ -838,9 +1002,11 @@ class WizardViewModel(
 
                     // Don't interrupt ongoing cast animations while teammates join or lock moves
                     if (coopAnimationJob?.isActive == true) {
-                        val existingAliveByUid = worldState.duelTeammates.associate { it.userId to it.isAlive }
+                        val existingAliveByUid = (worldState.duelTeammates + worldState.duelOpposingWizards)
+                            .associate { it.userId to it.isAlive }
                         val existingEnemyAliveBySlot = worldState.duelEnemies.associate { it.slotIndex to it.isAlive }
-                        worldState.duelTeammates = battle.orderedPlayers.map { slot ->
+                        val myTeam = battle.players[currentUserId]?.teamIndex ?: 0
+                        val mappedAvatars = battle.orderedPlayers.map { slot ->
                             DuelAvatarRenderInfo(
                                 userId = slot.userId,
                                 wizardName = slot.wizardName.ifBlank { "Wizard" },
@@ -851,20 +1017,31 @@ class WizardViewModel(
                                 equippedHatId = slot.equippedHatId,
                                 equippedRobeId = slot.equippedRobeId,
                                 equippedWandId = slot.equippedWandId,
-                                equippedPetId = slot.equippedPetId
+                                equippedPetId = slot.equippedPetId,
+                                teamIndex = slot.teamIndex
                             )
                         }
-                        worldState.duelEnemies = battle.orderedEnemies.map { en ->
-                            val tpl = WorldData.enemyTemplates[en.enemyId] ?: enemyTemplate
-                            DuelEnemyRenderInfo(
-                                enemyId = en.enemyId,
-                                name = en.name,
-                                school = en.magicSchool,
-                                isBoss = en.isBoss,
-                                rank = tpl.rank,
-                                slotIndex = en.slotIndex,
-                                isAlive = existingEnemyAliveBySlot[en.slotIndex] ?: (en.hp > 0L)
-                            )
+                        if (battle.isPvp) {
+                            worldState.duelTeammates = mappedAvatars.filter { it.teamIndex == myTeam }
+                                .mapIndexed { idx, a -> a.copy(slotIndex = idx) }
+                            worldState.duelOpposingWizards = mappedAvatars.filter { it.teamIndex != myTeam }
+                                .mapIndexed { idx, a -> a.copy(slotIndex = idx) }
+                            worldState.duelEnemies = emptyList()
+                        } else {
+                            worldState.duelTeammates = mappedAvatars
+                            worldState.duelOpposingWizards = emptyList()
+                            worldState.duelEnemies = battle.orderedEnemies.map { en ->
+                                val tpl = WorldData.enemyTemplates[en.enemyId] ?: enemyTemplate
+                                DuelEnemyRenderInfo(
+                                    enemyId = en.enemyId,
+                                    name = en.name,
+                                    school = en.magicSchool,
+                                    isBoss = en.isBoss,
+                                    rank = tpl.rank,
+                                    slotIndex = en.slotIndex,
+                                    isAlive = existingEnemyAliveBySlot[en.slotIndex] ?: (en.hp > 0L)
+                                )
+                            }
                         }
                         return@collect
                     }
@@ -879,8 +1056,14 @@ class WizardViewModel(
                         battle.round != coopResolvingRound
                     ) {
                         val living = battle.orderedPlayers.filter { it.hp > 0L }
-                        val allLocked = living.isNotEmpty() && living.all {
-                            battle.pendingActions[it.userId]?.round == battle.round
+                        val allLocked = if (battle.isPvp) {
+                            battle.teamCount(0) > 0 && battle.teamCount(1) > 0 && living.all {
+                                battle.pendingActions[it.userId]?.round == battle.round
+                            }
+                        } else {
+                            living.isNotEmpty() && living.all {
+                                battle.pendingActions[it.userId]?.round == battle.round
+                            }
                         }
                         if (allLocked) {
                             val targetRound = battle.round
@@ -900,33 +1083,54 @@ class WizardViewModel(
     private fun syncWorldDuelRenderers(
         teammates: List<TeammateUiState>,
         enemies: List<CombatantState>,
-        fallbackTemplate: EnemyTemplate
+        fallbackTemplate: EnemyTemplate,
+        opposingWizards: List<TeammateUiState> = emptyList()
     ) {
-        worldState.duelTeammates = teammates.map {
+        worldState.duelTeammates = teammates.mapIndexed { idx, it ->
             DuelAvatarRenderInfo(
                 userId = it.userId,
                 wizardName = it.combatant.name.ifBlank { "Wizard" },
                 school = it.combatant.school,
                 appearance = it.appearance,
-                slotIndex = it.slotIndex,
+                slotIndex = if (opposingWizards.isNotEmpty()) idx else it.slotIndex,
                 isAlive = it.combatant.isAlive,
                 equippedHatId = it.equippedHatId,
                 equippedRobeId = it.equippedRobeId,
                 equippedWandId = it.equippedWandId,
-                equippedPetId = it.equippedPetId
+                equippedPetId = it.equippedPetId,
+                teamIndex = it.teamIndex
             )
         }
-        worldState.duelEnemies = enemies.mapIndexed { idx, en ->
-            val tpl = WorldData.enemyTemplates[en.templateId] ?: fallbackTemplate
-            DuelEnemyRenderInfo(
-                enemyId = en.templateId.ifBlank { fallbackTemplate.id },
-                name = en.name,
-                school = en.school,
-                isBoss = en.isBoss,
-                rank = tpl.rank,
+        worldState.duelOpposingWizards = opposingWizards.mapIndexed { idx, it ->
+            DuelAvatarRenderInfo(
+                userId = it.userId,
+                wizardName = it.combatant.name.ifBlank { "Wizard" },
+                school = it.combatant.school,
+                appearance = it.appearance,
                 slotIndex = idx,
-                isAlive = en.isAlive
+                isAlive = it.combatant.isAlive,
+                equippedHatId = it.equippedHatId,
+                equippedRobeId = it.equippedRobeId,
+                equippedWandId = it.equippedWandId,
+                equippedPetId = it.equippedPetId,
+                teamIndex = it.teamIndex
             )
+        }
+        worldState.duelEnemies = if (worldState.duelIsPvp) {
+            emptyList()
+        } else {
+            enemies.mapIndexed { idx, en ->
+                val tpl = WorldData.enemyTemplates[en.templateId] ?: fallbackTemplate
+                DuelEnemyRenderInfo(
+                    enemyId = en.templateId.ifBlank { fallbackTemplate.id },
+                    name = en.name,
+                    school = en.school,
+                    isBoss = en.isBoss,
+                    rank = tpl.rank,
+                    slotIndex = idx,
+                    isAlive = en.isAlive
+                )
+            }
         }
     }
 
@@ -1145,7 +1349,8 @@ class WizardViewModel(
         val current = _activeDuel.value ?: return
         if (current.phase == DuelPhase.VICTORY || current.phase == DuelPhase.DEFEAT) return
 
-        val teammatesUi = battle.orderedPlayers.map { slot ->
+        val myTeam = battle.players[currentUserId]?.teamIndex ?: 0
+        val allSlotsUi = battle.orderedPlayers.map { slot ->
             TeammateUiState(
                 userId = slot.userId,
                 combatant = slot.toCombatantState(),
@@ -1155,11 +1360,19 @@ class WizardViewModel(
                 equippedHatId = slot.equippedHatId,
                 equippedRobeId = slot.equippedRobeId,
                 equippedWandId = slot.equippedWandId,
-                equippedPetId = slot.equippedPetId
+                equippedPetId = slot.equippedPetId,
+                teamIndex = slot.teamIndex,
+                equippedBadgeId = slot.equippedBadgeId
             )
         }
-        val nextEnemies = battle.toEnemyCombatants()
-        syncWorldDuelRenderers(teammatesUi, nextEnemies, current.enemyTemplate)
+        val teammatesUi = if (battle.isPvp) allSlotsUi.filter { it.teamIndex == myTeam } else allSlotsUi
+        val oppUi = if (battle.isPvp) allSlotsUi.filter { it.teamIndex != myTeam } else emptyList()
+        val nextEnemies = if (battle.isPvp) {
+            oppUi.map { it.combatant.copy(isPlayer = false) }
+        } else {
+            battle.toEnemyCombatants()
+        }
+        syncWorldDuelRenderers(teammatesUi, nextEnemies, current.enemyTemplate, oppUi)
 
         val mySlot = battle.players[currentUserId]?.toCombatantState() ?: current.player
         val timeoutLockedThisRound = battle.round == timedOutForcedRound && current.phase == DuelPhase.ANIMATING
@@ -1172,9 +1385,18 @@ class WizardViewModel(
             phase = nextPhase,
             player = mySlot,
             teammates = teammatesUi,
+            opposingWizards = oppUi,
             enemies = nextEnemies,
+            myTeamIndex = myTeam,
+            winningTeam = battle.winningTeam,
             combatLog = battle.combatLog.ifEmpty { current.combatLog },
-            waitingSummary = if (timeoutLockedThisRound) current.waitingSummary else buildWaitingSummary(battle),
+            waitingSummary = if (battle.isPvp && battle.teamCount(1 - myTeam) == 0) {
+                "Team Alpha ${battle.teamCount(0)}/4 • Waiting for Team Omega Challenger (auto-alternating)..."
+            } else if (timeoutLockedThisRound) {
+                current.waitingSummary
+            } else {
+                buildWaitingSummary(battle)
+            },
             turnSecondsRemaining = when {
                 nextPhase != DuelPhase.PLANNING && nextPhase != DuelPhase.WAITING_TEAMMATES -> null
                 roundChanged -> 30
@@ -1215,12 +1437,31 @@ class WizardViewModel(
             _activeDuel.value = current
 
             // Step through each cast/enemy animation sequentially; reveal HP changes only when the spell hits
+            val myTeam = battle.players[currentUserId]?.teamIndex ?: current.myTeamIndex
+            val allyUidSet = current.teammates.map { it.userId }.toSet()
             for (ev in battle.lastRoundEvents) {
+                val fxFromPlayer = if (battle.isPvp) {
+                    if (ev.casterUid.isNotBlank()) ev.casterUid in allyUidSet else (ev.fromPlayer == (myTeam == 0))
+                } else ev.fromPlayer
+                val fxCasterSlot = if (battle.isPvp) {
+                    val idxInAlly = current.teammates.indexOfFirst { it.slotIndex == ev.casterSlot }
+                    val idxInOpp = current.opposingWizards.indexOfFirst { it.slotIndex == ev.casterSlot }
+                    if (fxFromPlayer) idxInAlly.coerceAtLeast(0) else idxInOpp.coerceAtLeast(0)
+                } else ev.casterSlot
+                val fxTargetSlot = if (battle.isPvp) {
+                    val idxInOpp = current.opposingWizards.indexOfFirst { it.slotIndex == ev.targetSlot }
+                    val idxInAlly = current.teammates.indexOfFirst { it.slotIndex == ev.targetSlot }
+                    if (fxFromPlayer && !ev.isHeal) idxInOpp.coerceAtLeast(0)
+                    else if (!fxFromPlayer && !ev.isHeal) idxInAlly.coerceAtLeast(0)
+                    else idxInAlly.coerceAtLeast(idxInOpp.coerceAtLeast(0))
+                } else ev.targetSlot
+
                 val fx = CastFxEvent(
-                    fromPlayer = ev.fromPlayer,
+                    fromPlayer = fxFromPlayer,
+                    fromPet = ev.fromPet,
                     casterUid = ev.casterUid,
-                    casterSlot = ev.casterSlot,
-                    targetSlot = ev.targetSlot,
+                    casterSlot = fxCasterSlot,
+                    targetSlot = fxTargetSlot,
                     school = ev.magicSchool,
                     spellId = ev.spellId,
                     spellName = ev.spellName,
@@ -1241,33 +1482,43 @@ class WizardViewModel(
 
                 val animStartMs = System.currentTimeMillis()
                 worldState.triggerDuelCast(
-                    fromPlayer = ev.fromPlayer,
+                    fromPlayer = fxFromPlayer,
                     school = ev.magicSchool,
                     spellKind = ev.kindEnum,
                     fizzled = ev.fizzled,
                     amount = ev.amount,
                     isHeal = ev.isHeal,
-                    casterSlot = ev.casterSlot,
-                    targetSlot = ev.targetSlot,
-                    spellId = ev.spellId
+                    casterSlot = fxCasterSlot,
+                    targetSlot = fxTargetSlot,
+                    spellId = ev.spellId,
+                    fromPet = ev.fromPet
                 )
                 awaitBattleImpactPoint(ev.fizzled, ev.kindEnum, animStartMs)
 
-                val stepEnemies = current.enemies.mapIndexed { idx, en ->
-                    val hpAfter = ev.enemyHpsAfter[idx.toString()]
-                        ?: if (idx == 0) ev.enemyHpAfter else en.hp
-                    en.copy(hp = hpAfter.coerceAtLeast(0))
-                }
                 val stepTeammates = current.teammates.map { tm ->
                     val hpAfter = ev.playerHpsAfter[tm.userId] ?: tm.combatant.hp
                     tm.copy(combatant = tm.combatant.copy(hp = hpAfter.coerceAtLeast(0)))
                 }
+                val stepOpp = current.opposingWizards.map { opp ->
+                    val hpAfter = ev.playerHpsAfter[opp.userId] ?: opp.combatant.hp
+                    opp.copy(combatant = opp.combatant.copy(hp = hpAfter.coerceAtLeast(0)))
+                }
+                val stepEnemies = if (battle.isPvp) {
+                    stepOpp.map { it.combatant.copy(isPlayer = false) }
+                } else {
+                    current.enemies.mapIndexed { idx, en ->
+                        val hpAfter = ev.enemyHpsAfter[idx.toString()]
+                            ?: if (idx == 0) ev.enemyHpAfter else en.hp
+                        en.copy(hp = hpAfter.coerceAtLeast(0))
+                    }
+                }
                 val stepMyHp = ev.playerHpsAfter[currentUserId] ?: current.player.hp
 
-                syncWorldDuelRenderers(stepTeammates, stepEnemies, current.enemyTemplate)
+                syncWorldDuelRenderers(stepTeammates, stepEnemies, current.enemyTemplate, stepOpp)
                 current = current.copy(
                     player = current.player.copy(hp = stepMyHp.coerceAtLeast(0)),
                     teammates = stepTeammates,
+                    opposingWizards = stepOpp,
                     enemies = stepEnemies
                 )
                 _activeDuel.value = current
@@ -1277,7 +1528,8 @@ class WizardViewModel(
 
             // All round animations have finished! Now apply final round state or reveal Victory/Defeat
             val latest = latestCoopBattle?.takeIf { it.lastRoundSeq >= battle.lastRoundSeq } ?: battle
-            val finalTeammates = latest.orderedPlayers.map { slot ->
+            val latestTeam = latest.players[currentUserId]?.teamIndex ?: myTeam
+            val allFinalSlots = latest.orderedPlayers.map { slot ->
                 TeammateUiState(
                     userId = slot.userId,
                     combatant = slot.toCombatantState(),
@@ -1287,35 +1539,52 @@ class WizardViewModel(
                     equippedHatId = slot.equippedHatId,
                     equippedRobeId = slot.equippedRobeId,
                     equippedWandId = slot.equippedWandId,
-                    equippedPetId = slot.equippedPetId
+                    equippedPetId = slot.equippedPetId,
+                    teamIndex = slot.teamIndex,
+                    equippedBadgeId = slot.equippedBadgeId
                 )
             }
+            val finalTeammates = if (latest.isPvp) allFinalSlots.filter { it.teamIndex == latestTeam } else allFinalSlots
+            val finalOpp = if (latest.isPvp) allFinalSlots.filter { it.teamIndex != latestTeam } else emptyList()
             val finalMyPlayer = latest.players[currentUserId]?.toCombatantState() ?: current.player
-            val finalEnemies = latest.toEnemyCombatants()
-            syncWorldDuelRenderers(finalTeammates, finalEnemies, current.enemyTemplate)
+            val finalEnemies = if (latest.isPvp) {
+                finalOpp.map { it.combatant.copy(isPlayer = false) }
+            } else {
+                latest.toEnemyCombatants()
+            }
+            syncWorldDuelRenderers(finalTeammates, finalEnemies, current.enemyTemplate, finalOpp)
 
             when (latest.status) {
                 "victory" -> {
                     coopAnimationJob = null
+                    val pvpLost = latest.isPvp && latest.winningTeam >= 0 && latest.winningTeam != latestTeam
+                    val resolvedPhase = if (pvpLost) DuelPhase.DEFEAT else DuelPhase.VICTORY
                     val victoryState = current.copy(
                         hostId = latest.hostId,
                         round = latest.round.toInt(),
-                        phase = DuelPhase.VICTORY,
+                        phase = resolvedPhase,
                         player = finalMyPlayer,
                         teammates = finalTeammates,
+                        opposingWizards = finalOpp,
                         enemies = finalEnemies,
+                        myTeamIndex = latestTeam,
+                        winningTeam = latest.winningTeam,
                         combatLog = latest.combatLog.ifEmpty { current.combatLog },
-                        xpReward = latest.xpReward.toInt(),
-                        goldReward = latest.goldReward.toInt(),
+                        xpReward = if (pvpLost) 0 else latest.xpReward.toInt(),
+                        goldReward = if (pvpLost) 0 else latest.goldReward.toInt(),
                         tcRewardId = latest.tcRewardId,
                         gearDropId = latest.gearDropId,
                         furnitureDropId = latest.furnitureDropId,
                         castleDropId = latest.castleDropId,
                         turnSecondsRemaining = null
                     )
-                    pendingVictoryJob = viewModelScope.launch {
-                        handleDuelVictory(victoryState)
-                        coopRepository.markRewardsClaimed(latest.id)
+                    if (!pvpLost) {
+                        pendingVictoryJob = viewModelScope.launch {
+                            handleDuelVictory(victoryState)
+                            coopRepository.markRewardsClaimed(latest.id)
+                        }
+                    } else {
+                        handleDuelDefeat()
                     }
                     _activeDuel.value = victoryState
                 }
@@ -1327,7 +1596,9 @@ class WizardViewModel(
                         phase = DuelPhase.DEFEAT,
                         player = finalMyPlayer,
                         teammates = finalTeammates,
+                        opposingWizards = finalOpp,
                         enemies = finalEnemies,
+                        myTeamIndex = latestTeam,
                         combatLog = latest.combatLog.ifEmpty { current.combatLog },
                         turnSecondsRemaining = null
                     )
@@ -1347,6 +1618,14 @@ class WizardViewModel(
                         draw = draw.drop(1)
                     }
                     val nextPhase = computeCoopPhase(latest, DuelPhase.PLANNING)
+                    val roundAdvanced = latest.round.toInt() > current.round
+                    val nextWillCastSlots = if (roundAdvanced) {
+                        current.willCastSlots.map {
+                            it.copy(remainingCooldown = (it.remainingCooldown - 1).coerceAtLeast(0))
+                        }
+                    } else {
+                        current.willCastSlots
+                    }
                     timedOutForcedRound = -1L
                     coopAnimationJob = null
                     _activeDuel.value = current.copy(
@@ -1355,10 +1634,13 @@ class WizardViewModel(
                         phase = nextPhase,
                         player = finalMyPlayer,
                         teammates = finalTeammates,
+                        opposingWizards = finalOpp,
                         enemies = finalEnemies,
+                        myTeamIndex = latestTeam,
                         drawPile = draw,
                         hand = refilledHand,
                         discardPile = discard,
+                        willCastSlots = nextWillCastSlots,
                         selectedHandIndex = null,
                         discardMode = false,
                         combatLog = latest.combatLog.ifEmpty { current.combatLog },
@@ -1495,6 +1777,67 @@ class WizardViewModel(
         executeTurnWithCard(null)
     }
 
+    fun useWillCastAbility(willCastId: String, targetEnemyIndex: Int = 0) {
+        val initial = _activeDuel.value ?: return
+        if (initial.phase != DuelPhase.PLANNING) return
+        val slot = initial.willCastSlots.firstOrNull { it.id == willCastId } ?: return
+        if (!slot.isReady) {
+            _bannerMessage.value = "${slot.label} is on cooldown (${slot.remainingCooldown} rounds left)."
+            return
+        }
+
+        viewModelScope.launch {
+            coopCreateJob?.join()
+            val battleId = initial.battleId
+            if (battleId != null && coopSyncEnabled) {
+                val liveBattle = latestCoopBattle
+                val hasPendingTeammates = if (liveBattle != null && liveBattle.id == battleId) {
+                    val activeSlots = liveBattle.orderedPlayers
+                    activeSlots.count { it.userId != currentUserId } >= 1 &&
+                        activeSlots.any { s ->
+                            s.userId != currentUserId &&
+                                s.hp > 0L &&
+                                liveBattle.pendingActions[s.userId]?.round != liveBattle.round
+                        }
+                } else {
+                    initial.teammates.any {
+                        it.userId != currentUserId && it.combatant.isAlive && !it.hasSubmittedAction
+                    }
+                }
+                val waitPhase = if (hasPendingTeammates) DuelPhase.WAITING_TEAMMATES else DuelPhase.ANIMATING
+                val updatedSlots = initial.willCastSlots.map {
+                    if (it.id == slot.id) it.copy(remainingCooldown = slot.cooldownRounds + 1) else it
+                }
+                _activeDuel.value = initial.copy(
+                    phase = waitPhase,
+                    willCastSlots = updatedSlots,
+                    selectedHandIndex = null,
+                    discardMode = false,
+                    waitingSummary = if (hasPendingTeammates) {
+                        "Locked ${slot.label} • Waiting for teammates..."
+                    } else null
+                )
+                val res = coopRepository.submitAction(
+                    battleId = battleId,
+                    round = initial.round.toLong(),
+                    type = "will_cast",
+                    spellId = slot.spell.id,
+                    targetEnemyIndex = targetEnemyIndex,
+                    willCastId = slot.id
+                )
+                if (res.isSuccess) return@launch
+                coopSyncEnabled = false
+            }
+
+            executeLocalSoloTurn(
+                initial = initial,
+                handIndex = null,
+                targetEnemyIndex = targetEnemyIndex,
+                willCastId = slot.id
+            )
+        }
+    }
+
     private fun executeTurnWithCard(handIndex: Int?, targetEnemyIndex: Int = 0) {
         val initial = _activeDuel.value ?: return
         if (initial.phase != DuelPhase.PLANNING) return
@@ -1549,7 +1892,8 @@ class WizardViewModel(
         initial: DuelState,
         handIndex: Int?,
         targetEnemyIndex: Int,
-        passLogOverride: String? = null
+        passLogOverride: String? = null,
+        willCastId: String? = null
     ) {
         stopActiveTurnTimer()
         var current = initial.copy(
@@ -1561,8 +1905,12 @@ class WizardViewModel(
         _activeDuel.value = current
         var pendingTerminalState: DuelState? = null
 
-        if (handIndex != null) {
-            val (afterPlayer, pFx) = CombatEngine.resolvePlayerCast(current, handIndex, targetEnemyIndex)
+        if (willCastId != null || handIndex != null) {
+            val (afterPlayer, pFx) = if (willCastId != null) {
+                CombatEngine.resolvePlayerWillCast(current, willCastId, targetEnemyIndex)
+            } else {
+                CombatEngine.resolvePlayerCast(current, handIndex!!, targetEnemyIndex)
+            }
             val postPlayerStep = if (afterPlayer.phase == DuelPhase.VICTORY || afterPlayer.phase == DuelPhase.DEFEAT) {
                 pendingTerminalState = afterPlayer
                 afterPlayer.copy(phase = DuelPhase.ANIMATING)
@@ -1575,6 +1923,7 @@ class WizardViewModel(
                 phase = DuelPhase.ANIMATING,
                 hand = postPlayerStep.hand,
                 discardPile = postPlayerStep.discardPile,
+                willCastSlots = postPlayerStep.willCastSlots,
                 selectedHandIndex = null,
                 lastFx = pFx,
                 combatLog = postPlayerStep.combatLog
@@ -1591,7 +1940,8 @@ class WizardViewModel(
                 isHeal = pFx.isHeal,
                 casterSlot = 0,
                 targetSlot = pFx.targetSlot,
-                spellId = pFx.spellId
+                spellId = pFx.spellId,
+                fromPet = pFx.fromPet
             )
             awaitBattleImpactPoint(pFx.fizzled, pFx.spellKind, animStartMs)
 
@@ -1603,6 +1953,47 @@ class WizardViewModel(
             syncWorldDuelRenderers(current.teammates, current.enemies, current.enemyTemplate)
             _activeDuel.value = current
             awaitBattleAnimationFinish(pFx.fizzled, animStartMs)
+
+            // Roll gear/pet May-Cast auto-proc after a non-fizzled cast if enemies are still standing
+            if (!pFx.fizzled && pendingTerminalState == null && current.enemies.any { it.isAlive }) {
+                val (afterMayCast, mayFx) = CombatEngine.rollPlayerMayCast(current, targetEnemyIndex)
+                if (mayFx != null) {
+                    val postMayStep = if (afterMayCast.phase == DuelPhase.VICTORY || afterMayCast.phase == DuelPhase.DEFEAT) {
+                        pendingTerminalState = afterMayCast
+                        afterMayCast.copy(phase = DuelPhase.ANIMATING)
+                    } else {
+                        afterMayCast
+                    }
+                    _activeDuel.value = current.copy(
+                        phase = DuelPhase.ANIMATING,
+                        lastFx = mayFx,
+                        combatLog = postMayStep.combatLog
+                    )
+                    val mayStartMs = System.currentTimeMillis()
+                    worldState.triggerDuelCast(
+                        fromPlayer = true,
+                        school = mayFx.school,
+                        spellKind = mayFx.spellKind,
+                        fizzled = mayFx.fizzled,
+                        amount = mayFx.amount,
+                        isHeal = mayFx.isHeal,
+                        casterSlot = 0,
+                        targetSlot = mayFx.targetSlot,
+                        spellId = mayFx.spellId,
+                        fromPet = mayFx.fromPet
+                    )
+                    awaitBattleImpactPoint(mayFx.fizzled, mayFx.spellKind, mayStartMs)
+
+                    current = postMayStep.copy(
+                        teammates = postMayStep.teammates.mapIndexed { idx, tm ->
+                            if (idx == 0) tm.copy(combatant = postMayStep.player) else tm
+                        }
+                    )
+                    syncWorldDuelRenderers(current.teammates, current.enemies, current.enemyTemplate)
+                    _activeDuel.value = current
+                    awaitBattleAnimationFinish(mayFx.fizzled, mayStartMs)
+                }
+            }
         } else {
             val passText = passLogOverride ?: "${current.player.name} passed to save Pips."
             current = current.copy(
@@ -1630,46 +2021,48 @@ class WizardViewModel(
             return
         }
 
-        val (afterEnemy, eFx) = CombatEngine.resolveEnemyTurnClean(current)
-        val postEnemyStep = if (afterEnemy.phase == DuelPhase.DEFEAT || afterEnemy.phase == DuelPhase.VICTORY) {
-            pendingTerminalState = afterEnemy
-            afterEnemy.copy(phase = DuelPhase.ANIMATING)
-        } else {
-            afterEnemy
-        }
-        if (eFx != null) {
-            // Keep pre-impact HP intact while enemy spell travels to player
-            _activeDuel.value = current.copy(
-                phase = DuelPhase.ANIMATING,
-                lastFx = eFx,
-                combatLog = postEnemyStep.combatLog
-            )
+        if (!initial.isTrainingDummy) {
+            val (afterEnemy, eFx) = CombatEngine.resolveEnemyTurnClean(current)
+            val postEnemyStep = if (afterEnemy.phase == DuelPhase.DEFEAT || afterEnemy.phase == DuelPhase.VICTORY) {
+                pendingTerminalState = afterEnemy
+                afterEnemy.copy(phase = DuelPhase.ANIMATING)
+            } else {
+                afterEnemy
+            }
+            if (eFx != null) {
+                // Keep pre-impact HP intact while enemy spell travels to player
+                _activeDuel.value = current.copy(
+                    phase = DuelPhase.ANIMATING,
+                    lastFx = eFx,
+                    combatLog = postEnemyStep.combatLog
+                )
 
-            val animStartMs = System.currentTimeMillis()
-            worldState.triggerDuelCast(
-                fromPlayer = false,
-                school = eFx.school,
-                spellKind = eFx.spellKind,
-                fizzled = eFx.fizzled,
-                amount = eFx.amount,
-                isHeal = eFx.isHeal,
-                casterSlot = 0,
-                targetSlot = 0,
-                spellId = eFx.spellId
-            )
-            awaitBattleImpactPoint(eFx.fizzled, eFx.spellKind, animStartMs)
+                val animStartMs = System.currentTimeMillis()
+                worldState.triggerDuelCast(
+                    fromPlayer = false,
+                    school = eFx.school,
+                    spellKind = eFx.spellKind,
+                    fizzled = eFx.fizzled,
+                    amount = eFx.amount,
+                    isHeal = eFx.isHeal,
+                    casterSlot = 0,
+                    targetSlot = 0,
+                    spellId = eFx.spellId
+                )
+                awaitBattleImpactPoint(eFx.fizzled, eFx.spellKind, animStartMs)
 
-            current = postEnemyStep.copy(
-                teammates = postEnemyStep.teammates.mapIndexed { idx, tm ->
-                    if (idx == 0) tm.copy(combatant = postEnemyStep.player) else tm
-                }
-            )
-            syncWorldDuelRenderers(current.teammates, current.enemies, current.enemyTemplate)
-            _activeDuel.value = current
-            awaitBattleAnimationFinish(eFx.fizzled, animStartMs)
-        } else {
-            current = postEnemyStep
-            _activeDuel.value = current
+                current = postEnemyStep.copy(
+                    teammates = postEnemyStep.teammates.mapIndexed { idx, tm ->
+                        if (idx == 0) tm.copy(combatant = postEnemyStep.player) else tm
+                    }
+                )
+                syncWorldDuelRenderers(current.teammates, current.enemies, current.enemyTemplate)
+                _activeDuel.value = current
+                awaitBattleAnimationFinish(eFx.fizzled, animStartMs)
+            } else {
+                current = postEnemyStep
+                _activeDuel.value = current
+            }
         }
 
         val terminalDefeat = pendingTerminalState
@@ -1683,7 +2076,7 @@ class WizardViewModel(
         val ppChance = save?.powerPipChance?.toInt() ?: 10
         val nextRoundState = CombatEngine.advanceNextRound(current, ppChance)
         timedOutForcedRound = -1L
-        val nextReady = if (nextRoundState.phase == DuelPhase.PLANNING) {
+        val nextReady = if (nextRoundState.phase == DuelPhase.PLANNING && !nextRoundState.isTrainingDummy) {
             nextRoundState.copy(turnSecondsRemaining = 30)
         } else {
             nextRoundState.copy(turnSecondsRemaining = null)
@@ -1693,32 +2086,59 @@ class WizardViewModel(
             pendingVictoryJob = viewModelScope.launch { handleDuelVictory(nextReady) }
         } else if (nextReady.phase == DuelPhase.DEFEAT) {
             handleDuelDefeat()
-        } else {
+        } else if (!nextReady.isTrainingDummy) {
             syncActiveTurnTimer()
         }
     }
 
     private suspend fun handleDuelVictory(duel: DuelState) {
+        if (duel.isTrainingDummy) return
         worldState.triggerWorldAction(com.example.world3d.WorldActionAnim.VICTORY_CHEER, 1.35f)
         val save = (wizardState.value as? UiState.Success)?.data ?: return
-        val earnedXp = duel.xpReward
-        val earnedGold = duel.goldReward
+        var earnedXp = duel.xpReward
+        var earnedGold = duel.goldReward
         val tcDrop = duel.tcRewardId
 
-        var newXp = save.xp + earnedXp
-        var newLevel = save.level
+        val serverOutcome = if (duel.isPvp) ServerCallOutcome.Unavailable("Castle PvP rewards handled locally") else serverAuthority.claimDuelRewards(
+            wizardId = save.id,
+            battleId = duel.battleId,
+            enemyId = duel.enemyTemplate.id,
+            partySize = duel.teammates.size.coerceAtLeast(1),
+            claimedXp = earnedXp,
+            claimedGold = earnedGold,
+            tcDropId = tcDrop,
+            gearDropId = duel.gearDropId,
+            furnitureDropId = duel.furnitureDropId,
+            castleDropId = duel.castleDropId
+        )
+        if (serverOutcome is ServerCallOutcome.Rejected) {
+            _bannerMessage.value = serverOutcome.message
+            return
+        }
+
+        val serverVerified = serverOutcome as? ServerCallOutcome.Verified
+        val serverLevel = (serverVerified?.data?.get("newLevel") as? Number)?.toLong()
+        val serverXp = (serverVerified?.data?.get("newXp") as? Number)?.toLong()
+        val serverGold = (serverVerified?.data?.get("nextGold") as? Number)?.toLong()
+
+        var newXp = serverXp ?: (save.xp + earnedXp)
+        var newLevel = serverLevel ?: save.level
         var newMaxHp = save.maxHp
         var newMaxMana = save.maxMana
         var newPpChance = save.powerPipChance
         val nextLearned = save.learnedSpellIds.toMutableList()
 
         val unlockedSpellNames = mutableListOf<String>()
-        while (newXp >= newLevel * 180L && newLevel < 100L) {
-            newXp -= newLevel * 180L
-            newLevel += 1L
-            newMaxHp += 65L
-            newMaxMana += 10L
-            if (newPpChance < 75L) newPpChance += 4L
+        if (serverVerified == null) {
+            while (newXp >= newLevel * 180L && newLevel < 100L) {
+                newXp -= newLevel * 180L
+                newLevel += 1L
+                newMaxHp += 65L
+                newMaxMana += 10L
+                if (newPpChance < 75L) newPpChance += 4L
+            }
+        }
+        if (newLevel > save.level) {
             SpellCatalog.allSpells
                 .filter {
                     !it.isTreasureCard &&
@@ -1742,16 +2162,16 @@ class WizardViewModel(
 
         val nextFurniture = save.ownedFurnitureIds.toMutableList()
         val nextQuests = save.completedQuestIds.toMutableList()
-        var questBonusGold = 0L
-        var questBonusXp = 0L
+        var bonusGold = 0L
+        var bonusXp = 0L
         val bannerParts = mutableListOf<String>()
         val completedThisTurn = mutableListOf<String>()
 
         fun awardQuest(q: QuestDef) {
             nextQuests.add(q.id)
             completedThisTurn.add(q.id)
-            questBonusGold += q.rewardGold
-            questBonusXp += q.rewardXp
+            bonusGold += q.rewardGold
+            bonusXp += q.rewardXp
             if (q.rewardTcId != null && nextTreasure.size < 50) nextTreasure.add(q.rewardTcId)
             val bonusSpellId = q.rewardSpellId
             if (bonusSpellId != null && !nextLearned.contains(bonusSpellId) && nextLearned.size < 100) {
@@ -1765,34 +2185,33 @@ class WizardViewModel(
             }
         }
 
-        // Main storyline quests must be completed strictly in order:
-        // beating a stronger/later quest enemy early (solo or carried) never completes future main quests.
-        val activeMain = SpellCatalog.activeMainQuest(save.completedQuestIds)
-        if (activeMain != null &&
-            activeMain.requiredEnemyId == duel.enemyTemplate.id &&
-            (activeMain.requiredSchool == null || activeMain.requiredSchool == save.magicSchool) &&
-            save.level >= activeMain.requiredLevel.toLong() &&
-            !nextQuests.contains(activeMain.id) &&
-            nextQuests.size < 150
-        ) {
-            awardQuest(activeMain)
-        }
-
-        // Optional school-matched spell quests only complete once already unlocked at the player's pre-battle level.
-        SpellCatalog.quests
-            .filter { it.isOptionalSpellQuest }
-            .forEach { q ->
-                val meetsSchool = q.requiredSchool == null || q.requiredSchool == save.magicSchool
-                val meetsLevel = save.level >= q.requiredLevel.toLong()
-                if (q.requiredEnemyId == duel.enemyTemplate.id &&
-                    meetsSchool &&
-                    meetsLevel &&
-                    !nextQuests.contains(q.id) &&
-                    nextQuests.size < 150
-                ) {
-                    awardQuest(q)
-                }
+        if (!duel.isPvp) {
+            val activeMain = SpellCatalog.activeMainQuest(save.completedQuestIds)
+            if (activeMain != null &&
+                activeMain.requiredEnemyId == duel.enemyTemplate.id &&
+                (activeMain.requiredSchool == null || activeMain.requiredSchool == save.magicSchool) &&
+                save.level >= activeMain.requiredLevel.toLong() &&
+                !nextQuests.contains(activeMain.id) &&
+                nextQuests.size < 150
+            ) {
+                awardQuest(activeMain)
             }
+
+            SpellCatalog.quests
+                .filter { it.isOptionalSpellQuest }
+                .forEach { q ->
+                    val meetsSchool = q.requiredSchool == null || q.requiredSchool == save.magicSchool
+                    val meetsLevel = save.level >= q.requiredLevel.toLong()
+                    if (q.requiredEnemyId == duel.enemyTemplate.id &&
+                        meetsSchool &&
+                        meetsLevel &&
+                        !nextQuests.contains(q.id) &&
+                        nextQuests.size < 150
+                    ) {
+                        awardQuest(q)
+                    }
+                }
+        }
 
         if (_trackedQuestId.value != null && completedThisTurn.contains(_trackedQuestId.value)) {
             _trackedQuestId.value = null
@@ -1838,11 +2257,81 @@ class WizardViewModel(
             bannerParts.add("ULTRA RARE CASTLE DROP: ${castle.name}")
         }
 
+        // Pet Affinity progression (+12 standard, +20 boss/gauntlet)
+        val petId = save.equippedPetId.ifBlank { "pet_imp" }
+        val affGain = if (duel.enemyTemplate.isBoss || duel.gauntletId.isNotBlank()) 20 else 12
+        val prevAff = save.petAffinityFor(petId)
+        val nextAff = (prevAff + affGain).coerceAtMost(SpellCatalog.MAX_PET_AFFINITY)
+        val nextAffinities = save.petAffinities.toMutableMap().apply { put(petId, nextAff.toLong()) }
+        if (prevAff < SpellCatalog.MAX_PET_AFFINITY && nextAff >= SpellCatalog.MAX_PET_AFFINITY) {
+            bannerParts.add("${SpellCatalog.getGear(petId).name} reached 100/100 Affinity (Ready to Hatch!)")
+        }
+
+        // Reagents, Badges, Gauntlet Clears & Daily Boss Bounties
+        val nextReagents = save.reagents.toMutableMap()
+        val nextBadges = save.unlockedBadgeIds.toMutableList()
+        var nextEquippedBadge = save.equippedBadgeId
+
+        fun unlockBadge(badgeId: String) {
+            if (!nextBadges.contains(badgeId) && nextBadges.size < 30) {
+                nextBadges.add(badgeId)
+                if (nextEquippedBadge.isBlank()) nextEquippedBadge = badgeId
+                SpellCatalog.getBadge(badgeId)?.let { bannerParts.add("Badge Unlocked: ${it.title}") }
+            }
+        }
+
+        if (duel.isPvp) {
+            unlockBadge("badge_arena_champion")
+            bannerParts.add("Castle 4v4 PvP Victory!")
+        }
+
+        val clearedGauntlet = duel.gauntletId.takeIf { it.isNotBlank() && duel.gauntletStage >= duel.gauntletTotalStages }
+            ?.let { SpellCatalog.getGauntlet(it) }
+        if (clearedGauntlet != null) {
+            bonusXp += clearedGauntlet.bonusXp
+            bonusGold += clearedGauntlet.bonusGold
+            clearedGauntlet.rewardReagents.forEach { (rId, cnt) ->
+                nextReagents[rId] = ((nextReagents[rId] ?: 0L) + cnt).coerceAtMost(999L)
+            }
+            val pinDrop = clearedGauntlet.sovereignPinPool.random()
+            if (!nextOwnedGear.contains(pinDrop)) nextOwnedGear.add(0, pinDrop)
+            bannerParts.add("GAUNTLET CLEAR! Dropped ${SpellCatalog.getGear(pinDrop).name}")
+            unlockBadge(clearedGauntlet.rewardBadgeId)
+        } else if (duel.enemyTemplate.isBoss && !duel.isPvp) {
+            // Normal bosses occasionally yield crafting reagents
+            val bonusReagent = SpellCatalog.reagentCatalog.random()
+            nextReagents[bonusReagent.id] = ((nextReagents[bonusReagent.id] ?: 0L) + 1L).coerceAtMost(999L)
+        }
+
+        val todayUtc = SpellCatalog.utcTodayString()
+        val baseClaimedBounties = if (save.dailyBountyDate == todayUtc) save.claimedBountyIds else emptyList()
+        val nextClaimedBounties = baseClaimedBounties.toMutableList()
+        if (!duel.isPvp) {
+            val matchedBounty = SpellCatalog.dailyBountiesForDate(todayUtc)
+                .firstOrNull { it.targetEnemyId == duel.enemyTemplate.id && !nextClaimedBounties.contains(it.id) }
+            if (matchedBounty != null && nextClaimedBounties.size < 10) {
+                nextClaimedBounties.add(matchedBounty.id)
+                bonusXp += matchedBounty.rewardXp
+                bonusGold += matchedBounty.rewardGold
+                nextReagents[matchedBounty.rewardReagentId] =
+                    ((nextReagents[matchedBounty.rewardReagentId] ?: 0L) + matchedBounty.rewardReagentCount).coerceAtMost(999L)
+                bannerParts.add("Daily Bounty Complete: ${matchedBounty.title}")
+                unlockBadge("badge_bounty_hunter")
+            }
+        }
+
         if (unlockedSpellNames.isNotEmpty()) {
             bannerParts.add("New spell learned: ${unlockedSpellNames.joinToString(", ")}")
         }
         if (bannerParts.isNotEmpty()) {
             _bannerMessage.value = bannerParts.joinToString(" • ") + "!"
+        }
+
+        val levelsGained = (newLevel - save.level).coerceAtLeast(0L)
+        if (serverVerified != null && levelsGained > 0L) {
+            newMaxHp += levelsGained * 65L
+            newMaxMana += levelsGained * 10L
+            newPpChance = (newPpChance + levelsGained * 4L).coerceAtMost(75L)
         }
 
         val boundedMaxHp = newMaxHp.coerceIn(100L, 25_000L)
@@ -1851,26 +2340,62 @@ class WizardViewModel(
         val finalHp = (duel.player.hp.toLong().coerceAtLeast(80L)).coerceAtMost(boundedMaxHp)
         val finalMana = (save.currentMana - 6L).coerceIn(15L, boundedMaxMana)
 
+        val updateFields = if (serverVerified != null) {
+            buildMap<String, Any> {
+                put("currentHp", finalHp)
+                put("currentMana", finalMana)
+                put("petAffinities", nextAffinities)
+                put("reagents", nextReagents)
+                if (nextBadges != save.unlockedBadgeIds) put("unlockedBadgeIds", nextBadges)
+                if (nextEquippedBadge != save.equippedBadgeId) put("equippedBadgeId", nextEquippedBadge)
+                if (todayUtc != save.dailyBountyDate || nextClaimedBounties != save.claimedBountyIds) {
+                    put("dailyBountyDate", todayUtc)
+                    put("claimedBountyIds", nextClaimedBounties)
+                }
+                if (nextOwnedGear.distinct() != save.ownedGearIds.distinct()) {
+                    put("ownedGearIds", nextOwnedGear.distinct().take(150))
+                }
+                if (nextLearned != save.learnedSpellIds) put("learnedSpellIds", nextLearned)
+                if (completedThisTurn.isNotEmpty()) put("completedQuestIds", nextQuests)
+                if (bonusXp > 0L) put("xp", (newXp + bonusXp).coerceAtMost(10_000_000L))
+                if (bonusGold > 0L) put("gold", ((serverGold ?: save.gold) + bonusGold).coerceAtMost(10_000_000L))
+                if (nextTreasure.size > save.treasureCards.size + (if (tcDrop != null) 1 else 0)) {
+                    put("treasureCards", nextTreasure)
+                }
+                if (nextFurniture.size > save.ownedFurnitureIds.size + (if (furnDropId != null) 1 else 0)) {
+                    put("ownedFurnitureIds", nextFurniture.take(60))
+                }
+            }
+        } else {
+            buildMap<String, Any> {
+                put("level", newLevel)
+                put("xp", (newXp + bonusXp).coerceAtMost(10_000_000L))
+                put("gold", (save.gold + earnedGold + bonusGold).coerceAtMost(10_000_000L))
+                put("maxHp", boundedMaxHp)
+                put("currentHp", finalHp)
+                put("maxMana", boundedMaxMana)
+                put("currentMana", finalMana)
+                put("powerPipChance", boundedPp)
+                put("wins", (save.wins + 1L))
+                put("learnedSpellIds", nextLearned)
+                put("treasureCards", nextTreasure)
+                put("completedQuestIds", nextQuests)
+                put("ownedGearIds", nextOwnedGear.distinct().take(150))
+                put("ownedFurnitureIds", nextFurniture.take(60))
+                put("ownedCastleIds", nextCastles.distinct().take(20))
+                put("petAffinities", nextAffinities)
+                put("reagents", nextReagents)
+                put("unlockedBadgeIds", nextBadges)
+                put("equippedBadgeId", nextEquippedBadge)
+                put("dailyBountyDate", todayUtc)
+                put("claimedBountyIds", nextClaimedBounties)
+            }
+        }
+
         repository.updateWizardFields(
             userId = currentUserId,
             wizardId = save.id,
-            fields = mapOf(
-                "level" to newLevel,
-                "xp" to (newXp + questBonusXp).coerceAtMost(10_000_000L),
-                "gold" to (save.gold + earnedGold + questBonusGold).coerceAtMost(10_000_000L),
-                "maxHp" to boundedMaxHp,
-                "currentHp" to finalHp,
-                "maxMana" to boundedMaxMana,
-                "currentMana" to finalMana,
-                "powerPipChance" to boundedPp,
-                "wins" to (save.wins + 1L),
-                "learnedSpellIds" to nextLearned,
-                "treasureCards" to nextTreasure,
-                "completedQuestIds" to nextQuests,
-                "ownedGearIds" to nextOwnedGear.distinct().take(150),
-                "ownedFurnitureIds" to nextFurniture.take(60),
-                "ownedCastleIds" to nextCastles.distinct().take(20)
-            ),
+            fields = updateFields,
             publicPatch = mapOf(
                 "level" to newLevel,
                 "wins" to (save.wins + 1L),
@@ -1899,6 +2424,9 @@ class WizardViewModel(
 
         resetDuelRuntimeTracking()
         worldState.duelTeammates = emptyList()
+        worldState.duelOpposingWizards = emptyList()
+        worldState.duelIsPvp = false
+        worldState.duelIsTrainingDummy = false
         worldState.clearDuelAnim()
         worldState.duelMode = false
         _activeDuel.value = null
@@ -1908,7 +2436,7 @@ class WizardViewModel(
                 coopRepository.leaveOrCancelBattle(battleId, save?.wizardName ?: "Wizard")
             }
         }
-        if (fled && save != null) {
+        if (fled && save != null && current?.isTrainingDummy != true) {
             viewModelScope.launch {
                 repository.updateWizardFields(
                     currentUserId,
@@ -2047,6 +2575,17 @@ class WizardViewModel(
                 _bannerMessage.value = "Need ${gear.goldCost} Gold for ${gear.name}!"
                 return@launch
             }
+            var serverPurchased = false
+            if (cost > 0L) {
+                when (val auth = serverAuthority.purchaseCatalogItem(save.id, "gear", gear.id)) {
+                    is ServerCallOutcome.Rejected -> {
+                        _bannerMessage.value = auth.message
+                        return@launch
+                    }
+                    is ServerCallOutcome.Verified -> serverPurchased = true
+                    is ServerCallOutcome.Unavailable -> Unit
+                }
+            }
             val nextHat = (if (gear.slot == GearSlot.HAT) gear.id else save.equippedHatId).ifBlank { "hat_apprentice" }
             val nextRobe = (if (gear.slot == GearSlot.ROBE) gear.id else save.equippedRobeId).ifBlank { "robe_apprentice" }
             val nextWand = (if (gear.slot == GearSlot.WAND) gear.id else save.equippedWandId).ifBlank { "wand_ember" }
@@ -2055,10 +2594,21 @@ class WizardViewModel(
             val nextOwned = (listOf(gear.id) + ownedSet).distinct().take(150)
 
             val stats = recomputeWizardStats(save, nextHat, nextRobe, nextWand, nextPet, nextPin)
-
-            val res = repository.updateWizardFields(
-                currentUserId,
-                save.id,
+            val fields = if (serverPurchased) {
+                mapOf(
+                    "equippedHatId" to nextHat,
+                    "equippedRobeId" to nextRobe,
+                    "equippedWandId" to nextWand,
+                    "equippedPetId" to nextPet,
+                    "equippedPinId" to nextPin,
+                    "maxHp" to stats.maxHp,
+                    "currentHp" to stats.maxHp,
+                    "maxMana" to stats.maxMana,
+                    "currentMana" to stats.maxMana,
+                    "powerPipChance" to stats.pp,
+                    "accuracyBonus" to stats.acc
+                )
+            } else {
                 mapOf(
                     "gold" to (save.gold - cost).coerceIn(0L, 10_000_000L),
                     "equippedHatId" to nextHat,
@@ -2074,7 +2624,9 @@ class WizardViewModel(
                     "powerPipChance" to stats.pp,
                     "accuracyBonus" to stats.acc
                 )
-            )
+            }
+
+            val res = repository.updateWizardFields(currentUserId, save.id, fields)
             res.onSuccess {
                 _bannerMessage.value = "Equipped ${gear.name}!"
             }.onFailure {
@@ -2098,15 +2650,27 @@ class WizardViewModel(
         }
         val nextOwned = (owned + castle.id).distinct().take(20)
         viewModelScope.launch {
-            val res = repository.updateWizardFields(
-                currentUserId,
-                save.id,
+            var serverPurchased = false
+            if (cost > 0L) {
+                when (val auth = serverAuthority.purchaseCatalogItem(save.id, "castle", castle.id)) {
+                    is ServerCallOutcome.Rejected -> {
+                        _bannerMessage.value = auth.message
+                        return@launch
+                    }
+                    is ServerCallOutcome.Verified -> serverPurchased = true
+                    is ServerCallOutcome.Unavailable -> Unit
+                }
+            }
+            val fields = if (serverPurchased) {
+                mapOf("equippedCastleId" to castle.id)
+            } else {
                 mapOf(
                     "gold" to (save.gold - cost),
                     "equippedCastleId" to castle.id,
                     "ownedCastleIds" to nextOwned
                 )
-            )
+            }
+            val res = repository.updateWizardFields(currentUserId, save.id, fields)
             res.onSuccess {
                 worldState.equippedCastleId = castle.id
                 _bannerMessage.value = if (alreadyOwned) "Moved into ${castle.name}!" else "Purchased & moved into ${castle.name}!"
@@ -2133,15 +2697,31 @@ class WizardViewModel(
         val nextOwned = save.ownedFurnitureIds + item.id
         val nextPlaced = if (save.placedFurnitureIds.size < 16) save.placedFurnitureIds + item.id else save.placedFurnitureIds
         viewModelScope.launch {
-            repository.updateWizardFields(
-                currentUserId,
-                save.id,
+            var serverPurchased = false
+            if (item.goldCost > 0) {
+                when (val auth = serverAuthority.purchaseCatalogItem(save.id, "furniture", item.id)) {
+                    is ServerCallOutcome.Rejected -> {
+                        _bannerMessage.value = auth.message
+                        return@launch
+                    }
+                    is ServerCallOutcome.Verified -> serverPurchased = true
+                    is ServerCallOutcome.Unavailable -> Unit
+                }
+            }
+            val fields = if (serverPurchased) {
+                if (nextPlaced.size > save.placedFurnitureIds.size) mapOf("placedFurnitureIds" to nextPlaced) else emptyMap()
+            } else {
                 mapOf(
                     "gold" to (save.gold - item.goldCost),
                     "ownedFurnitureIds" to nextOwned,
                     "placedFurnitureIds" to nextPlaced
                 )
-            ).onSuccess {
+            }
+            if (fields.isEmpty()) {
+                _bannerMessage.value = "Bought ${item.name} for your estate!"
+                return@launch
+            }
+            repository.updateWizardFields(currentUserId, save.id, fields).onSuccess {
                 worldState.placedFurnitureIds = nextPlaced
                 _bannerMessage.value = "Bought ${item.name} for your estate!"
             }
@@ -2302,6 +2882,115 @@ class WizardViewModel(
         }
     }
 
+    fun interactWithEstateBuff(furnitureName: String, isFountain: Boolean) {
+        val save = (wizardState.value as? UiState.Success)?.data ?: return
+        worldState.triggerEstateBuffAnim()
+        val nextHp = if (isFountain) save.maxHp else (save.currentHp + (save.maxHp * 0.40f).toLong()).coerceAtMost(save.maxHp)
+        val nextMana = if (isFountain) save.maxMana else (save.currentMana + (save.maxMana * 0.50f).toLong()).coerceAtMost(save.maxMana)
+        viewModelScope.launch {
+            repository.updateWizardFields(
+                currentUserId,
+                save.id,
+                mapOf("currentHp" to nextHp, "currentMana" to nextMana)
+            ).onSuccess {
+                _bannerMessage.value = if (isFountain) {
+                    "$furnitureName restored full Health & Mana!"
+                } else {
+                    "Brewed Elixir at $furnitureName (+HP & Mana restored)!"
+                }
+            }
+        }
+    }
+
+    fun feedPetSnack() {
+        val save = (wizardState.value as? UiState.Success)?.data ?: return
+        val petId = save.equippedPetId.ifBlank { "pet_imp" }
+        val curAff = save.petAffinityFor(petId)
+        if (curAff >= SpellCatalog.MAX_PET_AFFINITY) {
+            _bannerMessage.value = "${SpellCatalog.getGear(petId).name} is already at 100/100 Affinity (Ready to Hatch)!"
+            return
+        }
+        if (save.gold < SpellCatalog.PET_SNACK_GOLD_COST) {
+            _bannerMessage.value = "Need ${SpellCatalog.PET_SNACK_GOLD_COST} Gold for an Arcane Pet Snack."
+            return
+        }
+        val nextAff = (curAff + SpellCatalog.PET_SNACK_AFFINITY_GAIN).coerceAtMost(SpellCatalog.MAX_PET_AFFINITY)
+        val nextMap = save.petAffinities.toMutableMap().apply { put(petId, nextAff.toLong()) }
+        viewModelScope.launch {
+            repository.updateWizardFields(
+                currentUserId,
+                save.id,
+                mapOf(
+                    "gold" to (save.gold - SpellCatalog.PET_SNACK_GOLD_COST).coerceAtLeast(0L),
+                    "petAffinities" to nextMap
+                )
+            ).onSuccess {
+                _bannerMessage.value = "${SpellCatalog.getGear(petId).name} Affinity increased to $nextAff/100!"
+            }
+        }
+    }
+
+    fun craftRecipe(recipeId: String) {
+        val save = (wizardState.value as? UiState.Success)?.data ?: return
+        val recipe = SpellCatalog.craftingRecipes.firstOrNull { it.id == recipeId } ?: return
+        val output = SpellCatalog.getGear(recipe.outputGearId)
+        if (save.gold < recipe.goldCost) {
+            _bannerMessage.value = "Need ${recipe.goldCost} Gold to craft ${output.name}."
+            return
+        }
+        for ((rId, needed) in recipe.reagentCosts) {
+            val owned = save.reagents[rId] ?: 0L
+            if (owned < needed) {
+                val rName = SpellCatalog.getReagent(rId).name
+                _bannerMessage.value = "Missing reagents: need ${needed}x $rName (have $owned)."
+                return
+            }
+        }
+        val nextReagents = save.reagents.toMutableMap()
+        recipe.reagentCosts.forEach { (rId, needed) ->
+            nextReagents[rId] = ((nextReagents[rId] ?: 0L) - needed).coerceAtLeast(0L)
+        }
+        val nextGear = save.ownedGearIds.toMutableList().apply {
+            if (!contains(output.id)) add(0, output.id)
+        }.distinct().take(150)
+        val nextBadges = save.unlockedBadgeIds.toMutableList()
+        var nextEquippedBadge = save.equippedBadgeId
+        if (output.id.startsWith("pin_sovereign") && !nextBadges.contains("badge_sovereign_crafter") && nextBadges.size < 30) {
+            nextBadges.add("badge_sovereign_crafter")
+            if (nextEquippedBadge.isBlank()) nextEquippedBadge = "badge_sovereign_crafter"
+        }
+        viewModelScope.launch {
+            repository.updateWizardFields(
+                currentUserId,
+                save.id,
+                mapOf(
+                    "gold" to (save.gold - recipe.goldCost).coerceAtLeast(0L),
+                    "reagents" to nextReagents,
+                    "ownedGearIds" to nextGear,
+                    "unlockedBadgeIds" to nextBadges,
+                    "equippedBadgeId" to nextEquippedBadge
+                )
+            ).onSuccess {
+                _bannerMessage.value = "Crafted ${output.name}!"
+            }
+        }
+    }
+
+    fun equipCosmeticBadge(badgeId: String) {
+        val save = (wizardState.value as? UiState.Success)?.data ?: return
+        if (badgeId.isNotBlank() && !save.unlockedBadgeIds.contains(badgeId)) return
+        viewModelScope.launch {
+            repository.updateWizardFields(
+                currentUserId,
+                save.id,
+                mapOf("equippedBadgeId" to badgeId)
+            ).onSuccess {
+                val label = SpellCatalog.getBadge(badgeId)?.title ?: "None"
+                _bannerMessage.value = "Equipped Badge: $label"
+            }
+        }
+    }
+
     private data class ComputedStats(val maxHp: Long, val maxMana: Long, val pp: Long, val acc: Long)
 
     private fun recomputeWizardStats(
@@ -2323,11 +3012,16 @@ class WizardViewModel(
             SpellCatalog.getGear(petId),
             effectivePin
         )
+        val hatchedTrait = save.hatchedTraitFor(petId)
+        val hatchedHp = if (hatchedTrait?.statBonusType == SpellCatalog.PetStatModType.MAX_HP.key) hatchedTrait.statBonusValue.toLong() else 0L
+        val hatchedPp = if (hatchedTrait?.statBonusType == SpellCatalog.PetStatModType.POWER_PIP.key) hatchedTrait.statBonusValue.toLong() else 0L
+        val hatchedAcc = if (hatchedTrait?.statBonusType == SpellCatalog.PetStatModType.ACCURACY.key) hatchedTrait.statBonusValue else 0
+
         val levelBonusHp = (save.level - 1L) * 65L
-        val maxHp = (save.magicSchool.baseHp + levelBonusHp + items.sumOf { it.hpBonus }).coerceIn(100L, 25000L)
+        val maxHp = (save.magicSchool.baseHp + levelBonusHp + items.sumOf { it.hpBonus } + hatchedHp).coerceIn(100L, 25000L)
         val maxMana = (30L + (save.level - 1L) * 10L + items.sumOf { it.manaBonus }).coerceIn(20L, 2000L)
-        val pp = (5L + (save.level - 1L) * 4L + items.sumOf { it.powerPipBonus }).coerceIn(0L, 100L)
-        val acc = items.sumOf { it.accuracyBonus }.coerceIn(0, 100).toLong()
+        val pp = (5L + (save.level - 1L) * 4L + items.sumOf { it.powerPipBonus } + hatchedPp).coerceIn(0L, 100L)
+        val acc = (items.sumOf { it.accuracyBonus } + hatchedAcc).coerceIn(0, 100).toLong()
         return ComputedStats(maxHp, maxMana, pp, acc)
     }
 

@@ -33,6 +33,12 @@ data class CoopPlayerSlot(
     val hairColorIndex: Int = 1,
     val hatStyleIndex: Int = 0,
     val robeTrimColorIndex: Int = 0,
+    val teamIndex: Int = 0,
+    val equippedBadgeId: String = "",
+    val hatchedStatType: String = "",
+    val hatchedStatValue: Int = 0,
+    val hatchedMayCastId: String = "",
+    val hatchedWillCastId: String = "",
     val blades: List<BladeEffect> = emptyList(),
     val traps: List<TrapEffect> = emptyList(),
     val shields: List<ShieldEffect> = emptyList(),
@@ -97,6 +103,12 @@ data class CoopPlayerSlot(
         put("hairColorIndex", hairColorIndex.toLong())
         put("hatStyleIndex", hatStyleIndex.toLong())
         put("robeTrimColorIndex", robeTrimColorIndex.toLong())
+        put("teamIndex", teamIndex.toLong())
+        if (equippedBadgeId.isNotBlank()) put("equippedBadgeId", equippedBadgeId)
+        if (hatchedStatType.isNotBlank()) put("hatchedStatType", hatchedStatType)
+        if (hatchedStatValue > 0) put("hatchedStatValue", hatchedStatValue.toLong())
+        if (hatchedMayCastId.isNotBlank()) put("hatchedMayCastId", hatchedMayCastId)
+        if (hatchedWillCastId.isNotBlank()) put("hatchedWillCastId", hatchedWillCastId)
         put("blades", blades.map { CoopEffectCodec.bladeToMap(it) })
         put("traps", traps.map { CoopEffectCodec.trapToMap(it) })
         put("shields", shields.map { CoopEffectCodec.shieldToMap(it) })
@@ -105,8 +117,14 @@ data class CoopPlayerSlot(
     }
 
     companion object {
-        fun fromCombatant(c: CombatantState, save: WizardSave, slotIndex: Int): CoopPlayerSlot =
-            CoopPlayerSlot(
+        fun fromCombatant(
+            c: CombatantState,
+            save: WizardSave,
+            slotIndex: Int,
+            teamIndex: Int = 0
+        ): CoopPlayerSlot {
+            val trait = save.hatchedTraitFor(save.equippedPetId)
+            return CoopPlayerSlot(
                 userId = save.userId,
                 wizardName = save.wizardName,
                 school = save.school,
@@ -130,12 +148,19 @@ data class CoopPlayerSlot(
                 hairColorIndex = save.hairColorIndex.toInt(),
                 hatStyleIndex = save.hatStyleIndex.toInt(),
                 robeTrimColorIndex = save.robeTrimColorIndex.toInt(),
+                teamIndex = teamIndex,
+                equippedBadgeId = save.equippedBadgeId,
+                hatchedStatType = trait?.statBonusType ?: "",
+                hatchedStatValue = trait?.statBonusValue ?: 0,
+                hatchedMayCastId = trait?.mayCastSpellId ?: "",
+                hatchedWillCastId = trait?.willCastSpellId ?: "",
                 blades = c.blades,
                 traps = c.traps,
                 shields = c.shields,
                 weaknesses = c.weaknesses,
                 overTimes = c.overTimes
             )
+        }
 
         @Suppress("UNCHECKED_CAST")
         fun fromMap(map: Map<String, Any?>): CoopPlayerSlot {
@@ -165,6 +190,12 @@ data class CoopPlayerSlot(
                 hairColorIndex = (map["hairColorIndex"] as? Number)?.toInt() ?: 1,
                 hatStyleIndex = (map["hatStyleIndex"] as? Number)?.toInt() ?: 0,
                 robeTrimColorIndex = (map["robeTrimColorIndex"] as? Number)?.toInt() ?: 0,
+                teamIndex = ((map["teamIndex"] as? Number)?.toInt() ?: 0).coerceIn(0, 1),
+                equippedBadgeId = map["equippedBadgeId"] as? String ?: "",
+                hatchedStatType = map["hatchedStatType"] as? String ?: "",
+                hatchedStatValue = (map["hatchedStatValue"] as? Number)?.toInt() ?: 0,
+                hatchedMayCastId = map["hatchedMayCastId"] as? String ?: "",
+                hatchedWillCastId = map["hatchedWillCastId"] as? String ?: "",
                 blades = CoopEffectCodec.parseBlades(map["blades"]),
                 traps = CoopEffectCodec.parseTraps(map["traps"]),
                 shields = CoopEffectCodec.parseShields(map["shields"]),
@@ -179,27 +210,31 @@ data class CoopRoundAction(
     val round: Long = 1L,
     val type: String = "cast",
     val spellId: String = "",
-    val targetEnemyIndex: Int = 0
+    val targetEnemyIndex: Int = 0,
+    val willCastId: String = ""
 ) {
-    fun toMap(): Map<String, Any> = mapOf(
-        "round" to round,
-        "type" to type,
-        "spellId" to spellId,
-        "targetEnemyIndex" to targetEnemyIndex.toLong()
-    )
+    fun toMap(): Map<String, Any> = buildMap {
+        put("round", round)
+        put("type", type)
+        put("spellId", spellId)
+        put("targetEnemyIndex", targetEnemyIndex.toLong())
+        if (willCastId.isNotBlank()) put("willCastId", willCastId)
+    }
 
     companion object {
         fun fromMap(map: Map<String, Any?>): CoopRoundAction = CoopRoundAction(
             round = (map["round"] as? Number)?.toLong() ?: 1L,
             type = map["type"] as? String ?: "pass",
             spellId = map["spellId"] as? String ?: "",
-            targetEnemyIndex = (map["targetEnemyIndex"] as? Number)?.toInt() ?: 0
+            targetEnemyIndex = (map["targetEnemyIndex"] as? Number)?.toInt() ?: 0,
+            willCastId = map["willCastId"] as? String ?: ""
         )
     }
 }
 
 data class CoopRoundEvent(
     val fromPlayer: Boolean = true,
+    val fromPet: Boolean = false,
     val casterUid: String = "",
     val casterName: String = "",
     val casterSlot: Int = 0,
@@ -222,6 +257,7 @@ data class CoopRoundEvent(
 
     fun toMap(): Map<String, Any> = buildMap {
         put("fromPlayer", fromPlayer)
+        put("fromPet", fromPet)
         put("casterUid", casterUid)
         put("casterName", casterName)
         put("casterSlot", casterSlot.toLong())
@@ -250,6 +286,7 @@ data class CoopRoundEvent(
                 .mapValues { (_, v) -> (v as? Number)?.toInt() ?: 0 }
             return CoopRoundEvent(
                 fromPlayer = map["fromPlayer"] as? Boolean ?: true,
+                fromPet = map["fromPet"] as? Boolean ?: false,
                 casterUid = map["casterUid"] as? String ?: "",
                 casterName = map["casterName"] as? String ?: "",
                 casterSlot = (map["casterSlot"] as? Number)?.toInt() ?: 0,
@@ -423,13 +460,28 @@ data class CoopDuelBattle(
     val gearDropId: String? = null,
     val furnitureDropId: String? = null,
     val castleDropId: String? = null,
+    val mode: String = "coop_pve",
+    val gauntletId: String = "",
+    val gauntletStage: Int = 0,
+    val winningTeam: Int = -1,
     val roundStartedAt: Timestamp? = null,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 ) {
+    val isPvp: Boolean get() = mode == "pvp"
     val enemyMagicSchool: MagicSchool get() = MagicSchool.fromRaw(enemySchool)
     val orderedPlayers: List<CoopPlayerSlot>
         get() = participantIds.mapNotNull { players[it] }.sortedBy { it.slotIndex }
+
+    fun teamPlayers(teamIdx: Int): List<CoopPlayerSlot> =
+        orderedPlayers.filter { it.teamIndex == teamIdx }
+
+    fun teamCount(teamIdx: Int): Int =
+        orderedPlayers.count { it.teamIndex == teamIdx }
+
+    /** Wizard101 alternating fill: always place the next joiner on the side with fewer wizards (Team 0 first on tie). */
+    fun nextAlternatingTeamIndex(): Int =
+        if (teamCount(0) <= teamCount(1)) 0 else 1
 
     val orderedEnemies: List<CoopEnemySlot>
         get() = if (enemies.isNotEmpty()) {
@@ -511,6 +563,10 @@ data class CoopDuelBattle(
                 gearDropId = data["gearDropId"] as? String,
                 furnitureDropId = data["furnitureDropId"] as? String,
                 castleDropId = data["castleDropId"] as? String,
+                mode = data["mode"] as? String ?: "coop_pve",
+                gauntletId = data["gauntletId"] as? String ?: "",
+                gauntletStage = (data["gauntletStage"] as? Number)?.toInt() ?: 0,
+                winningTeam = (data["winningTeam"] as? Number)?.toInt() ?: -1,
                 roundStartedAt = doc.getTimestamp("roundStartedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
                 createdAt = doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
                 updatedAt = doc.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)

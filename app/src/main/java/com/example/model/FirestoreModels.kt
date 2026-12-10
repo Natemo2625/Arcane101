@@ -35,6 +35,52 @@ data class AccountSettings(
 }
 
 @Keep
+data class HatchedPetTrait(
+    val mayCastSpellId: String = "",
+    val mayCastLabel: String = "",
+    val mayCastChance: Int = 20,
+    val willCastSpellId: String = "",
+    val willCastLabel: String = "",
+    val willCastCooldown: Int = 3,
+    val statBonusType: String = "DAMAGE",
+    val statBonusValue: Int = 8,
+    val hatchedFromPetName: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "mayCastSpellId" to mayCastSpellId,
+        "mayCastLabel" to mayCastLabel,
+        "mayCastChance" to mayCastChance.toLong(),
+        "willCastSpellId" to willCastSpellId,
+        "willCastLabel" to willCastLabel,
+        "willCastCooldown" to willCastCooldown.toLong(),
+        "statBonusType" to statBonusType,
+        "statBonusValue" to statBonusValue.toLong(),
+        "hatchedFromPetName" to hatchedFromPetName
+    )
+
+    companion object {
+        fun fromMap(map: Map<*, *>?): HatchedPetTrait? {
+            if (map == null) return null
+            val mc = map["mayCastSpellId"] as? String ?: ""
+            val wc = map["willCastSpellId"] as? String ?: ""
+            val st = map["statBonusType"] as? String ?: "DAMAGE"
+            if (mc.isBlank() && wc.isBlank() && st.isBlank()) return null
+            return HatchedPetTrait(
+                mayCastSpellId = mc,
+                mayCastLabel = map["mayCastLabel"] as? String ?: "",
+                mayCastChance = (map["mayCastChance"] as? Number)?.toInt() ?: 20,
+                willCastSpellId = wc,
+                willCastLabel = map["willCastLabel"] as? String ?: "",
+                willCastCooldown = (map["willCastCooldown"] as? Number)?.toInt() ?: 3,
+                statBonusType = st,
+                statBonusValue = (map["statBonusValue"] as? Number)?.toInt() ?: 8,
+                hatchedFromPetName = map["hatchedFromPetName"] as? String ?: ""
+            )
+        }
+    }
+}
+
+@Keep
 @IgnoreExtraProperties
 data class WizardSave(
     @DocumentId val id: String = "",
@@ -70,10 +116,23 @@ data class WizardSave(
     val hairColorIndex: Long = 1L,
     val hatStyleIndex: Long = 0L,
     val robeTrimColorIndex: Long = 0L,
+    val petAffinities: Map<String, Long> = emptyMap(),
+    val hatchedPetTraits: Map<String, Map<String, Any>> = emptyMap(),
+    val reagents: Map<String, Long> = emptyMap(),
+    val unlockedBadgeIds: List<String> = emptyList(),
+    val equippedBadgeId: String = "",
+    val dailyBountyDate: String = "",
+    val claimedBountyIds: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+
+    fun petAffinityFor(petId: String): Int =
+        (petAffinities[petId] ?: 0L).toInt().coerceIn(0, SpellCatalog.MAX_PET_AFFINITY)
+
+    fun hatchedTraitFor(petId: String): HatchedPetTrait? =
+        HatchedPetTrait.fromMap(hatchedPetTraits[petId])
 
     val appearance: WizardAppearance
         get() = WizardAppearance(
@@ -117,6 +176,13 @@ data class WizardSave(
         "hairColorIndex" to hairColorIndex,
         "hatStyleIndex" to hatStyleIndex,
         "robeTrimColorIndex" to robeTrimColorIndex,
+        "petAffinities" to petAffinities,
+        "hatchedPetTraits" to hatchedPetTraits,
+        "reagents" to reagents,
+        "unlockedBadgeIds" to unlockedBadgeIds,
+        "equippedBadgeId" to equippedBadgeId,
+        "dailyBountyDate" to dailyBountyDate,
+        "claimedBountyIds" to claimedBountyIds,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -198,16 +264,49 @@ data class TradeSession(
     val initiatorId: String = "",
     val initiatorName: String = "",
     val initiatorSchool: String = MagicSchool.FIRE.name,
+    val initiatorLevel: Long = 1L,
     val partnerId: String = "",
     val partnerName: String = "",
     val partnerSchool: String = MagicSchool.FIRE.name,
+    val partnerLevel: Long = 1L,
     val participantIds: List<String> = emptyList(),
     val initiatorCards: List<String> = emptyList(),
     val partnerCards: List<String> = emptyList(),
+    val initiatorGearIds: List<String> = emptyList(),
+    val partnerGearIds: List<String> = emptyList(),
     val initiatorGold: Long = 0L,
     val partnerGold: Long = 0L,
     val initiatorAccepted: Boolean = false,
     val partnerAccepted: Boolean = false,
+    val appliedByIds: List<String> = emptyList(),
+    val status: String = "open",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PetHatchSession(
+    @DocumentId val id: String = "",
+    val initiatorId: String = "",
+    val initiatorName: String = "",
+    val initiatorSchool: String = MagicSchool.FIRE.name,
+    val initiatorLevel: Long = 1L,
+    val initiatorPetId: String = "pet_imp",
+    val initiatorAffinity: Long = 100L,
+    val partnerId: String = "",
+    val partnerName: String = "",
+    val partnerSchool: String = MagicSchool.ICE.name,
+    val partnerLevel: Long = 1L,
+    val partnerPetId: String = "pet_imp",
+    val partnerAffinity: Long = 100L,
+    val participantIds: List<String> = emptyList(),
+    val chosenMayCastSpellId: String = "",
+    val chosenWillCastSpellId: String = "",
+    val chosenStatModType: String = "DAMAGE",
+    val initiatorAccepted: Boolean = false,
+    val partnerAccepted: Boolean = false,
+    val claimedByIds: List<String> = emptyList(),
     val status: String = "open",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

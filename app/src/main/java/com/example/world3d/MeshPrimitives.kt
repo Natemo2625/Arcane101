@@ -55,6 +55,7 @@ class WorldRenderContext {
     var programId = 0
     var aPositionLoc = 0
     var aNormalLoc = 0
+    var aVertColorLoc = 0
     var uMvpMatrixLoc = 0
     var uModelMatrixLoc = 0
     var uColorLoc = 0
@@ -112,6 +113,43 @@ class WorldRenderContext {
     lateinit var mountainRingMesh: MeshData
     lateinit var groundDiscMesh: MeshData
 
+    // Sculpted seamless human meshes
+    lateinit var humanHeadMesh: MeshData
+    lateinit var humanEyeMesh: MeshData
+    lateinit var humanUpperArmMesh: MeshData
+    lateinit var humanForearmMesh: MeshData
+    lateinit var humanHandMesh: MeshData
+    lateinit var humanThighMesh: MeshData
+    lateinit var humanShinBootMesh: MeshData
+    lateinit var humanBootFootMesh: MeshData
+    lateinit var humanTorsoMesh: MeshData
+    lateinit var humanCoatSkirtMesh: MeshData
+    lateinit var hairStyleMeshes: List<MeshData>
+    lateinit var hairTuckedMesh: MeshData
+    lateinit var beardMesh: MeshData
+    lateinit var wizardHatMesh: MeshData
+    lateinit var tricorneHatMesh: MeshData
+    lateinit var hoodCowlMesh: MeshData
+
+    // Sculpted creature & monster anatomy meshes
+    lateinit var quadrupedBodyMesh: MeshData
+    lateinit var animalLegMesh: MeshData
+    lateinit var canineHeadMesh: MeshData
+    lateinit var felineHeadMesh: MeshData
+    lateinit var dragonHeadMesh: MeshData
+    lateinit var serpentBodyMesh: MeshData
+    lateinit var tentacleMesh: MeshData
+    lateinit var scarabShellMesh: MeshData
+    lateinit var skullMesh: MeshData
+    lateinit var ribcageMesh: MeshData
+    lateinit var featheredWingMesh: MeshData
+    lateinit var dragonWingMesh: MeshData
+    lateinit var birdBodyMesh: MeshData
+    lateinit var owlHeadMesh: MeshData
+    lateinit var vortexWispMesh: MeshData
+    lateinit var impHeadMesh: MeshData
+    lateinit var pharaohNemesMesh: MeshData
+
     private var currentTimeSec = 0f
 
     fun initGl() {
@@ -120,10 +158,12 @@ class WorldRenderContext {
             uniform mat4 uModelMatrix;
             attribute vec3 aPosition;
             attribute vec3 aNormal;
+            attribute vec3 aVertColor;
             varying vec3 vNormal;
             varying vec3 vWorldPos;
             varying vec3 vLocalPos;
             varying vec4 vClipPos;
+            varying vec3 vVertColor;
             void main() {
                 vec4 worldPos = uModelMatrix * vec4(aPosition, 1.0);
                 gl_Position = uMVPMatrix * vec4(aPosition, 1.0);
@@ -131,6 +171,7 @@ class WorldRenderContext {
                 vWorldPos = worldPos.xyz;
                 vLocalPos = aPosition;
                 vClipPos = gl_Position;
+                vVertColor = aVertColor;
             }
         """.trimIndent()
 
@@ -154,6 +195,7 @@ class WorldRenderContext {
             varying vec3 vWorldPos;
             varying vec3 vLocalPos;
             varying vec4 vClipPos;
+            varying vec3 vVertColor;
 
             float hash31(vec3 p) {
                 return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
@@ -198,8 +240,8 @@ class WorldRenderContext {
                 float bumpStr = uMaterialParams.z;
                 float pat = uMaterialParams.w;
 
-                vec3 albedo = uColor.rgb;
-                vec3 secCol = uSecondaryColor;
+                vec3 albedo = uColor.rgb * vVertColor;
+                vec3 secCol = uSecondaryColor * vVertColor;
                 float localEmissive = uEmissive;
 
                 // Procedural surface pattern & bump perturbation
@@ -448,6 +490,7 @@ class WorldRenderContext {
 
         aPositionLoc = GLES20.glGetAttribLocation(programId, "aPosition")
         aNormalLoc = GLES20.glGetAttribLocation(programId, "aNormal")
+        aVertColorLoc = GLES20.glGetAttribLocation(programId, "aVertColor")
         uMvpMatrixLoc = GLES20.glGetUniformLocation(programId, "uMVPMatrix")
         uModelMatrixLoc = GLES20.glGetUniformLocation(programId, "uModelMatrix")
         uColorLoc = GLES20.glGetUniformLocation(programId, "uColor")
@@ -502,6 +545,41 @@ class WorldRenderContext {
         grassTuftMesh = createGrassTuftMesh()
         mountainRingMesh = createMountainRingMesh(64)
         groundDiscMesh = createCylinderDiscMesh(48)
+
+        humanHeadMesh = toMeshArray(HumanMeshes3D.createNaturalHumanHead())
+        humanEyeMesh = toMeshArray(HumanMeshes3D.createAlmondEyeMesh())
+        humanUpperArmMesh = toMeshArray(HumanMeshes3D.createHumanUpperArm())
+        humanForearmMesh = toMeshArray(HumanMeshes3D.createHumanForearmSleeve())
+        humanHandMesh = toMeshArray(HumanMeshes3D.createSculptedHand())
+        humanThighMesh = toMeshArray(HumanMeshes3D.createHumanThigh())
+        humanShinBootMesh = toMeshArray(HumanMeshes3D.createHumanShinBoot())
+        humanBootFootMesh = toMeshArray(HumanMeshes3D.createSculptedBootFoot())
+        humanTorsoMesh = toMeshArray(HumanMeshes3D.createHumanTorsoGarment())
+        humanCoatSkirtMesh = toMeshArray(HumanMeshes3D.createHumanCoatSkirt())
+        hairStyleMeshes = (0..4).map { style -> toMeshArray(HumanMeshes3D.createHairStyle(style, tuckedUnderHat = false)) }
+        hairTuckedMesh = toMeshArray(HumanMeshes3D.createHairStyle(0, tuckedUnderHat = true))
+        beardMesh = toMeshArray(HumanMeshes3D.createSculptedBeard())
+        wizardHatMesh = toMeshArray(HumanMeshes3D.createPointedWizardHat())
+        tricorneHatMesh = toMeshArray(HumanMeshes3D.createTricorneHat())
+        hoodCowlMesh = toMeshArray(HumanMeshes3D.createHoodCowl())
+
+        quadrupedBodyMesh = toMeshArray(CreatureMeshes3D.createQuadrupedBody())
+        animalLegMesh = toMeshArray(CreatureMeshes3D.createAnimalLeg())
+        canineHeadMesh = toMeshArray(CreatureMeshes3D.createCanineHead())
+        felineHeadMesh = toMeshArray(CreatureMeshes3D.createFelineHead())
+        dragonHeadMesh = toMeshArray(CreatureMeshes3D.createDragonHead())
+        serpentBodyMesh = toMeshArray(CreatureMeshes3D.createCoiledSerpentBody())
+        tentacleMesh = toMeshArray(CreatureMeshes3D.createCurvedTentacle())
+        scarabShellMesh = toMeshArray(CreatureMeshes3D.createScarabCarapace())
+        skullMesh = toMeshArray(CreatureMeshes3D.createAnatomicalSkull())
+        ribcageMesh = toMeshArray(CreatureMeshes3D.createSkeletonRibcage())
+        featheredWingMesh = toMeshArray(CreatureMeshes3D.createFeatheredWing())
+        dragonWingMesh = toMeshArray(CreatureMeshes3D.createDragonMembraneWing())
+        birdBodyMesh = toMeshArray(CreatureMeshes3D.createBirdBody())
+        owlHeadMesh = toMeshArray(CreatureMeshes3D.createOwlHead())
+        vortexWispMesh = toMeshArray(CreatureMeshes3D.createVortexWisp())
+        impHeadMesh = toMeshArray(CreatureMeshes3D.createImpGoblinHead())
+        pharaohNemesMesh = toMeshArray(CreatureMeshes3D.createPharaohNemes())
     }
 
     fun setFrameTime(timeSec: Float) {
@@ -538,7 +616,7 @@ class WorldRenderContext {
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, sphereMesh.vboId)
         GLES20.glEnableVertexAttribArray(skyAPosLoc)
-        GLES20.glVertexAttribPointer(skyAPosLoc, 3, GLES20.GL_FLOAT, false, 24, 0)
+        GLES20.glVertexAttribPointer(skyAPosLoc, 3, GLES20.GL_FLOAT, false, 36, 0)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sphereMesh.vertexCount)
         GLES20.glDisableVertexAttribArray(skyAPosLoc)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
@@ -719,12 +797,18 @@ class WorldRenderContext {
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, mesh.vboId)
         GLES20.glEnableVertexAttribArray(aPositionLoc)
-        GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 24, 0)
+        GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 36, 0)
 
         GLES20.glEnableVertexAttribArray(aNormalLoc)
-        GLES20.glVertexAttribPointer(aNormalLoc, 3, GLES20.GL_FLOAT, false, 24, 12)
+        GLES20.glVertexAttribPointer(aNormalLoc, 3, GLES20.GL_FLOAT, false, 36, 12)
+
+        GLES20.glEnableVertexAttribArray(aVertColorLoc)
+        GLES20.glVertexAttribPointer(aVertColorLoc, 3, GLES20.GL_FLOAT, false, 36, 24)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount)
+        GLES20.glDisableVertexAttribArray(aPositionLoc)
+        GLES20.glDisableVertexAttribArray(aNormalLoc)
+        GLES20.glDisableVertexAttribArray(aVertColorLoc)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
     }
 
@@ -740,8 +824,9 @@ class WorldRenderContext {
         }
     }
 
-    private fun toMesh(floats: List<Float>): MeshData {
-        val arr = floats.toFloatArray()
+    private fun toMesh(floats: List<Float>): MeshData = toMeshArray(floats.toFloatArray())
+
+    private fun toMeshArray(arr: FloatArray): MeshData {
         val buf = ByteBuffer.allocateDirect(arr.size * 4)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
@@ -753,7 +838,7 @@ class WorldRenderContext {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, arr.size * 4, buf, GLES20.GL_STATIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        return MeshData(vboId, arr.size / 6)
+        return MeshData(vboId, arr.size / 9)
     }
 
     private fun MutableList<Float>.addTri(
@@ -762,7 +847,13 @@ class WorldRenderContext {
         x3: Float, y3: Float, z3: Float,
         nx: Float, ny: Float, nz: Float
     ) {
-        addAll(listOf(x1, y1, z1, nx, ny, nz, x2, y2, z2, nx, ny, nz, x3, y3, z3, nx, ny, nz))
+        addAll(
+            listOf(
+                x1, y1, z1, nx, ny, nz, 1f, 1f, 1f,
+                x2, y2, z2, nx, ny, nz, 1f, 1f, 1f,
+                x3, y3, z3, nx, ny, nz, 1f, 1f, 1f
+            )
+        )
     }
 
     private fun MutableList<Float>.addSmoothTri(
@@ -772,9 +863,9 @@ class WorldRenderContext {
     ) {
         addAll(
             listOf(
-                x1, y1, z1, nx1, ny1, nz1,
-                x2, y2, z2, nx2, ny2, nz2,
-                x3, y3, z3, nx3, ny3, nz3
+                x1, y1, z1, nx1, ny1, nz1, 1f, 1f, 1f,
+                x2, y2, z2, nx2, ny2, nz2, 1f, 1f, 1f,
+                x3, y3, z3, nx3, ny3, nz3, 1f, 1f, 1f
             )
         )
     }

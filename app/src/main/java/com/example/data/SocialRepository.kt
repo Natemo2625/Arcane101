@@ -3,6 +3,8 @@ package com.example.data
 import com.example.model.BazaarOffer
 import com.example.model.CommonsMessage
 import com.example.model.Friendship
+import com.example.model.HatchedPetTrait
+import com.example.model.PetHatchSession
 import com.example.model.PublicWizard
 import com.example.model.SpellCatalog
 import com.example.model.TradeSession
@@ -27,6 +29,8 @@ class SocialRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
+    private val serverAuthority = ServerAuthorityClient()
+
     private fun requireUserId(): String {
         return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
@@ -120,6 +124,22 @@ class SocialRepository(
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(TradeSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .wrapFirestoreCatch(OperationType.LIST, path, uid)
+        )
+    }
+
+    fun observePetHatchSessions(userId: String): Flow<List<PetHatchSession>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val path = "pet_hatch_sessions"
+        emitAll(
+            db.collection(path)
+                .whereArrayContains("participantIds", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PetHatchSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.updatedAt?.seconds ?: 0L }
                 }
                 .wrapFirestoreCatch(OperationType.LIST, path, uid)
@@ -377,13 +397,24 @@ class SocialRepository(
         initiator: WizardSave,
         partner: PublicWizard,
         initialCards: List<String>,
-        initialGold: Long
+        initialGold: Long,
+        initialGearIds: List<String> = emptyList()
     ): Result<String> {
         var path = "trades"
         return try {
             val uid = requireUserId()
             require(partner.userId != uid) { "Cannot trade with yourself." }
+            val myLevel = initiator.level.toInt().coerceIn(1, 100)
+            val partnerLevel = partner.level.toInt().coerceIn(1, 100)
+            require(SpellCatalog.canTradeAtLevels(myLevel, partnerLevel)) {
+                "Anti-boosting rule: Wizards must be within +/-${SpellCatalog.MAX_TRADE_LEVEL_DIFF} levels to trade (Lv.$myLevel vs Lv.$partnerLevel)."
+            }
+            val cleanGear = initialGearIds.distinct()
             require(initialCards.size <= 4) { "You can offer up to 4 Treasure Cards." }
+            require(cleanGear.size <= 2) { "You can offer up to 2 spare Gear items." }
+            require(cleanGear.all { SpellCatalog.isGearTradable(it, initiator) }) {
+                "Only unequipped non-starter Gear in your bag can be traded."
+            }
             require(initialGold in 0L..initiator.gold.coerceAtMost(50000L)) { "Invalid gold amount." }
 
             val docRef = db.collection("trades").document()
@@ -393,16 +424,21 @@ class SocialRepository(
                     "initiatorId" to uid,
                     "initiatorName" to initiator.wizardName,
                     "initiatorSchool" to initiator.school,
+                    "initiatorLevel" to myLevel.toLong(),
                     "partnerId" to partner.userId,
                     "partnerName" to partner.wizardName,
                     "partnerSchool" to partner.school,
+                    "partnerLevel" to partnerLevel.toLong(),
                     "participantIds" to listOf(uid, partner.userId),
                     "initiatorCards" to initialCards,
                     "partnerCards" to emptyList<String>(),
+                    "initiatorGearIds" to cleanGear,
+                    "partnerGearIds" to emptyList<String>(),
                     "initiatorGold" to initialGold,
                     "partnerGold" to 0L,
                     "initiatorAccepted" to false,
                     "partnerAccepted" to false,
+                    "appliedByIds" to emptyList<String>(),
                     "status" to "open",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -418,21 +454,29 @@ class SocialRepository(
     }
 
     suspend fun updateLiveTradeOffer(
+        me: WizardSave,
         trade: TradeSession,
         cards: List<String>,
-        gold: Long
+        gold: Long,
+        gearIds: List<String> = emptyList()
     ): Result<Unit> {
         val path = "trades/${trade.id}"
         return try {
             val uid = requireUserId()
+            val cleanGear = gearIds.distinct()
             require(cards.size <= 4) { "Maximum 4 cards per trade." }
-            require(gold in 0L..50000L) { "Gold must be 0 to 50,000." }
+            require(cleanGear.size <= 2) { "Maximum 2 Gear items per trade." }
+            require(cleanGear.all { SpellCatalog.isGearTradable(it, me) }) {
+                "Only unequipped non-starter Gear can be offered."
+            }
+            require(gold in 0L..me.gold.coerceAtMost(50000L)) { "Gold must be 0 to your available Gold (max 50,000)." }
             val isInitiator = trade.initiatorId == uid
             check(isInitiator || trade.partnerId == uid) { "Not a participant in this trade." }
 
             val updateMap = if (isInitiator) {
                 mapOf(
                     "initiatorCards" to cards,
+                    "initiatorGearIds" to cleanGear,
                     "initiatorGold" to gold,
                     "initiatorAccepted" to false,
                     "partnerAccepted" to false,
@@ -441,6 +485,7 @@ class SocialRepository(
             } else {
                 mapOf(
                     "partnerCards" to cards,
+                    "partnerGearIds" to cleanGear,
                     "partnerGold" to gold,
                     "partnerAccepted" to false,
                     "initiatorAccepted" to false,
@@ -467,35 +512,79 @@ class SocialRepository(
             require(me.id.isNotBlank()) { "Missing active wizard slot." }
             val isInitiator = trade.initiatorId == uid
             check(isInitiator || trade.partnerId == uid) { "Not a participant in this trade." }
+            require(SpellCatalog.canTradeAtLevels(trade.initiatorLevel.toInt(), trade.partnerLevel.toInt())) {
+                "Anti-boosting rule: Wizards must remain within +/-${SpellCatalog.MAX_TRADE_LEVEL_DIFF} levels."
+            }
+
+            val givenCards = if (isInitiator) trade.initiatorCards else trade.partnerCards
+            val givenGear = if (isInitiator) trade.initiatorGearIds else trade.partnerGearIds
+            val givenGold = if (isInitiator) trade.initiatorGold else trade.partnerGold
+            require(me.gold >= givenGold) { "You do not have $givenGold Gold." }
+            require(givenGear.all { SpellCatalog.isGearTradable(it, me) }) {
+                "Offered Gear is missing or currently equipped."
+            }
 
             val otherAccepted = if (isInitiator) trade.partnerAccepted else trade.initiatorAccepted
             val completing = otherAccepted
 
+            if (completing) {
+                when (
+                    val outcome = serverAuthority.completeGearTrade(
+                        tradeId = trade.id,
+                        initiatorWizardId = if (isInitiator) me.id else null,
+                        partnerWizardId = if (!isInitiator) me.id else null
+                    )
+                ) {
+                    is ServerCallOutcome.Verified -> return Result.success(true)
+                    is ServerCallOutcome.Rejected -> return Result.failure(IllegalStateException(outcome.message))
+                    is ServerCallOutcome.Unavailable -> Unit
+                }
+            }
+
             val batch = db.batch()
-            val tradeUpdate = if (isInitiator) {
+            val tradeUpdate = if (completing) {
+                if (isInitiator) {
+                    mapOf(
+                        "initiatorAccepted" to true,
+                        "status" to "completed",
+                        "appliedByIds" to listOf(uid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                } else {
+                    mapOf(
+                        "partnerAccepted" to true,
+                        "status" to "completed",
+                        "appliedByIds" to listOf(uid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                }
+            } else if (isInitiator) {
                 mapOf(
                     "initiatorAccepted" to true,
-                    "status" to if (completing) "completed" else "open",
+                    "status" to "open",
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             } else {
                 mapOf(
                     "partnerAccepted" to true,
-                    "status" to if (completing) "completed" else "open",
+                    "status" to "open",
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             }
             batch.update(db.collection("trades").document(trade.id), tradeUpdate)
 
             if (completing) {
-                val givenCards = if (isInitiator) trade.initiatorCards else trade.partnerCards
                 val receivedCards = if (isInitiator) trade.partnerCards else trade.initiatorCards
-                val givenGold = if (isInitiator) trade.initiatorGold else trade.partnerGold
+                val receivedGear = if (isInitiator) trade.partnerGearIds else trade.initiatorGearIds
                 val receivedGold = if (isInitiator) trade.partnerGold else trade.initiatorGold
 
                 val nextCards = me.treasureCards.toMutableList().apply {
                     givenCards.forEach { remove(it) }
                     receivedCards.forEach { if (size < 50) add(it) }
+                }
+                val nextGear = me.ownedGearIds.toMutableList().apply {
+                    givenGear.forEach { remove(it) }
+                    receivedGear.forEach { if (!contains(it) && size < 150) add(it) }
                 }
                 val nextGold = (me.gold - givenGold + receivedGold).coerceAtLeast(0L)
                 batch.update(
@@ -503,6 +592,7 @@ class SocialRepository(
                     mapOf(
                         "gold" to nextGold,
                         "treasureCards" to nextCards,
+                        "ownedGearIds" to nextGear,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -518,11 +608,340 @@ class SocialRepository(
         }
     }
 
+    suspend fun claimCompletedTrade(
+        me: WizardSave,
+        trade: TradeSession
+    ): Result<Boolean> {
+        val path = "trades/${trade.id}"
+        return try {
+            val uid = requireUserId()
+            require(me.id.isNotBlank()) { "Missing active wizard slot." }
+            val tradeRef = db.collection("trades").document(trade.id)
+            val wizRef = wizardSlotRef(uid, me.id)
+
+            val applied = db.runTransaction { tx ->
+                val tSnap = tx.get(tradeRef)
+                val wSnap = tx.get(wizRef)
+                if (!tSnap.exists() || !wSnap.exists()) return@runTransaction false
+                val status = tSnap.getString("status") ?: "open"
+                if (status != "completed") return@runTransaction false
+                @Suppress("UNCHECKED_CAST")
+                val appliedBy = (tSnap.get("appliedByIds") as? List<String>).orEmpty()
+                if (appliedBy.contains(uid)) return@runTransaction false
+
+                val initiatorId = tSnap.getString("initiatorId").orEmpty()
+                val isInit = initiatorId == uid
+                @Suppress("UNCHECKED_CAST")
+                val initCards = (tSnap.get("initiatorCards") as? List<String>).orEmpty()
+                @Suppress("UNCHECKED_CAST")
+                val partCards = (tSnap.get("partnerCards") as? List<String>).orEmpty()
+                @Suppress("UNCHECKED_CAST")
+                val initGear = (tSnap.get("initiatorGearIds") as? List<String>).orEmpty()
+                @Suppress("UNCHECKED_CAST")
+                val partGear = (tSnap.get("partnerGearIds") as? List<String>).orEmpty()
+                val initGold = tSnap.getLong("initiatorGold") ?: 0L
+                val partGold = tSnap.getLong("partnerGold") ?: 0L
+
+                val givenCards = if (isInit) initCards else partCards
+                val receivedCards = if (isInit) partCards else initCards
+                val givenGear = if (isInit) initGear else partGear
+                val receivedGear = if (isInit) partGear else initGear
+                val givenGold = if (isInit) initGold else partGold
+                val receivedGold = if (isInit) partGold else initGold
+
+                @Suppress("UNCHECKED_CAST")
+                val curTcs = (wSnap.get("treasureCards") as? List<String>).orEmpty().toMutableList()
+                givenCards.forEach { curTcs.remove(it) }
+                receivedCards.forEach { if (curTcs.size < 50) curTcs.add(it) }
+
+                @Suppress("UNCHECKED_CAST")
+                val curGear = (wSnap.get("ownedGearIds") as? List<String>).orEmpty().toMutableList()
+                givenGear.forEach { curGear.remove(it) }
+                receivedGear.forEach { if (!curGear.contains(it) && curGear.size < 150) curGear.add(it) }
+
+                val curGold = wSnap.getLong("gold") ?: 0L
+                val nextGold = (curGold - givenGold + receivedGold).coerceAtLeast(0L)
+
+                tx.update(
+                    tradeRef,
+                    mapOf(
+                        "appliedByIds" to FieldValue.arrayUnion(uid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    wizRef,
+                    mapOf(
+                        "gold" to nextGold,
+                        "treasureCards" to curTcs,
+                        "ownedGearIds" to curGear,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                true
+            }.await()
+            Result.success(applied)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun cancelLiveTrade(tradeId: String): Result<Unit> {
         val path = "trades/$tradeId"
         return try {
             requireUserId()
             db.collection("trades").document(tradeId).update(
+                mapOf(
+                    "status" to "cancelled",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun startPetHatchSession(
+        initiator: WizardSave,
+        partner: PublicWizard,
+        myPetId: String,
+        mayCastSpellId: String,
+        willCastSpellId: String,
+        statModType: String
+    ): Result<String> {
+        var path = "pet_hatch_sessions"
+        return try {
+            val uid = requireUserId()
+            require(partner.userId != uid) { "Select a friend's wizard to hatch pets with." }
+            val myAffinity = initiator.petAffinityFor(myPetId)
+            require(myAffinity >= SpellCatalog.MAX_PET_AFFINITY) {
+                "Your equipped pet needs 100/100 Affinity first (currently $myAffinity/100). Feed snacks or win duels!"
+            }
+            val cleanStatMod = SpellCatalog.PetStatModType.fromKey(statModType).key
+            val resolvedMayCast = SpellCatalog.resolveHatchSpellId(mayCastSpellId, forWillCast = false)
+                .ifBlank { SpellCatalog.getGear(myPetId).mayCastAbilities.firstOrNull()?.spellId ?: "fire_cat" }
+            val resolvedWillCast = SpellCatalog.resolveHatchSpellId(willCastSpellId, forWillCast = true)
+                .ifBlank { SpellCatalog.getGear(myPetId).willCastAbilities.firstOrNull()?.spellId ?: "fire_blade" }
+
+            val docRef = db.collection("pet_hatch_sessions").document()
+            path = docRef.path
+            docRef.set(
+                mapOf(
+                    "initiatorId" to uid,
+                    "initiatorName" to initiator.wizardName,
+                    "initiatorSchool" to initiator.school,
+                    "initiatorLevel" to initiator.level.coerceIn(1L, 100L),
+                    "initiatorPetId" to myPetId,
+                    "initiatorAffinity" to 100L,
+                    "partnerId" to partner.userId,
+                    "partnerName" to partner.wizardName,
+                    "partnerSchool" to partner.school,
+                    "partnerLevel" to partner.level.coerceIn(1L, 100L),
+                    "partnerPetId" to "pet_imp",
+                    "partnerAffinity" to 100L,
+                    "participantIds" to listOf(uid, partner.userId),
+                    "chosenMayCastSpellId" to resolvedMayCast,
+                    "chosenWillCastSpellId" to resolvedWillCast,
+                    "chosenStatModType" to cleanStatMod,
+                    "initiatorAccepted" to false,
+                    "partnerAccepted" to false,
+                    "claimedByIds" to emptyList<String>(),
+                    "status" to "open",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePetHatchSession(
+        me: WizardSave,
+        session: PetHatchSession,
+        myPetId: String,
+        mayCastSpellId: String,
+        willCastSpellId: String,
+        statModType: String
+    ): Result<Unit> {
+        val path = "pet_hatch_sessions/${session.id}"
+        return try {
+            val uid = requireUserId()
+            check(uid == session.initiatorId || uid == session.partnerId) { "Not a participant in this Hatch." }
+            val myAffinity = me.petAffinityFor(myPetId)
+            require(myAffinity >= SpellCatalog.MAX_PET_AFFINITY) {
+                "Equipped pet must be at 100/100 Affinity to lock in a Hatch ($myAffinity/100)."
+            }
+            val isInitiator = uid == session.initiatorId
+            val cleanStatMod = SpellCatalog.PetStatModType.fromKey(statModType).key
+            val payload = buildMap<String, Any> {
+                if (isInitiator) put("initiatorPetId", myPetId) else put("partnerPetId", myPetId)
+                put("chosenMayCastSpellId", mayCastSpellId)
+                put("chosenWillCastSpellId", willCastSpellId)
+                put("chosenStatModType", cleanStatMod)
+                put("initiatorAccepted", false)
+                put("partnerAccepted", false)
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            db.collection("pet_hatch_sessions").document(session.id).update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun acceptPetHatchSession(
+        me: WizardSave,
+        session: PetHatchSession
+    ): Result<Boolean> {
+        val path = "pet_hatch_sessions/${session.id}"
+        return try {
+            val uid = requireUserId()
+            require(me.id.isNotBlank()) { "Missing active wizard slot." }
+            val isInitiator = uid == session.initiatorId
+            check(isInitiator || uid == session.partnerId) { "Not a participant in this Hatch." }
+            val myPetId = if (isInitiator) session.initiatorPetId else me.equippedPetId
+            val myAffinity = me.petAffinityFor(myPetId)
+            require(myAffinity >= SpellCatalog.MAX_PET_AFFINITY) {
+                "Your pet must reach 100/100 Affinity before hatching ($myAffinity/100)."
+            }
+
+            val ref = db.collection("pet_hatch_sessions").document(session.id)
+            val completing = if (isInitiator) session.partnerAccepted else session.initiatorAccepted
+
+            db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                if (!snap.exists()) throw IllegalStateException("Hatch session disappeared.")
+                val status = snap.getString("status") ?: "open"
+                if (status != "open") return@runTransaction false
+                val initAcc = snap.getBoolean("initiatorAccepted") ?: false
+                val partAcc = snap.getBoolean("partnerAccepted") ?: false
+                val willComplete = if (isInitiator) partAcc else initAcc
+                val updates = buildMap<String, Any> {
+                    if (isInitiator) {
+                        put("initiatorPetId", myPetId)
+                        put("initiatorAccepted", true)
+                    } else {
+                        put("partnerPetId", myPetId)
+                        put("partnerAccepted", true)
+                    }
+                    if (willComplete) put("status", "completed")
+                    put("updatedAt", FieldValue.serverTimestamp())
+                }
+                tx.update(ref, updates)
+                willComplete
+            }.await()
+            Result.success(completing)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimCompletedPetHatch(
+        me: WizardSave,
+        session: PetHatchSession
+    ): Result<HatchedPetTrait?> {
+        val path = "pet_hatch_sessions/${session.id}"
+        return try {
+            val uid = requireUserId()
+            require(me.id.isNotBlank()) { "Missing active wizard slot." }
+            val hatchRef = db.collection("pet_hatch_sessions").document(session.id)
+            val wizRef = wizardSlotRef(uid, me.id)
+
+            val appliedTrait = db.runTransaction { tx ->
+                val hSnap = tx.get(hatchRef)
+                val wSnap = tx.get(wizRef)
+                if (!hSnap.exists() || !wSnap.exists()) return@runTransaction null
+                if ((hSnap.getString("status") ?: "open") != "completed") return@runTransaction null
+                @Suppress("UNCHECKED_CAST")
+                val claimed = (hSnap.get("claimedByIds") as? List<String>).orEmpty()
+                if (claimed.contains(uid)) return@runTransaction null
+
+                val isInit = (hSnap.getString("initiatorId") == uid)
+                val myPetId = if (isInit) {
+                    hSnap.getString("initiatorPetId") ?: me.equippedPetId
+                } else {
+                    hSnap.getString("partnerPetId") ?: me.equippedPetId
+                }
+                val otherPetId = if (isInit) {
+                    hSnap.getString("partnerPetId") ?: "pet_phoenix"
+                } else {
+                    hSnap.getString("initiatorPetId") ?: "pet_imp"
+                }
+                val otherPetName = SpellCatalog.getGear(otherPetId).name
+                val rawMc = hSnap.getString("chosenMayCastSpellId").orEmpty()
+                val rawWc = hSnap.getString("chosenWillCastSpellId").orEmpty()
+                val mcSpellId = SpellCatalog.resolveHatchSpellId(rawMc, forWillCast = false)
+                    .ifBlank { SpellCatalog.getGear(otherPetId).mayCastAbilities.firstOrNull()?.spellId ?: "fire_cat" }
+                val wcSpellId = SpellCatalog.resolveHatchSpellId(rawWc, forWillCast = true)
+                    .ifBlank { SpellCatalog.getGear(otherPetId).willCastAbilities.firstOrNull()?.spellId ?: "fire_blade" }
+                val statMod = SpellCatalog.PetStatModType.fromKey(hSnap.getString("chosenStatModType"))
+                val mcSpellName = SpellCatalog.getSpell(mcSpellId).name
+                val wcSpellName = SpellCatalog.getSpell(wcSpellId).name
+
+                val trait = HatchedPetTrait(
+                    mayCastSpellId = mcSpellId,
+                    mayCastLabel = "Hatched $mcSpellName",
+                    mayCastChance = 22,
+                    willCastSpellId = wcSpellId,
+                    willCastLabel = "Hatched $wcSpellName",
+                    willCastCooldown = 3,
+                    statBonusType = statMod.key,
+                    statBonusValue = statMod.bonusValue,
+                    hatchedFromPetName = otherPetName
+                )
+
+                @Suppress("UNCHECKED_CAST")
+                val existingTraits = (wSnap.get("hatchedPetTraits") as? Map<String, Any>).orEmpty().toMutableMap()
+                existingTraits[myPetId] = trait.toMap()
+
+                tx.update(
+                    hatchRef,
+                    mapOf(
+                        "claimedByIds" to FieldValue.arrayUnion(uid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    wizRef,
+                    mapOf(
+                        "hatchedPetTraits" to existingTraits,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                trait
+            }.await()
+            Result.success(appliedTrait)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun cancelPetHatchSession(hatchId: String): Result<Unit> {
+        val path = "pet_hatch_sessions/$hatchId"
+        return try {
+            requireUserId()
+            db.collection("pet_hatch_sessions").document(hatchId).update(
                 mapOf(
                     "status" to "cancelled",
                     "updatedAt" to FieldValue.serverTimestamp()

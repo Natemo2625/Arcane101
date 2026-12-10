@@ -90,6 +90,7 @@ private enum class GameTab {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             ArcaneTheme {
@@ -231,6 +232,7 @@ private fun AuthenticatedGameHost(
     val friendshipsState by socialViewModel.friendships.collectAsStateWithLifecycle()
     val bazaarOffersState by socialViewModel.bazaarOffers.collectAsStateWithLifecycle()
     val tradesState by socialViewModel.trades.collectAsStateWithLifecycle()
+    val petHatchSessionsState by socialViewModel.petHatchSessions.collectAsStateWithLifecycle()
     val socialFeedback by socialViewModel.feedback.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(GameTab.WORLD) }
@@ -352,10 +354,12 @@ private fun AuthenticatedGameHost(
                             worldState = wizardViewModel.worldState,
                             onSelectCard = { idx -> wizardViewModel.selectHandCard(idx) },
                             onTargetEnemy = { enemyIdx -> wizardViewModel.castSelectedOnTarget(enemyIdx) },
+                            onUseWillCast = { willCastId, enemyIdx -> wizardViewModel.useWillCastAbility(willCastId, enemyIdx) },
                             onToggleDiscard = { wizardViewModel.toggleDiscardMode() },
                             onDrawTreasureCard = { wizardViewModel.drawTreasureCardInDuel() },
                             onPassTurn = { wizardViewModel.passDuelTurn() },
                             onForceResolveRound = { wizardViewModel.forceResolveCoopRoundNow() },
+                            onAdvanceGauntletRoom = { wizardViewModel.advanceGauntletNextRoom() },
                             onEquipGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
                             onExitDuel = { fled -> wizardViewModel.exitDuel(fled) }
                         )
@@ -390,7 +394,11 @@ private fun AuthenticatedGameHost(
                                 tutorialAlreadyCompleted = (settings?.tutorialCompleted == true),
                                 onOpenTutorial = { wizardViewModel.openTutorialOptional() },
                                 onCompleteTutorial = { wizardViewModel.completeTutorial() },
-                                onDismissTutorialOptional = { wizardViewModel.dismissTutorialOptional() }
+                                onDismissTutorialOptional = { wizardViewModel.dismissTutorialOptional() },
+                                onInteractEstateBuff = { furnName, isFountain -> wizardViewModel.interactWithEstateBuff(furnName, isFountain) },
+                                onStartTrainingDummyDuel = { wizardViewModel.startTrainingDummyDuel() },
+                                onStartCastlePvp = { wizardViewModel.startCastlePvpBattle() },
+                                onStartGauntletRun = { gauntletId -> wizardViewModel.startGauntletRun(gauntletId) }
                             )
 
                             GameTab.SPELLBOOK -> SpellbookScreen(
@@ -408,6 +416,9 @@ private fun AuthenticatedGameHost(
                                 onSellTreasureCard = { id -> wizardViewModel.sellTreasureCard(id) },
                                 onSellFurniture = { id -> wizardViewModel.sellFurniture(id) },
                                 onSellCastle = { id -> wizardViewModel.sellCastle(id) },
+                                onFeedPetSnack = { wizardViewModel.feedPetSnack() },
+                                onCraftRecipe = { recipeId -> wizardViewModel.craftRecipe(recipeId) },
+                                onEquipBadge = { badgeId -> wizardViewModel.equipCosmeticBadge(badgeId) },
                                 onBackToWorld = { currentTab = GameTab.WORLD },
                                 onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB }
                             )
@@ -428,18 +439,29 @@ private fun AuthenticatedGameHost(
                                 },
                                 onClaimBazaarOffer = { offer -> socialViewModel.claimBazaarOffer(activeWizard, offer) },
                                 onCancelBazaarOffer = { offer -> socialViewModel.cancelBazaarOffer(activeWizard, offer) },
-                                onStartLiveTrade = { target, cards, gold ->
-                                    socialViewModel.startTrade(activeWizard, target, cards, gold)
+                                onStartLiveTrade = { target, cards, gold, gearIds ->
+                                    socialViewModel.startTrade(activeWizard, target, cards, gold, gearIds)
                                 },
-                                onUpdateLiveTrade = { session, cards, gold ->
-                                    socialViewModel.updateTradeOffer(session, cards, gold)
+                                onUpdateLiveTrade = { session, cards, gold, gearIds ->
+                                    socialViewModel.updateTradeOffer(activeWizard, session, cards, gold, gearIds)
                                 },
                                 onAcceptLiveTrade = { session -> socialViewModel.acceptTrade(activeWizard, session) },
                                 onCancelLiveTrade = { id -> socialViewModel.cancelTrade(id) },
+                                onClaimCompletedTrade = { session -> socialViewModel.claimCompletedTradeIfNeeded(activeWizard, session) },
                                 onBackToWorld = { currentTab = GameTab.WORLD },
                                 onOpenSpellbook = { currentTab = GameTab.SPELLBOOK },
                                 openBattlesState = openBattlesState,
-                                onJoinBattle = { battle -> wizardViewModel.joinCoopBattle(battle) }
+                                onJoinBattle = { battle -> wizardViewModel.joinCoopBattle(battle) },
+                                petHatchSessionsState = petHatchSessionsState,
+                                onStartPetHatch = { partner, myPetId, mcId, wcId, statKey ->
+                                    socialViewModel.startPetHatch(activeWizard, partner, myPetId, mcId, wcId, statKey)
+                                },
+                                onUpdatePetHatch = { session, myPetId, mcId, wcId, statKey ->
+                                    socialViewModel.updatePetHatch(activeWizard, session, myPetId, mcId, wcId, statKey)
+                                },
+                                onAcceptPetHatch = { session -> socialViewModel.acceptPetHatch(activeWizard, session) },
+                                onClaimPetHatch = { session -> socialViewModel.claimCompletedPetHatchIfNeeded(activeWizard, session) },
+                                onCancelPetHatch = { hatchId -> socialViewModel.cancelPetHatch(hatchId) }
                             )
                         }
                     }

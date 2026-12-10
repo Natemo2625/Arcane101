@@ -58,6 +58,13 @@
         "hairColorIndex": { "type": "integer", "description": "Selected hair color index (0-6)." },
         "hatStyleIndex": { "type": "integer", "description": "Selected headgear style index (0-3)." },
         "robeTrimColorIndex": { "type": "integer", "description": "Selected robe trim color index (0-5)." },
+        "petAffinities": { "type": "object", "description": "Map of pet ID to affinity score (0-100)." },
+        "hatchedPetTraits": { "type": "object", "description": "Map of pet ID to inherited May-Cast/Will-Cast/stat modifier traits." },
+        "reagents": { "type": "object", "description": "Map of crafting reagent ID to quantity." },
+        "unlockedBadgeIds": { "type": "array", "description": "Unlocked cosmetic badge IDs." },
+        "equippedBadgeId": { "type": "string", "description": "Currently displayed cosmetic badge ID." },
+        "dailyBountyDate": { "type": "string", "description": "UTC date (YYYY-MM-DD) for Daily Boss Bounty tracking." },
+        "claimedBountyIds": { "type": "array", "description": "Daily Boss Bounty IDs claimed on dailyBountyDate." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -156,32 +163,38 @@
     },
     "TradeSession": {
       "title": "TradeSession",
-      "description": "Direct two-player Treasure Card and Gold trade window.",
+      "description": "Direct level-gated two-player Treasure Card, Spare Gear, and Gold trade window.",
       "type": "object",
       "properties": {
         "initiatorId": { "type": "string" },
         "initiatorName": { "type": "string" },
         "initiatorSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "initiatorLevel": { "type": "integer" },
         "partnerId": { "type": "string" },
         "partnerName": { "type": "string" },
         "partnerSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "partnerLevel": { "type": "integer" },
         "participantIds": { "type": "array" },
         "initiatorCards": { "type": "array" },
         "partnerCards": { "type": "array" },
+        "initiatorGearIds": { "type": "array" },
+        "partnerGearIds": { "type": "array" },
         "initiatorGold": { "type": "integer" },
         "partnerGold": { "type": "integer" },
         "initiatorAccepted": { "type": "boolean" },
         "partnerAccepted": { "type": "boolean" },
+        "appliedByIds": { "type": "array" },
         "status": { "type": "string", "enum": ["open", "completed", "cancelled"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "initiatorId", "initiatorName", "initiatorSchool",
-        "partnerId", "partnerName", "partnerSchool",
+        "initiatorId", "initiatorName", "initiatorSchool", "initiatorLevel",
+        "partnerId", "partnerName", "partnerSchool", "partnerLevel",
         "participantIds", "initiatorCards", "partnerCards",
+        "initiatorGearIds", "partnerGearIds",
         "initiatorGold", "partnerGold", "initiatorAccepted", "partnerAccepted",
-        "status", "createdAt", "updatedAt"
+        "appliedByIds", "status", "createdAt", "updatedAt"
       ]
     },
     "DuelBattle": {
@@ -218,6 +231,10 @@
         "gearDropId": { "type": "string" },
         "furnitureDropId": { "type": "string" },
         "castleDropId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["coop_pve", "pvp"] },
+        "gauntletId": { "type": "string" },
+        "gauntletStage": { "type": "integer" },
+        "winningTeam": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -227,6 +244,41 @@
         "round", "status", "joinable", "maxPlayers", "participantIds",
         "players", "pendingActions", "combatLog", "lastRoundSeq", "lastRoundEvents", "claimedByIds",
         "xpReward", "goldReward", "createdAt", "updatedAt"
+      ]
+    },
+    "PetHatchSession": {
+      "title": "PetHatchSession",
+      "description": "Two-player max-affinity (100/100) pet hatching and trait inheritance session with no level restriction.",
+      "type": "object",
+      "properties": {
+        "initiatorId": { "type": "string" },
+        "initiatorName": { "type": "string" },
+        "initiatorSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "initiatorLevel": { "type": "integer" },
+        "initiatorPetId": { "type": "string" },
+        "initiatorAffinity": { "type": "integer" },
+        "partnerId": { "type": "string" },
+        "partnerName": { "type": "string" },
+        "partnerSchool": { "type": "string", "enum": ["FIRE", "ICE", "STORM", "MYTH", "LIFE", "DEATH", "BALANCE"] },
+        "partnerLevel": { "type": "integer" },
+        "partnerPetId": { "type": "string" },
+        "partnerAffinity": { "type": "integer" },
+        "participantIds": { "type": "array" },
+        "chosenMayCastSpellId": { "type": "string" },
+        "chosenWillCastSpellId": { "type": "string" },
+        "chosenStatModType": { "type": "string" },
+        "initiatorAccepted": { "type": "boolean" },
+        "partnerAccepted": { "type": "boolean" },
+        "claimedByIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["open", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "initiatorId", "initiatorName", "initiatorSchool", "initiatorLevel", "initiatorPetId", "initiatorAffinity",
+        "partnerId", "partnerName", "partnerSchool", "partnerLevel", "partnerPetId", "partnerAffinity",
+        "participantIds", "chosenMayCastSpellId", "chosenWillCastSpellId", "chosenStatModType",
+        "initiatorAccepted", "partnerAccepted", "claimedByIds", "status", "createdAt", "updatedAt"
       ]
     }
   },
@@ -265,7 +317,11 @@
     },
     "/duel_battles/{battleId}": {
       "schema": { "$ref": "#/entities/DuelBattle" },
-      "description": "Joinable up-to-4-player co-op duel battle rooms."
+      "description": "Joinable co-op PvE (up to 4) and Castle 4v4 PvP (up to 8) duel rooms."
+    },
+    "/pet_hatch_sessions/{hatchId}": {
+      "schema": { "$ref": "#/entities/PetHatchSession" },
+      "description": "Friend max-affinity pet hatching & trait inheritance sessions."
     }
   }
 }

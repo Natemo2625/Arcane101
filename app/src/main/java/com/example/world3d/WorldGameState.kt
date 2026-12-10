@@ -1,13 +1,17 @@
 package com.example.world3d
 
+import com.example.model.FurnitureItem
+import com.example.model.FurnitureShape
 import com.example.model.MagicSchool
 import com.example.model.SpiralZone
+import com.example.model.SpellCatalog
 import com.example.model.WizardAppearance
 import com.example.model.WorldData
 import com.example.model.WorldEnemySpawn
 import com.example.model.WorldNpc
 import com.example.model.WorldPortal
 import com.example.model.WorldWisp
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -49,7 +53,8 @@ data class DuelAvatarRenderInfo(
     val equippedHatId: String = "hat_apprentice",
     val equippedRobeId: String = "robe_apprentice",
     val equippedWandId: String = "wand_ember",
-    val equippedPetId: String = "pet_imp"
+    val equippedPetId: String = "pet_imp",
+    val teamIndex: Int = 0
 )
 
 data class DuelEnemyRenderInfo(
@@ -66,13 +71,24 @@ sealed interface NearbyInteraction {
     data class TalkNpc(val npc: WorldNpc) : NearbyInteraction
     data class EnterDuel(val spawn: WorldEnemySpawn) : NearbyInteraction
     data class TravelPortal(val portal: WorldPortal) : NearbyInteraction
+    data class InteractFurniture(
+        val furniture: FurnitureItem,
+        val slotIndex: Int,
+        val x: Float,
+        val z: Float,
+        val faceYaw: Float
+    ) : NearbyInteraction
+    data object EnterCastlePvp : NearbyInteraction
 }
 
 class WorldGameState {
     @Volatile var zone: SpiralZone = SpiralZone.WIZARD_COMMONS
     @Volatile var playerX: Float = 0f
-    @Volatile var playerZ: Float = 2f
+    @Volatile var playerZ: Float = 3.8f
     @Volatile var playerYaw: Float = 180f
+    @Volatile var petX: Float = 0.88f
+    @Volatile var petZ: Float = 4.42f
+    @Volatile var petYaw: Float = 180f
     @Volatile var cameraYaw: Float = 0f
     @Volatile var cameraPitch: Float = 24f
     @Volatile var moveInputX: Float = 0f
@@ -92,6 +108,12 @@ class WorldGameState {
     @Volatile var placedFurnitureIds: List<String> = listOf("furn_rug")
     @Volatile var projectedNameplates: List<ProjectedNameplate> = emptyList()
 
+    // Estate interactive furniture state
+    @Volatile var seatedFurnitureSlotIndex: Int? = null
+    val isSeatedOnThrone: Boolean get() = seatedFurnitureSlotIndex != null
+    @Volatile var dousedBrazierSlots: Set<Int> = emptySet()
+    @Volatile var estateBuffTimer: Float = 0f
+
     // 3D Quest Waypoint Beacon
     @Volatile var questBeaconActive: Boolean = false
     @Volatile var questBeaconX: Float = 0f
@@ -107,9 +129,12 @@ class WorldGameState {
     @Volatile var previewPetId: String = "pet_imp"
     @Volatile var previewYawOffset: Float = 0f
 
-    // Duel Arena animation state (up to 4 teammates and up to 4 enemies)
+    // Duel Arena animation state (up to 4 teammates / 4v4 PvP / Training Dummy)
     @Volatile var duelMode: Boolean = false
+    @Volatile var duelIsPvp: Boolean = false
+    @Volatile var duelIsTrainingDummy: Boolean = false
     @Volatile var duelTeammates: List<DuelAvatarRenderInfo> = emptyList()
+    @Volatile var duelOpposingWizards: List<DuelAvatarRenderInfo> = emptyList()
     @Volatile var duelEnemies: List<DuelEnemyRenderInfo> = emptyList()
     @Volatile var duelEnemyId: String = "lost_soul"
     @Volatile var duelEnemySchool: MagicSchool = MagicSchool.DEATH
@@ -117,6 +142,7 @@ class WorldGameState {
     @Volatile var duelAnimActive: Boolean = false
     @Volatile var duelAnimProgress: Float = -1f
     @Volatile var duelAnimFromPlayer: Boolean = true
+    @Volatile var duelAnimFromPet: Boolean = false
     @Volatile var duelAnimCasterSlot: Int = 0
     @Volatile var duelAnimTargetSlot: Int = 0
     @Volatile var duelAnimSchool: MagicSchool = MagicSchool.FIRE
@@ -144,10 +170,12 @@ class WorldGameState {
     ): NearbyInteraction? {
         val dt = dtSeconds.coerceIn(0f, 0.05f)
         val content = WorldData.getZoneContent(zone)
-        val limit = if (zone.isPrivateEstate) 12.5f else 33f
 
         val mag = hypot(moveInputX, moveInputY)
         if (mag > 0.08f) {
+            if (seatedFurnitureSlotIndex != null) {
+                seatedFurnitureSlotIndex = null
+            }
             val rad = Math.toRadians(cameraYaw.toDouble())
             val forwardX = -sin(rad).toFloat()
             val forwardZ = -cos(rad).toFloat()
@@ -159,14 +187,67 @@ class WorldGameState {
             val speedNorm = mag.coerceAtMost(1f)
             val speed = 6.4f * speedNorm
 
-            playerX = (playerX + worldDx * speed * dt).coerceIn(-limit, limit)
-            playerZ = (playerZ + worldDz * speed * dt).coerceIn(-limit, limit)
+            val nextX = playerX + worldDx * speed * dt
+            val nextZ = playerZ + worldDz * speed * dt
+            val (resolvedX, resolvedZ) = WorldCollision.resolveMovement(
+                zone = zone,
+                content = content,
+                placedFurnitureIds = placedFurnitureIds,
+                startX = nextX,
+                startZ = nextZ
+            )
+            playerX = resolvedX
+            playerZ = resolvedZ
             playerYaw = Math.toDegrees(atan2(worldDx.toDouble(), worldDz.toDouble())).toFloat()
             walkCycle += dt * (8.5f + speedNorm * 2.5f)
             walkSpeedNorm = (walkSpeedNorm + dt * 7f).coerceAtMost(1f)
         } else {
+            if (!isSeatedOnThrone) {
+                val (resolvedX, resolvedZ) = WorldCollision.resolveMovement(
+                    zone = zone,
+                    content = content,
+                    placedFurnitureIds = placedFurnitureIds,
+                    startX = playerX,
+                    startZ = playerZ
+                )
+                playerX = resolvedX
+                playerZ = resolvedZ
+            }
             walkSpeedNorm = (walkSpeedNorm - dt * 6f).coerceAtLeast(0f)
         }
+
+        // Smoothed collision-aware trailing companion pet
+        val pRad = Math.toRadians(playerYaw.toDouble())
+        val pRightX = cos(pRad).toFloat()
+        val pRightZ = -sin(pRad).toFloat()
+        val pFwdX = sin(pRad).toFloat()
+        val pFwdZ = cos(pRad).toFloat()
+        val desiredPetX = playerX - pRightX * 0.88f - pFwdX * 0.65f
+        val desiredPetZ = playerZ - pRightZ * 0.88f - pFwdZ * 0.65f
+        val petLerp = (1f - kotlin.math.exp(-dt * 6.5f)).coerceIn(0.05f, 1f)
+        val rawPetX = petX + (desiredPetX - petX) * petLerp
+        val rawPetZ = petZ + (desiredPetZ - petZ) * petLerp
+        val (safePetX, safePetZ) = WorldCollision.resolveMovement(
+            zone = zone,
+            content = content,
+            placedFurnitureIds = placedFurnitureIds,
+            startX = rawPetX,
+            startZ = rawPetZ,
+            radius = WorldCollision.PET_RADIUS,
+            includeNpcs = false
+        )
+        val petStepDx = safePetX - petX
+        val petStepDz = safePetZ - petZ
+        val petStepDist = hypot(petStepDx, petStepDz)
+        val desiredPetYaw = if (petStepDist > 0.008f) {
+            Math.toDegrees(atan2(petStepDx.toDouble(), petStepDz.toDouble())).toFloat()
+        } else {
+            playerYaw
+        }
+        val yawDiff = ((desiredPetYaw - petYaw + 540f) % 360f) - 180f
+        petYaw = (petYaw + yawDiff * (1f - kotlin.math.exp(-dt * 8f))).let { ((it % 360f) + 360f) % 360f }
+        petX = safePetX
+        petZ = safePetZ
 
         val lookMag = hypot(lookInputX, lookInputY)
         if (lookMag > 0.08f) {
@@ -179,6 +260,10 @@ class WorldGameState {
             if (worldActionTimer <= 0f) {
                 worldActionType = WorldActionAnim.NONE
             }
+        }
+
+        if (estateBuffTimer > 0f) {
+            estateBuffTimer = (estateBuffTimer - dt).coerceAtLeast(0f)
         }
 
         val now = System.currentTimeMillis()
@@ -217,13 +302,92 @@ class WorldGameState {
                 best = NearbyInteraction.TravelPortal(portal)
             }
         }
+
+        if (zone.isPrivateEstate) {
+            val pvpSigilDist = hypot(playerX - 0f, playerZ - (-4.0f))
+            if (pvpSigilDist < 2.6f && pvpSigilDist < bestDist) {
+                bestDist = pvpSigilDist
+                best = NearbyInteraction.EnterCastlePvp
+            }
+            val slots = EstateAndScenery3D.estateSlots
+            for ((idx, furnId) in placedFurnitureIds.take(slots.size).withIndex()) {
+                val furn = SpellCatalog.getFurniture(furnId)
+                if (furn.shape == FurnitureShape.RUG) continue
+                val (fx, fz) = slots[idx]
+                val d = hypot(playerX - fx, playerZ - fz)
+                val maxRange = if (furn.shape == FurnitureShape.FOUNTAIN) 2.75f else 2.35f
+                if (d < maxRange && d < bestDist) {
+                    val faceYaw = Math.toDegrees(atan2(-fx.toDouble(), -fz.toDouble())).toFloat()
+                    bestDist = d
+                    best = NearbyInteraction.InteractFurniture(furn, idx, fx, fz, faceYaw)
+                }
+            }
+        }
         return best
     }
 
-    fun teleportToZone(target: SpiralZone, x: Float = 0f, z: Float = 2f) {
+    fun toggleThroneSeat(slotIndex: Int, fx: Float, fz: Float, faceYaw: Float): Boolean {
+        return if (seatedFurnitureSlotIndex == slotIndex) {
+            seatedFurnitureSlotIndex = null
+            val rad = Math.toRadians(faceYaw.toDouble())
+            playerX = fx + sin(rad).toFloat() * 1.15f
+            playerZ = fz + cos(rad).toFloat() * 1.15f
+            false
+        } else {
+            val rad = Math.toRadians(faceYaw.toDouble())
+            seatedFurnitureSlotIndex = slotIndex
+            playerX = fx + sin(rad).toFloat() * 0.16f
+            playerZ = fz + cos(rad).toFloat() * 0.16f
+            playerYaw = faceYaw
+            walkSpeedNorm = 0f
+            true
+        }
+    }
+
+    fun toggleBrazier(slotIndex: Int): Boolean {
+        val current = dousedBrazierSlots
+        return if (current.contains(slotIndex)) {
+            dousedBrazierSlots = current - slotIndex
+            true
+        } else {
+            dousedBrazierSlots = current + slotIndex
+            false
+        }
+    }
+
+    fun triggerEstateBuffAnim() {
+        estateBuffTimer = 1.6f
+        triggerWorldAction(WorldActionAnim.VICTORY_CHEER, 1.0f)
+    }
+
+    fun teleportToZone(target: SpiralZone, x: Float = 0f, z: Float = 3.8f) {
         zone = target
-        playerX = x
-        playerZ = z
+        seatedFurnitureSlotIndex = null
+        val content = WorldData.getZoneContent(target)
+        val (safeX, safeZ) = WorldCollision.resolveMovement(
+            zone = target,
+            content = content,
+            placedFurnitureIds = placedFurnitureIds,
+            startX = x,
+            startZ = z
+        )
+        playerX = safeX
+        playerZ = safeZ
+        val pRad = Math.toRadians(playerYaw.toDouble())
+        val rawPetX = safeX - cos(pRad).toFloat() * 0.88f - sin(pRad).toFloat() * 0.65f
+        val rawPetZ = safeZ + sin(pRad).toFloat() * 0.88f - cos(pRad).toFloat() * 0.65f
+        val (safePetX, safePetZ) = WorldCollision.resolveMovement(
+            zone = target,
+            content = content,
+            placedFurnitureIds = placedFurnitureIds,
+            startX = rawPetX,
+            startZ = rawPetZ,
+            radius = WorldCollision.PET_RADIUS,
+            includeNpcs = false
+        )
+        petX = safePetX
+        petZ = safePetZ
+        petYaw = playerYaw
         collectedWisps.clear()
     }
 
@@ -242,9 +406,11 @@ class WorldGameState {
         isHeal: Boolean,
         casterSlot: Int = 0,
         targetSlot: Int = 0,
-        spellId: String = ""
+        spellId: String = "",
+        fromPet: Boolean = false
     ) {
         duelAnimFromPlayer = fromPlayer
+        duelAnimFromPet = fromPet
         duelAnimCasterSlot = casterSlot
         duelAnimTargetSlot = targetSlot
         duelAnimSchool = school
@@ -261,5 +427,6 @@ class WorldGameState {
         duelAnimActive = false
         duelAnimProgress = -1f
         duelAnimSpellId = ""
+        duelAnimFromPet = false
     }
 }

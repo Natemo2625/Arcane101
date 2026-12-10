@@ -59,7 +59,7 @@ class CoopBattleRepository(
                 .map { snap ->
                     snap.documents
                         .mapNotNull { CoopDuelBattle.fromSnapshot(it) }
-                        .filter { it.status == "active" && it.participantIds.size < 4 }
+                        .filter { it.status == "active" && it.participantIds.size < it.maxPlayers.coerceIn(4, 8) }
                         .sortedByDescending { it.createdAt?.seconds ?: 0L }
                 }
                 .wrapCatch(OperationType.LIST, path, uid)
@@ -82,44 +82,62 @@ class CoopBattleRepository(
         host: WizardSave,
         zone: SpiralZone,
         hostCombatant: CombatantState,
-        enemy: EnemyTemplate
+        enemy: EnemyTemplate,
+        mode: String = "coop_pve",
+        gauntletId: String = "",
+        gauntletStage: Int = 0
     ): Result<Unit> {
         val path = "duel_battles/$battleId"
         return try {
             val uid = requireUserId()
             check(uid == host.userId) { "Signed-in user mismatch." }
-            val slot = CoopPlayerSlot.fromCombatant(hostCombatant, host, slotIndex = 0)
-            val initialEnemySlot = CoopEnemySlot.fromEnemyTemplate(enemy, slotIndex = 0)
-            val data = mapOf(
-                "hostId" to uid,
-                "zoneName" to zone.displayName.take(40),
-                "enemyId" to enemy.id,
-                "enemyName" to enemy.name,
-                "enemySchool" to enemy.school.name,
-                "enemyIsBoss" to enemy.isBoss,
-                "enemyHp" to enemy.maxHp.toLong(),
-                "enemyMaxHp" to enemy.maxHp.toLong(),
-                "enemyRegularPips" to (if (enemy.isBoss) 2L else 1L),
-                "enemyPowerPips" to (if (enemy.isBoss) 1L else 0L),
-                "enemyEffects" to CoopEnemyEffects().toMap(),
-                "enemies" to listOf(initialEnemySlot.toMap()),
-                "round" to 1L,
-                "status" to "active",
-                "joinable" to true,
-                "maxPlayers" to 4L,
-                "participantIds" to listOf(uid),
-                "players" to mapOf(uid to slot.toMap()),
-                "pendingActions" to emptyMap<String, Any>(),
-                "combatLog" to listOf("${host.wizardName} entered the Duel Circle vs ${enemy.name}!"),
-                "lastRoundSeq" to 0L,
-                "lastRoundEvents" to emptyList<Map<String, Any>>(),
-                "claimedByIds" to emptyList<String>(),
-                "xpReward" to 0L,
-                "goldReward" to 0L,
-                "roundStartedAt" to FieldValue.serverTimestamp(),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+            val isPvp = mode == "pvp"
+            val maxCap = if (isPvp) 8 else 4
+            val slot = CoopPlayerSlot.fromCombatant(hostCombatant, host, slotIndex = 0, teamIndex = 0)
+            val initialEnemies = if (isPvp) {
+                emptyList()
+            } else {
+                listOf(CoopEnemySlot.fromEnemyTemplate(enemy, slotIndex = 0).toMap())
+            }
+            val introLog = if (isPvp) {
+                "${host.wizardName} opened the 4v4 Castle PvP Ring (Team Alpha)!"
+            } else {
+                "${host.wizardName} entered the Duel Circle vs ${enemy.name}!"
+            }
+            val data = buildMap<String, Any> {
+                put("hostId", uid)
+                put("zoneName", zone.displayName.take(40))
+                put("enemyId", enemy.id)
+                put("enemyName", enemy.name)
+                put("enemySchool", enemy.school.name)
+                put("enemyIsBoss", enemy.isBoss)
+                put("enemyHp", if (isPvp) 100L else enemy.maxHp.toLong())
+                put("enemyMaxHp", if (isPvp) 100L else enemy.maxHp.toLong())
+                put("enemyRegularPips", if (enemy.isBoss) 2L else 1L)
+                put("enemyPowerPips", if (enemy.isBoss) 1L else 0L)
+                put("enemyEffects", CoopEnemyEffects().toMap())
+                put("enemies", initialEnemies)
+                put("round", 1L)
+                put("status", "active")
+                put("joinable", true)
+                put("maxPlayers", maxCap.toLong())
+                put("participantIds", listOf(uid))
+                put("players", mapOf(uid to slot.toMap()))
+                put("pendingActions", emptyMap<String, Any>())
+                put("combatLog", listOf(introLog))
+                put("lastRoundSeq", 0L)
+                put("lastRoundEvents", emptyList<Map<String, Any>>())
+                put("claimedByIds", emptyList<String>())
+                put("xpReward", 0L)
+                put("goldReward", 0L)
+                put("mode", if (isPvp) "pvp" else "coop_pve")
+                if (gauntletId.isNotBlank()) put("gauntletId", gauntletId)
+                if (gauntletStage > 0) put("gauntletStage", gauntletStage.toLong())
+                put("winningTeam", -1L)
+                put("roundStartedAt", FieldValue.serverTimestamp())
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
             battleRef(battleId).set(data).await()
             Result.success(Unit)
         } catch (e: Exception) {
@@ -149,40 +167,55 @@ class CoopBattleRepository(
                 if (battle.participantIds.contains(uid)) {
                     return@runTransaction battle
                 }
-                if (battle.participantIds.size >= 4 || !battle.joinable) {
-                    throw IllegalStateException("This duel circle is already full (4/4 wizards).")
+                val cap = battle.maxPlayers.coerceIn(4, 8)
+                if (battle.participantIds.size >= cap || !battle.joinable) {
+                    val label = if (battle.isPvp) "4v4 PvP circle is full (8/8 wizards)." else "This duel circle is already full ($cap/$cap wizards)."
+                    throw IllegalStateException(label)
                 }
                 val usedSlots = battle.players.values.map { it.slotIndex }.toSet()
-                val freeSlot = (0..3).firstOrNull { !usedSlots.contains(it) } ?: battle.participantIds.size.coerceAtMost(3)
-                val newSlot = CoopPlayerSlot.fromCombatant(joinerCombatant, joiner, freeSlot)
+                val freeSlot = (0 until cap).firstOrNull { !usedSlots.contains(it) }
+                    ?: battle.participantIds.size.coerceAtMost(cap - 1)
+                val assignedTeam = if (battle.isPvp) battle.nextAlternatingTeamIndex() else 0
+                val newSlot = CoopPlayerSlot.fromCombatant(
+                    joinerCombatant,
+                    joiner,
+                    slotIndex = freeSlot,
+                    teamIndex = assignedTeam
+                )
                 val nextParticipants = battle.participantIds + uid
                 val nextPlayers = battle.players + (uid to newSlot)
-                val nextJoinable = nextParticipants.size < 4
+                val nextJoinable = nextParticipants.size < cap
 
-                val currentEnemySlots = battle.orderedEnemies
-                val hostTemplate = WorldData.enemyTemplates[battle.enemyId] ?: EnemyTemplate(
-                    id = battle.enemyId,
-                    name = battle.enemyName,
-                    school = battle.enemyMagicSchool,
-                    rank = 1,
-                    maxHp = battle.enemyMaxHp.toInt().coerceAtLeast(100),
-                    isBoss = battle.enemyIsBoss,
-                    spellIds = listOf("dark_sprite", "ghoul"),
-                    xpReward = 80,
-                    goldReward = 50,
-                    tcDropId = null
-                )
-                val addedReinforcement: CoopEnemySlot? =
+                val currentEnemySlots = if (battle.isPvp) battle.enemies else battle.orderedEnemies
+                val addedReinforcement: CoopEnemySlot? = if (!battle.isPvp) {
+                    val hostTemplate = WorldData.enemyTemplates[battle.enemyId] ?: EnemyTemplate(
+                        id = battle.enemyId,
+                        name = battle.enemyName,
+                        school = battle.enemyMagicSchool,
+                        rank = 1,
+                        maxHp = battle.enemyMaxHp.toInt().coerceAtLeast(100),
+                        isBoss = battle.enemyIsBoss,
+                        spellIds = listOf("dark_sprite", "ghoul"),
+                        xpReward = 80,
+                        goldReward = 50,
+                        tcDropId = null
+                    )
                     if (currentEnemySlots.size < nextParticipants.size && currentEnemySlots.size < 4) {
                         val reinforcement = WorldData.reinforcementEnemyFor(hostTemplate, battle.zoneName)
                         CoopEnemySlot.fromEnemyTemplate(reinforcement, slotIndex = currentEnemySlots.size)
                     } else null
+                } else null
                 val nextEnemies = if (addedReinforcement != null) currentEnemySlots + addedReinforcement else currentEnemySlots
 
-                val joinMsg = if (addedReinforcement != null) {
-                    "${joiner.wizardName} joined (${nextParticipants.size}/4) — ${addedReinforcement.name} entered the duel!"
-                } else {
-                    "${joiner.wizardName} joined the Duel Circle (${nextParticipants.size}/4)!"
+                val joinMsg = when {
+                    battle.isPvp -> {
+                        val teamLabel = if (assignedTeam == 0) "Team Alpha" else "Team Omega"
+                        "${joiner.wizardName} joined $teamLabel (${nextParticipants.size}/$cap)!"
+                    }
+                    addedReinforcement != null ->
+                        "${joiner.wizardName} joined (${nextParticipants.size}/$cap) — ${addedReinforcement.name} entered the duel!"
+                    else ->
+                        "${joiner.wizardName} joined the Duel Circle (${nextParticipants.size}/$cap)!"
                 }
                 val nextLog = (listOf(joinMsg) + battle.combatLog).take(16)
 
@@ -219,7 +252,8 @@ class CoopBattleRepository(
         round: Long,
         type: String,
         spellId: String,
-        targetEnemyIndex: Int
+        targetEnemyIndex: Int,
+        willCastId: String = ""
     ): Result<Unit> {
         val path = "duel_battles/$battleId"
         return try {
@@ -228,7 +262,8 @@ class CoopBattleRepository(
                 round = round,
                 type = type,
                 spellId = spellId,
-                targetEnemyIndex = targetEnemyIndex
+                targetEnemyIndex = targetEnemyIndex,
+                willCastId = willCastId
             )
             battleRef(battleId).update(
                 mapOf(
@@ -283,10 +318,11 @@ class CoopBattleRepository(
                 val battle = CoopDuelBattle.fromSnapshot(snap) ?: return@runTransaction
                 if (battle.status != "victory" || !battle.participantIds.contains(uid)) return@runTransaction
                 if (battle.claimedByIds.contains(uid)) return@runTransaction
+                val cap = battle.maxPlayers.coerceIn(4, 8)
                 tx.update(
                     ref,
                     mapOf(
-                        "claimedByIds" to (battle.claimedByIds + uid).distinct().take(4),
+                        "claimedByIds" to (battle.claimedByIds + uid).distinct().take(cap),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -327,6 +363,7 @@ class CoopBattleRepository(
                     } else {
                         battle.hostId
                     }
+                    val cap = battle.maxPlayers.coerceIn(4, 8)
                     val nextLog = (listOf("$wizardName fled the Duel Circle.") + battle.combatLog).take(16)
                     tx.update(
                         ref,
@@ -335,7 +372,7 @@ class CoopBattleRepository(
                             "players" to remainingPlayers.mapValues { it.value.toMap() },
                             "pendingActions" to remainingActions.mapValues { it.value.toMap() },
                             "hostId" to nextHostId,
-                            "joinable" to (remainingIds.size < 4),
+                            "joinable" to (remainingIds.size < cap),
                             "combatLog" to nextLog,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
