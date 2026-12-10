@@ -78,7 +78,7 @@ fun WizardCreationScreen(
     val trimmed = wizardName.trim()
     val nameValid = trimmed.length in 2..24
     val trimmedCode = deletionCode.trim()
-    val codeValid = !requiresDeletionCodeSetup || trimmedCode.length in 4..16
+    val codeValid = !requiresDeletionCodeSetup || trimmedCode.isEmpty() || trimmedCode.length in 4..16
 
     Box(
         modifier = Modifier
@@ -188,16 +188,16 @@ fun WizardCreationScreen(
                         OutlinedTextField(
                             value = deletionCode,
                             onValueChange = { if (it.length <= 16) deletionCode = it },
-                            label = { Text("Account Deletion Security Code (4-16 chars)") },
+                            label = { Text("Account Deletion Security Code (Optional, 4-16 chars)") },
                             singleLine = true,
-                            isError = deletionCode.isNotEmpty() && !codeValid,
+                            isError = trimmedCode.isNotEmpty() && !codeValid,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("new_account_deletion_code_input")
                         )
                         Text(
-                            text = "Set once for your account to authorize future 24-hour full data deletion requests.",
+                            text = "Optional extra passcode for future 24-hour full account deletion requests. Leave blank to continue without one.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -398,7 +398,19 @@ fun WizardCreationScreen(
                         .weight(1f)
                 )
 
-                if (errorBanner != null) {
+                if (!nameValid) {
+                    Text(
+                        text = "Enter a Wizard Name (2–24 characters) to continue.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else if (!codeValid) {
+                    Text(
+                        text = "Optional Security Code must be 4–16 characters (or leave it blank).",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else if (errorBanner != null) {
                     Text(
                         text = errorBanner,
                         color = MaterialTheme.colorScheme.error,
@@ -412,7 +424,7 @@ fun WizardCreationScreen(
                             trimmed,
                             selectedSchool,
                             appearance,
-                            if (requiresDeletionCodeSetup) trimmedCode else null,
+                            if (requiresDeletionCodeSetup && trimmedCode.isNotEmpty()) trimmedCode else null,
                             if (hasCompletedTutorialBefore) replayTutorial else true
                         )
                     },

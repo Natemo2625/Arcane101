@@ -206,10 +206,10 @@ class WizardRepository(
 
             val settingsRef = accountSettingsRef(uid)
             val settingsSnap = settingsRef.get().await()
-            if (!settingsSnap.exists()) {
-                val cleanCode = newAccountDeletionCode?.trim().orEmpty()
+            val cleanCode = newAccountDeletionCode?.trim().orEmpty()
+            if (!settingsSnap.exists() && cleanCode.isNotEmpty()) {
                 require(cleanCode.length in 4..16) {
-                    "Set a 4-16 character Deletion Security Code for new accounts."
+                    "Optional Deletion Security Code must be 4 to 16 characters."
                 }
             }
 
@@ -253,13 +253,13 @@ class WizardRepository(
             val batch = db.batch()
             batch.set(wizardDocRef(uid, slotId), save.toCreateMap())
             if (!settingsSnap.exists()) {
-                val hash = sha256(newAccountDeletionCode!!.trim())
+                val hasCode = cleanCode.isNotEmpty()
                 batch.set(
                     settingsRef,
                     AccountSettings(
                         userId = uid,
-                        requiresDeletionCode = true,
-                        deletionCodeHash = hash,
+                        requiresDeletionCode = hasCode,
+                        deletionCodeHash = if (hasCode) sha256(cleanCode) else "",
                         activeWizardId = slotId
                     ).toCreateMap()
                 )
