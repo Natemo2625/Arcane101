@@ -67,6 +67,32 @@ data class DuelEnemyRenderInfo(
     val isAlive: Boolean = true
 )
 
+data class RemoteWorldPlayer(
+    val userId: String,
+    val wizardName: String,
+    val school: MagicSchool,
+    val level: Int,
+    val currentZone: String,
+    val estateOwnerId: String = "",
+    val targetX: Float = 0f,
+    val targetZ: Float = 3.8f,
+    val targetYaw: Float = 180f,
+    val targetWalkSpeed: Float = 0f,
+    val renderX: Float = targetX,
+    val renderZ: Float = targetZ,
+    val renderYaw: Float = targetYaw,
+    val walkCycle: Float = 0f,
+    val walkSpeedNorm: Float = 0f,
+    val petX: Float = targetX + 0.88f,
+    val petZ: Float = targetZ + 0.65f,
+    val petYaw: Float = targetYaw,
+    val appearance: WizardAppearance = WizardAppearance(),
+    val equippedHatId: String = "hat_apprentice",
+    val equippedRobeId: String = "robe_apprentice",
+    val equippedWandId: String = "wand_ember",
+    val equippedPetId: String = "pet_imp"
+)
+
 sealed interface NearbyInteraction {
     data class TalkNpc(val npc: WorldNpc) : NearbyInteraction
     data class EnterDuel(val spawn: WorldEnemySpawn) : NearbyInteraction
@@ -106,6 +132,9 @@ class WorldGameState {
     @Volatile var equippedPetId: String = "pet_imp"
     @Volatile var equippedCastleId: String = "castle_dorm"
     @Volatile var placedFurnitureIds: List<String> = listOf("furn_rug")
+    @Volatile var visitingEstateOwnerId: String = ""
+    @Volatile var remotePlayers: List<RemoteWorldPlayer> = emptyList()
+    private val smoothedRemotes = LinkedHashMap<String, RemoteWorldPlayer>()
     @Volatile var projectedNameplates: List<ProjectedNameplate> = emptyList()
 
     // Estate interactive furniture state
@@ -164,12 +193,98 @@ class WorldGameState {
         return (nowMs - t) < 12_000L
     }
 
+    fun updateRemotePlayers(incoming: List<RemoteWorldPlayer>) {
+        val nextMap = LinkedHashMap<String, RemoteWorldPlayer>()
+        for (rp in incoming) {
+            val prev = smoothedRemotes[rp.userId]
+            nextMap[rp.userId] = if (prev != null && prev.currentZone == rp.currentZone) {
+                rp.copy(
+                    renderX = prev.renderX,
+                    renderZ = prev.renderZ,
+                    renderYaw = prev.renderYaw,
+                    walkCycle = prev.walkCycle,
+                    walkSpeedNorm = prev.walkSpeedNorm,
+                    petX = prev.petX,
+                    petZ = prev.petZ,
+                    petYaw = prev.petYaw
+                )
+            } else {
+                rp
+            }
+        }
+        smoothedRemotes.clear()
+        smoothedRemotes.putAll(nextMap)
+        remotePlayers = smoothedRemotes.values.toList()
+    }
+
     fun stepSimulation(
         dtSeconds: Float,
         onCollectWisp: (WorldWisp) -> Unit
     ): NearbyInteraction? {
         val dt = dtSeconds.coerceIn(0f, 0.05f)
         val content = WorldData.getZoneContent(zone)
+
+        // Advance and de-stack remote visible players in the current zone
+        if (smoothedRemotes.isNotEmpty()) {
+            val posLerp = (1f - kotlin.math.exp(-dt * 8.5f)).coerceIn(0.08f, 1f)
+            val entries = smoothedRemotes.values.toMutableList()
+            for (i in entries.indices) {
+                val rp = entries[i]
+                var rx = rp.renderX + (rp.targetX - rp.renderX) * posLerp
+                var rz = rp.renderZ + (rp.targetZ - rp.renderZ) * posLerp
+                val yDiff = ((rp.targetYaw - rp.renderYaw + 540f) % 360f) - 180f
+                val ryaw = (rp.renderYaw + yDiff * posLerp).let { ((it % 360f) + 360f) % 360f }
+                val stepDist = hypot(rx - rp.renderX, rz - rp.renderZ)
+                val moving = rp.targetWalkSpeed > 0.12f || stepDist > 0.015f
+                val wSpeed = if (moving) (rp.walkSpeedNorm + dt * 6f).coerceAtMost(1f) else (rp.walkSpeedNorm - dt * 6f).coerceAtLeast(0f)
+                val wCycle = if (moving) rp.walkCycle + dt * 9.5f else rp.walkCycle
+
+                val otherCoords = mutableListOf<Pair<Float, Float>>()
+                otherCoords.add(playerX to playerZ)
+                for (j in entries.indices) {
+                    if (j != i) otherCoords.add(entries[j].renderX to entries[j].renderZ)
+                }
+                val (safeRx, safeRz) = WorldCollision.resolveMovement(
+                    zone = zone,
+                    content = content,
+                    placedFurnitureIds = placedFurnitureIds,
+                    startX = rx,
+                    startZ = rz,
+                    otherPlayers = otherCoords
+                )
+                rx = safeRx
+                rz = safeRz
+
+                val rRad = Math.toRadians(ryaw.toDouble())
+                val dPetX = rx - cos(rRad).toFloat() * 0.88f - sin(rRad).toFloat() * 0.65f
+                val dPetZ = rz + sin(rRad).toFloat() * 0.88f - cos(rRad).toFloat() * 0.65f
+                val petL = (1f - kotlin.math.exp(-dt * 6.5f)).coerceIn(0.05f, 1f)
+                val (sPetX, sPetZ) = WorldCollision.resolveMovement(
+                    zone = zone,
+                    content = content,
+                    placedFurnitureIds = placedFurnitureIds,
+                    startX = rp.petX + (dPetX - rp.petX) * petL,
+                    startZ = rp.petZ + (dPetZ - rp.petZ) * petL,
+                    radius = WorldCollision.PET_RADIUS,
+                    includeNpcs = false
+                )
+                val updated = rp.copy(
+                    renderX = rx,
+                    renderZ = rz,
+                    renderYaw = ryaw,
+                    walkCycle = wCycle,
+                    walkSpeedNorm = wSpeed,
+                    petX = sPetX,
+                    petZ = sPetZ,
+                    petYaw = ryaw
+                )
+                entries[i] = updated
+                smoothedRemotes[rp.userId] = updated
+            }
+            remotePlayers = entries
+        }
+
+        val remoteCoords = remotePlayers.map { it.renderX to it.renderZ }
 
         val mag = hypot(moveInputX, moveInputY)
         if (mag > 0.08f) {
@@ -194,7 +309,8 @@ class WorldGameState {
                 content = content,
                 placedFurnitureIds = placedFurnitureIds,
                 startX = nextX,
-                startZ = nextZ
+                startZ = nextZ,
+                otherPlayers = remoteCoords
             )
             playerX = resolvedX
             playerZ = resolvedZ
@@ -208,7 +324,8 @@ class WorldGameState {
                     content = content,
                     placedFurnitureIds = placedFurnitureIds,
                     startX = playerX,
-                    startZ = playerZ
+                    startZ = playerZ,
+                    otherPlayers = remoteCoords
                 )
                 playerX = resolvedX
                 playerZ = resolvedZ

@@ -398,6 +398,57 @@ class WizardRepository(
         }
     }
 
+    suspend fun updatePublicPresence(
+        userId: String,
+        wizard: WizardSave,
+        currentZone: String,
+        estateOwnerId: String,
+        posX: Float,
+        posZ: Float,
+        posYaw: Float,
+        walkSpeed: Float
+    ): Result<Unit> {
+        val path = "public_wizards/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Refusing cross-user write." }
+            val pubRef = db.collection("public_wizards").document(uid)
+            if (pubRef.get().await().exists()) {
+                val safeZone = currentZone.trim().take(40).ifBlank { "Starfall Plaza" }
+                pubRef.update(
+                    mapOf(
+                        "wizardName" to wizard.wizardName,
+                        "school" to wizard.school,
+                        "level" to wizard.level,
+                        "statusText" to "Exploring $safeZone".take(100),
+                        "currentZone" to safeZone,
+                        "estateOwnerId" to estateOwnerId.take(128),
+                        "posX" to posX.toDouble().coerceIn(-39.5, 39.5),
+                        "posZ" to posZ.toDouble().coerceIn(-39.5, 39.5),
+                        "posYaw" to (((posYaw % 360f) + 360f) % 360f).toDouble(),
+                        "walkSpeed" to walkSpeed.toDouble().coerceIn(0.0, 2.0),
+                        "equippedHatId" to wizard.equippedHatId.ifBlank { "hat_apprentice" }.take(64),
+                        "equippedRobeId" to wizard.equippedRobeId.ifBlank { "robe_apprentice" }.take(64),
+                        "equippedWandId" to wizard.equippedWandId.ifBlank { "wand_ember" }.take(64),
+                        "equippedPetId" to wizard.equippedPetId.ifBlank { "pet_imp" }.take(64),
+                        "skinToneIndex" to wizard.skinToneIndex.coerceIn(0L, 10L),
+                        "hairStyleIndex" to wizard.hairStyleIndex.coerceIn(0L, 10L),
+                        "hairColorIndex" to wizard.hairColorIndex.coerceIn(0L, 10L),
+                        "hatStyleIndex" to wizard.hatStyleIndex.coerceIn(0L, 10L),
+                        "robeTrimColorIndex" to wizard.robeTrimColorIndex.coerceIn(0L, 10L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun requestFullDataDeletion(
         userId: String,
         enteredSecurityCode: String?
@@ -614,32 +665,40 @@ class WizardRepository(
         zoneName: String = "Starfall Plaza"
     ) {
         val ref = db.collection("public_wizards").document(uid)
+        val visualFields = mapOf(
+            "wizardName" to wizard.wizardName,
+            "school" to wizard.school,
+            "level" to wizard.level,
+            "wins" to wizard.wins,
+            "statusText" to "Exploring $zoneName",
+            "featuredTcCount" to wizard.treasureCards.size.toLong(),
+            "equippedHatId" to wizard.equippedHatId.ifBlank { "hat_apprentice" }.take(64),
+            "equippedRobeId" to wizard.equippedRobeId.ifBlank { "robe_apprentice" }.take(64),
+            "equippedWandId" to wizard.equippedWandId.ifBlank { "wand_ember" }.take(64),
+            "equippedPetId" to wizard.equippedPetId.ifBlank { "pet_imp" }.take(64),
+            "skinToneIndex" to wizard.skinToneIndex.coerceIn(0L, 10L),
+            "hairStyleIndex" to wizard.hairStyleIndex.coerceIn(0L, 10L),
+            "hairColorIndex" to wizard.hairColorIndex.coerceIn(0L, 10L),
+            "hatStyleIndex" to wizard.hatStyleIndex.coerceIn(0L, 10L),
+            "robeTrimColorIndex" to wizard.robeTrimColorIndex.coerceIn(0L, 10L)
+        )
         if (exists) {
             batch.update(
                 ref,
-                mapOf(
-                    "wizardName" to wizard.wizardName,
-                    "school" to wizard.school,
-                    "level" to wizard.level,
-                    "wins" to wizard.wins,
-                    "statusText" to "Exploring $zoneName",
-                    "featuredTcCount" to wizard.treasureCards.size.toLong(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+                visualFields + mapOf("updatedAt" to FieldValue.serverTimestamp())
             )
         } else {
             batch.set(
                 ref,
-                mapOf(
+                visualFields + mapOf(
                     "userId" to uid,
-                    "wizardName" to wizard.wizardName,
-                    "school" to wizard.school,
-                    "level" to wizard.level,
-                    "wins" to wizard.wins,
-                    "statusText" to "Exploring $zoneName",
                     "currentZone" to zoneName,
                     "lookingForSocial" to true,
-                    "featuredTcCount" to wizard.treasureCards.size.toLong(),
+                    "posX" to 0.0,
+                    "posZ" to 3.8,
+                    "posYaw" to 180.0,
+                    "walkSpeed" to 0.0,
+                    "estateOwnerId" to "",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )

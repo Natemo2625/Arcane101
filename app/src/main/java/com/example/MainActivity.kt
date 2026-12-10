@@ -259,6 +259,12 @@ private fun AuthenticatedGameHost(
             socialViewModel.clearFeedback()
         }
     }
+    LaunchedEffect(publicWizardsState) {
+        val list = (publicWizardsState as? UiState.Success)?.data
+        if (list != null) {
+            wizardViewModel.syncRemoteWorldPlayers(list)
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, wizardViewModel) {
@@ -354,7 +360,10 @@ private fun AuthenticatedGameHost(
                             worldState = wizardViewModel.worldState,
                             onSelectCard = { idx -> wizardViewModel.selectHandCard(idx) },
                             onTargetEnemy = { enemyIdx -> wizardViewModel.castSelectedOnTarget(enemyIdx) },
-                            onUseWillCast = { willCastId, enemyIdx -> wizardViewModel.useWillCastAbility(willCastId, enemyIdx) },
+                            onTargetAlly = { allyUid -> wizardViewModel.castSelectedOnAlly(allyUid) },
+                            onUseWillCast = { willCastId, enemyIdx, allyUid ->
+                                wizardViewModel.useWillCastAbility(willCastId, enemyIdx, allyUid)
+                            },
                             onToggleDiscard = { wizardViewModel.toggleDiscardMode() },
                             onDrawTreasureCard = { wizardViewModel.drawTreasureCardInDuel() },
                             onPassTurn = { wizardViewModel.passDuelTurn() },
@@ -398,7 +407,14 @@ private fun AuthenticatedGameHost(
                                 onInteractEstateBuff = { furnName, isFountain -> wizardViewModel.interactWithEstateBuff(furnName, isFountain) },
                                 onStartTrainingDummyDuel = { wizardViewModel.startTrainingDummyDuel() },
                                 onStartCastlePvp = { wizardViewModel.startCastlePvpBattle() },
-                                onStartGauntletRun = { gauntletId -> wizardViewModel.startGauntletRun(gauntletId) }
+                                onStartGauntletRun = { gauntletId -> wizardViewModel.startGauntletRun(gauntletId) },
+                                publicWizardsState = publicWizardsState,
+                                friendshipsState = friendshipsState,
+                                onSendFriendRequest = { target -> socialViewModel.sendFriendRequest(activeWizard, target) },
+                                onRespondFriendRequest = { id, accept -> socialViewModel.respondFriendRequest(id, accept) },
+                                onUnfriend = { id -> socialViewModel.unfriend(id) },
+                                onTeleportToFriend = { target -> wizardViewModel.teleportToFriend(target) },
+                                onSyncWorldPresence = { force -> wizardViewModel.syncWorldPresence(force) }
                             )
 
                             GameTab.SPELLBOOK -> SpellbookScreen(
@@ -461,7 +477,11 @@ private fun AuthenticatedGameHost(
                                 },
                                 onAcceptPetHatch = { session -> socialViewModel.acceptPetHatch(activeWizard, session) },
                                 onClaimPetHatch = { session -> socialViewModel.claimCompletedPetHatchIfNeeded(activeWizard, session) },
-                                onCancelPetHatch = { hatchId -> socialViewModel.cancelPetHatch(hatchId) }
+                                onCancelPetHatch = { hatchId -> socialViewModel.cancelPetHatch(hatchId) },
+                                onTeleportToFriend = { target ->
+                                    currentTab = GameTab.WORLD
+                                    wizardViewModel.teleportToFriend(target)
+                                }
                             )
                         }
                     }

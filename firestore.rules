@@ -110,6 +110,20 @@ service cloud.firestore {
              data.currentZone is string && data.currentZone.size() >= 1 && data.currentZone.size() <= 40 &&
              data.lookingForSocial is bool &&
              data.featuredTcCount is int && data.featuredTcCount >= 0 && data.featuredTcCount <= 50 &&
+             (!('posX' in data) || (data.posX is number && data.posX >= -40 && data.posX <= 40)) &&
+             (!('posZ' in data) || (data.posZ is number && data.posZ >= -40 && data.posZ <= 40)) &&
+             (!('posYaw' in data) || (data.posYaw is number && data.posYaw >= -720 && data.posYaw <= 720)) &&
+             (!('walkSpeed' in data) || (data.walkSpeed is number && data.walkSpeed >= 0 && data.walkSpeed <= 3)) &&
+             (!('equippedHatId' in data) || (data.equippedHatId is string && data.equippedHatId.size() <= 64)) &&
+             (!('equippedRobeId' in data) || (data.equippedRobeId is string && data.equippedRobeId.size() <= 64)) &&
+             (!('equippedWandId' in data) || (data.equippedWandId is string && data.equippedWandId.size() <= 64)) &&
+             (!('equippedPetId' in data) || (data.equippedPetId is string && data.equippedPetId.size() <= 64)) &&
+             (!('skinToneIndex' in data) || (data.skinToneIndex is int && data.skinToneIndex >= 0 && data.skinToneIndex <= 10)) &&
+             (!('hairStyleIndex' in data) || (data.hairStyleIndex is int && data.hairStyleIndex >= 0 && data.hairStyleIndex <= 10)) &&
+             (!('hairColorIndex' in data) || (data.hairColorIndex is int && data.hairColorIndex >= 0 && data.hairColorIndex <= 10)) &&
+             (!('hatStyleIndex' in data) || (data.hatStyleIndex is int && data.hatStyleIndex >= 0 && data.hatStyleIndex <= 10)) &&
+             (!('robeTrimColorIndex' in data) || (data.robeTrimColorIndex is int && data.robeTrimColorIndex >= 0 && data.robeTrimColorIndex <= 10)) &&
+             (!('estateOwnerId' in data) || (data.estateOwnerId is string && data.estateOwnerId.size() <= 128)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -279,7 +293,6 @@ service cloud.firestore {
                 req.round == cur.round &&
                 req.players.keys().hasAll(cur.players.keys()) &&
                 uid in req.players.keys() &&
-                (!('roundStartedAt' in changed) || cur.participantIds.size() == 1) &&
                 (!('enemies' in changed) || (req.enemies.size() <= 4 && (!('enemies' in cur) || req.enemies.size() >= cur.enemies.size()))) &&
                 changed.hasOnly(['participantIds', 'players', 'enemies', 'joinable', 'combatLog', 'roundStartedAt', 'updatedAt'])) ||
 
@@ -305,7 +318,7 @@ service cloud.firestore {
                   'enemyHp', 'enemyMaxHp', 'enemyRegularPips', 'enemyPowerPips', 'enemyEffects', 'enemies',
                   'round', 'roundStartedAt', 'status', 'joinable', 'players', 'pendingActions', 'combatLog',
                   'lastRoundSeq', 'lastRoundEvents', 'xpReward', 'goldReward', 'tcRewardId',
-                  'gearDropId', 'furnitureDropId', 'castleDropId', 'winningTeam', 'updatedAt'
+                  'gearDropId', 'furnitureDropId', 'castleDropId', 'playerRewards', 'winningTeam', 'updatedAt'
                 ])) ||
 
                // D1: Last player cancels battle
@@ -497,6 +510,10 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'wizardName', 'school', 'level', 'wins',
                          'statusText', 'currentZone', 'lookingForSocial', 'featuredTcCount',
+                         'posX', 'posZ', 'posYaw', 'walkSpeed',
+                         'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'estateOwnerId',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidPublicWizard(incoming());
@@ -510,6 +527,10 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'wizardName', 'school', 'level', 'wins',
                          'statusText', 'currentZone', 'lookingForSocial', 'featuredTcCount',
+                         'posX', 'posZ', 'posYaw', 'walkSpeed',
+                         'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'estateOwnerId',
                          'updatedAt'
                        ]);
 

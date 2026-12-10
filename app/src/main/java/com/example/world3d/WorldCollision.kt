@@ -24,7 +24,8 @@ object WorldCollision {
         startX: Float,
         startZ: Float,
         radius: Float = PLAYER_RADIUS,
-        includeNpcs: Boolean = true
+        includeNpcs: Boolean = true,
+        otherPlayers: List<Pair<Float, Float>> = emptyList()
     ): Pair<Float, Float> {
         var x = startX
         var z = startZ
@@ -205,6 +206,13 @@ object WorldCollision {
                     }
                 }
             }
+
+            // Other online players in the same zone (prevents standing/stacking on each other)
+            for ((ox, oz) in otherPlayers) {
+                resolveCircle(x, z, radius, ox, oz, PLAYER_RADIUS + 0.12f).let {
+                    x = it.first; z = it.second
+                }
+            }
         }
 
         return if (zone.isPrivateEstate) {
@@ -213,6 +221,44 @@ object WorldCollision {
         } else {
             x.coerceIn(-OUTDOOR_HALF_LIMIT, OUTDOOR_HALF_LIMIT) to z.coerceIn(-OUTDOOR_HALF_LIMIT, OUTDOOR_HALF_LIMIT)
         }
+    }
+
+    fun findNonStackingSpotNear(
+        zone: SpiralZone,
+        content: ZoneContent,
+        placedFurnitureIds: List<String>,
+        targetX: Float,
+        targetZ: Float,
+        existingPlayers: List<Pair<Float, Float>>
+    ): Pair<Float, Float> {
+        val radii = listOf(1.55f, 2.25f, 3.0f)
+        for (r in radii) {
+            for (step in 0 until 8) {
+                val angle = (2.0 * PI * step / 8.0).toFloat()
+                val candX = targetX + cos(angle) * r
+                val candZ = targetZ + sin(angle) * r
+                val (safeX, safeZ) = resolveMovement(
+                    zone = zone,
+                    content = content,
+                    placedFurnitureIds = placedFurnitureIds,
+                    startX = candX,
+                    startZ = candZ,
+                    otherPlayers = existingPlayers
+                )
+                val clearOfAll = existingPlayers.all { (px, pz) ->
+                    hypot(safeX - px, safeZ - pz) >= 1.0f
+                }
+                if (clearOfAll) return safeX to safeZ
+            }
+        }
+        return resolveMovement(
+            zone = zone,
+            content = content,
+            placedFurnitureIds = placedFurnitureIds,
+            startX = targetX + 1.6f,
+            startZ = targetZ + 0.6f,
+            otherPlayers = existingPlayers
+        )
     }
 
     fun clampCameraDistance(

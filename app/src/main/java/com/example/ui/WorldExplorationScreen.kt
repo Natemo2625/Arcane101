@@ -36,8 +36,10 @@ import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Castle
 import androidx.compose.material.icons.filled.Chair
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -65,6 +68,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -96,12 +100,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.model.CastleItem
 import com.example.model.CoopDuelBattle
 import com.example.model.EnemyTemplate
+import com.example.model.Friendship
 import com.example.model.FurnitureItem
 import com.example.model.FurnitureShape
 import com.example.model.GearItem
 import com.example.model.GearRarity
 import com.example.model.GearSlot
 import com.example.model.MagicSchool
+import com.example.model.PublicWizard
 import com.example.model.QuestDef
 import com.example.model.SpiralZone
 import com.example.model.SpellCatalog
@@ -161,7 +167,14 @@ fun WorldExplorationScreen(
     onInteractEstateBuff: (String, Boolean) -> Unit = { _, _ -> },
     onStartTrainingDummyDuel: () -> Unit = {},
     onStartCastlePvp: () -> Unit = {},
-    onStartGauntletRun: (String) -> Unit = {}
+    onStartGauntletRun: (String) -> Unit = {},
+    publicWizardsState: UiState<List<PublicWizard>> = UiState.Success(emptyList()),
+    friendshipsState: UiState<List<Friendship>> = UiState.Success(emptyList()),
+    onSendFriendRequest: (PublicWizard) -> Unit = {},
+    onRespondFriendRequest: (String, Boolean) -> Unit = { _, _ -> },
+    onUnfriend: (String) -> Unit = {},
+    onTeleportToFriend: (PublicWizard) -> Unit = {},
+    onSyncWorldPresence: (Boolean) -> Unit = {}
 ) {
     var currentZone by remember { mutableStateOf(worldState.zone) }
     var nearby by remember { mutableStateOf<NearbyInteraction?>(null) }
@@ -173,12 +186,23 @@ fun WorldExplorationScreen(
     var showOpenBattlesDialog by remember { mutableStateOf(false) }
     var showGauntletsDialog by remember { mutableStateOf(false) }
     var showCastlePvpDialog by remember { mutableStateOf(false) }
+    var showFriendsDialog by remember { mutableStateOf(false) }
     var showWardrobe by remember { mutableStateOf(false) }
     var showSpellTrainer by remember { mutableStateOf(false) }
     var trainerSchool by remember(wizard.magicSchool) { mutableStateOf(wizard.magicSchool) }
     var shopSlotFilter by remember { mutableStateOf<GearSlot?>(null) }
     var shopItemSpellsOnly by remember { mutableStateOf(false) }
     var draftAppearance by remember(wizard.appearance) { mutableStateOf(wizard.appearance) }
+
+    val allFriendships = remember(friendshipsState) {
+        (friendshipsState as? UiState.Success)?.data.orEmpty()
+    }
+    val pendingIncomingFriends = remember(allFriendships, wizard.userId) {
+        allFriendships.filter { it.status == "pending" && it.recipientId == wizard.userId }
+    }
+    val acceptedFriends = remember(allFriendships, wizard.userId) {
+        allFriendships.filter { it.status == "accepted" }
+    }
 
     val joinableBattles = remember(openBattlesState, wizard.userId) {
         (openBattlesState as? UiState.Success)?.data
@@ -209,6 +233,11 @@ fun WorldExplorationScreen(
     }
     val latestActiveQuest by rememberUpdatedState(activeQuest)
 
+    DisposableEffect(Unit) {
+        onSyncWorldPresence(true)
+        onDispose { onSyncWorldPresence(true) }
+    }
+
     // 60Hz game movement, collision & directional quest tracker loop
     LaunchedEffect(Unit) {
         var lastTime = System.nanoTime()
@@ -223,6 +252,7 @@ fun WorldExplorationScreen(
                 nearby = interaction
                 currentZone = worldState.zone
                 nameplates = worldState.projectedNameplates
+                onSyncWorldPresence(false)
             }
 
             val q = latestActiveQuest
@@ -434,6 +464,7 @@ fun WorldExplorationScreen(
                             .heightIn(min = 44.dp)
                             .clickable {
                                 val nextZone = if (currentZone == SpiralZone.WIZARD_DORM) SpiralZone.WIZARD_COMMONS else SpiralZone.WIZARD_DORM
+                                worldState.visitingEstateOwnerId = ""
                                 worldState.teleportToZone(nextZone, 0f, 3.8f)
                                 currentZone = nextZone
                                 onZoneChanged(nextZone)
@@ -530,8 +561,22 @@ fun WorldExplorationScreen(
                     }
                 }
 
-                // Quick Action Strip: Heal, Housing/Decor, Battles, Shop, Train, Look
+                // Quick Action Strip: Friends, Battles, Gauntlets, Heal, Housing/Decor, Shop, Train, Look
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val friendsBadge = if (pendingIncomingFriends.isNotEmpty()) {
+                        "Friends (${acceptedFriends.size}+${pendingIncomingFriends.size})"
+                    } else {
+                        "Friends (${acceptedFriends.size})"
+                    }
+                    HudMiniActionChip(
+                        icon = Icons.Filled.Groups,
+                        label = friendsBadge,
+                        tint = if (pendingIncomingFriends.isNotEmpty()) AstralGold else ManaCyan,
+                        bg = if (pendingIncomingFriends.isNotEmpty()) AstralGold.copy(alpha = 0.22f)
+                        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f),
+                        onClick = { showFriendsDialog = true },
+                        modifier = Modifier.testTag("world_friends_button")
+                    )
                     HudMiniActionChip(
                         icon = Icons.Filled.SportsKabaddi,
                         label = "Battles (${joinableBattles.size})",
@@ -643,6 +688,7 @@ fun WorldExplorationScreen(
                                 is NearbyInteraction.EnterDuel -> onStartDuel(currentNearby.spawn.enemy)
                                 is NearbyInteraction.TravelPortal -> {
                                     worldState.triggerWorldAction(WorldActionAnim.CHANNEL_PORTAL, 0.9f)
+                                    worldState.visitingEstateOwnerId = ""
                                     worldState.teleportToZone(
                                         currentNearby.portal.targetZone,
                                         currentNearby.portal.spawnX,
@@ -991,6 +1037,23 @@ fun WorldExplorationScreen(
         )
     }
 
+    if (showFriendsDialog) {
+        FriendsAndTeleportDialog(
+            myUid = wizard.userId,
+            publicWizardsState = publicWizardsState,
+            friendshipsState = friendshipsState,
+            onSendFriendRequest = onSendFriendRequest,
+            onRespondFriendRequest = onRespondFriendRequest,
+            onUnfriend = onUnfriend,
+            onTeleportToFriend = { target ->
+                showFriendsDialog = false
+                onTeleportToFriend(target)
+                currentZone = worldState.zone
+            },
+            onDismiss = { showFriendsDialog = false }
+        )
+    }
+
     // Arcane Spell Trainer Dialog (landscape-sized)
     if (showSpellTrainer) {
         AlertDialog(
@@ -1134,6 +1197,7 @@ fun WorldExplorationScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    worldState.visitingEstateOwnerId = ""
                                     worldState.teleportToZone(z, 0f, 3.8f)
                                     currentZone = z
                                     onZoneChanged(z)
@@ -2364,6 +2428,240 @@ private fun CastlePvpSigilDialog(
                                         )
                                     }
                                     Button(onClick = { onJoinPvp(b) }) { Text("Join") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
+private fun FriendsAndTeleportDialog(
+    myUid: String,
+    publicWizardsState: UiState<List<PublicWizard>>,
+    friendshipsState: UiState<List<Friendship>>,
+    onSendFriendRequest: (PublicWizard) -> Unit,
+    onRespondFriendRequest: (String, Boolean) -> Unit,
+    onUnfriend: (String) -> Unit,
+    onTeleportToFriend: (PublicWizard) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val publicList = (publicWizardsState as? UiState.Success)?.data.orEmpty()
+    val publicByUid = remember(publicList) { publicList.associateBy { it.userId } }
+    val allFriendships = (friendshipsState as? UiState.Success)?.data.orEmpty()
+    val pendingIncoming = remember(allFriendships, myUid) {
+        allFriendships.filter { it.status == "pending" && it.recipientId == myUid }
+    }
+    val accepted = remember(allFriendships, myUid) {
+        allFriendships.filter { it.status == "accepted" }
+    }
+    val acceptedFriendUids = remember(accepted, myUid) {
+        accepted.map { if (it.requesterId == myUid) it.recipientId else it.requesterId }.toSet()
+    }
+    val pendingFriendUids = remember(allFriendships, myUid) {
+        allFriendships.filter { it.status == "pending" }
+            .map { if (it.requesterId == myUid) it.recipientId else it.requesterId }
+            .toSet()
+    }
+    val filteredOthers = remember(publicList, myUid, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        publicList.filter { w ->
+            w.userId != myUid && (q.isEmpty() || w.wizardName.lowercase().contains(q) || w.currentZone.lowercase().contains(q))
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.90f)
+            .widthIn(max = 700.dp),
+        title = { Text("Friends List & Wizard Teleport", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { if (it.length <= 40) searchQuery = it },
+                    placeholder = { Text("Search wizards or zones...") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("friends_search_input")
+                )
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (pendingIncoming.isNotEmpty()) {
+                        item(key = "hdr_pending") {
+                            Text("Incoming Friend Requests (${pendingIncoming.size})", style = MaterialTheme.typography.labelLarge, color = AstralGold)
+                        }
+                        items(pendingIncoming, key = { "req_${it.id}" }) { fr ->
+                            val school = MagicSchool.fromRaw(fr.requesterSchool)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, school.accentColor)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(fr.requesterName, style = MaterialTheme.typography.titleSmall, color = school.accentColor)
+                                        Text("${school.displayName} Wizard wants to be friends", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    IconButton(onClick = { onRespondFriendRequest(fr.id, true) }) {
+                                        Icon(Icons.Filled.Check, contentDescription = "Accept Friend", tint = LifeEmerald)
+                                    }
+                                    IconButton(onClick = { onRespondFriendRequest(fr.id, false) }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Decline Friend", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "hdr_friends") {
+                        Text("Your Friends (${accepted.size})", style = MaterialTheme.typography.labelLarge, color = LifeEmerald)
+                    }
+                    if (accepted.isEmpty()) {
+                        item(key = "empty_friends") {
+                            Text(
+                                text = "No friends added yet. Add a Wizard below to teleport directly to their zone!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        items(accepted, key = { "fr_${it.id}" }) { fr ->
+                            val isRequester = fr.requesterId == myUid
+                            val friendUid = if (isRequester) fr.recipientId else fr.requesterId
+                            val friendName = if (isRequester) fr.recipientName else fr.requesterName
+                            val friendSchool = MagicSchool.fromRaw(if (isRequester) fr.recipientSchool else fr.requesterSchool)
+                            val pub = publicByUid[friendUid]
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, LifeEmerald.copy(alpha = 0.65f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(friendSchool.primaryColor),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = pub?.level?.toString() ?: friendSchool.displayName.take(1),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(pub?.wizardName ?: friendName, style = MaterialTheme.typography.titleSmall, color = friendSchool.accentColor)
+                                        Text(
+                                            text = if (pub != null) "${friendSchool.displayName} • ${pub.currentZone}" else "${friendSchool.displayName} • Offline",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (pub != null) ManaCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { if (pub != null) onTeleportToFriend(pub) },
+                                        enabled = pub != null,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = ManaCyan, contentColor = Color.White),
+                                        modifier = Modifier
+                                            .heightIn(min = 40.dp)
+                                            .testTag("teleport_friend_$friendUid")
+                                    ) {
+                                        Icon(Icons.Filled.Bolt, contentDescription = "Teleport", modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("Teleport", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    TextButton(onClick = { onUnfriend(fr.id) }) {
+                                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "hdr_realm") {
+                        Text("Wizards in the Realm (${filteredOthers.size})", style = MaterialTheme.typography.labelLarge, color = ManaCyan)
+                    }
+                    if (filteredOthers.isEmpty()) {
+                        item(key = "empty_realm") {
+                            Text(
+                                text = "No other wizards currently listed.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        items(filteredOthers, key = { "pub_${it.userId}" }) { w ->
+                            val isFriend = acceptedFriendUids.contains(w.userId)
+                            val isPending = pendingFriendUids.contains(w.userId)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, w.magicSchool.primaryColor.copy(alpha = 0.6f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(w.magicSchool.primaryColor),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("${w.level}", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(w.wizardName, style = MaterialTheme.typography.titleSmall, color = w.magicSchool.accentColor)
+                                        Text("${w.magicSchool.displayName} • ${w.currentZone}", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    when {
+                                        isFriend -> {
+                                            Text("Friend", style = MaterialTheme.typography.labelSmall, color = LifeEmerald, fontWeight = FontWeight.Bold)
+                                        }
+                                        isPending -> {
+                                            Text("Pending", style = MaterialTheme.typography.labelSmall, color = AstralGold)
+                                        }
+                                        else -> {
+                                            OutlinedButton(
+                                                onClick = { onSendFriendRequest(w) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 40.dp)
+                                                    .testTag("add_friend_${w.userId}")
+                                            ) {
+                                                Icon(Icons.Filled.PersonAdd, contentDescription = "Add Friend", modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(3.dp))
+                                                Text("Add Friend", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

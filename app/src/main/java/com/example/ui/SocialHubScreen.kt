@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
@@ -115,7 +116,8 @@ fun SocialHubScreen(
     onUpdatePetHatch: (PetHatchSession, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
     onAcceptPetHatch: (PetHatchSession) -> Unit = {},
     onClaimPetHatch: (PetHatchSession) -> Unit = {},
-    onCancelPetHatch: (String) -> Unit = {}
+    onCancelPetHatch: (String) -> Unit = {},
+    onTeleportToFriend: (PublicWizard) -> Unit = {}
 ) {
     BackHandler { onBackToWorld() }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -249,6 +251,7 @@ fun SocialHubScreen(
                     onSendFriendRequest = onSendFriendRequest,
                     onRespondFriendRequest = onRespondFriendRequest,
                     onUnfriend = onUnfriend,
+                    onTeleportToFriend = onTeleportToFriend,
                     onProposeTrade = { target -> tradeTargetWizard = target },
                     onProposeHatch = { target -> hatchTargetWizard = target }
                 )
@@ -507,9 +510,24 @@ private fun WizardsAndFriendsTab(
     onSendFriendRequest: (PublicWizard) -> Unit,
     onRespondFriendRequest: (String, Boolean) -> Unit,
     onUnfriend: (String) -> Unit,
+    onTeleportToFriend: (PublicWizard) -> Unit,
     onProposeTrade: (PublicWizard) -> Unit,
     onProposeHatch: (PublicWizard) -> Unit
 ) {
+    val publicList = (publicWizardsState as? UiState.Success)?.data.orEmpty()
+    val publicByUid = remember(publicList) { publicList.associateBy { it.userId } }
+    val allFriendships = (friendshipsState as? UiState.Success)?.data.orEmpty()
+    val acceptedFriendUids = remember(allFriendships, myUid) {
+        allFriendships.filter { it.status == "accepted" }
+            .map { if (it.requesterId == myUid) it.recipientId else it.requesterId }
+            .toSet()
+    }
+    val pendingFriendUids = remember(allFriendships, myUid) {
+        allFriendships.filter { it.status == "pending" }
+            .map { if (it.requesterId == myUid) it.recipientId else it.requesterId }
+            .toSet()
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -553,21 +571,53 @@ private fun WizardsAndFriendsTab(
                 item { Text("Friends (${accepted.size})", style = MaterialTheme.typography.titleMedium, color = LifeEmerald) }
                 items(accepted, key = { it.id }) { fr ->
                     val isRequester = fr.requesterId == myUid
+                    val friendUid = if (isRequester) fr.recipientId else fr.requesterId
                     val friendName = if (isRequester) fr.recipientName else fr.requesterName
                     val friendSchool = MagicSchool.fromRaw(if (isRequester) fr.recipientSchool else fr.requesterSchool)
+                    val pub = publicByUid[friendUid]
                     Card(
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        border = BorderStroke(1.dp, LifeEmerald.copy(alpha = 0.55f))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(friendSchool.primaryColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = pub?.level?.toString() ?: friendSchool.displayName.take(1),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                            }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(friendName, style = MaterialTheme.typography.titleSmall, color = friendSchool.accentColor)
-                                Text("${friendSchool.displayName} Friend", style = MaterialTheme.typography.bodySmall)
+                                Text(pub?.wizardName ?: friendName, style = MaterialTheme.typography.titleSmall, color = friendSchool.accentColor)
+                                Text(
+                                    text = if (pub != null) "${friendSchool.displayName} • ${pub.currentZone}" else "${friendSchool.displayName} Friend",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (pub != null) ManaCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Button(
+                                onClick = { if (pub != null) onTeleportToFriend(pub) },
+                                enabled = pub != null,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ManaCyan, contentColor = Color.White),
+                                modifier = Modifier.testTag("social_teleport_friend_$friendUid")
+                            ) {
+                                Icon(Icons.Filled.Bolt, contentDescription = "Teleport to Friend", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Teleport", style = MaterialTheme.typography.labelSmall)
                             }
                             TextButton(onClick = { onUnfriend(fr.id) }) {
                                 Text("Remove", color = MaterialTheme.colorScheme.error)
@@ -594,6 +644,8 @@ private fun WizardsAndFriendsTab(
                     }
                 } else {
                     items(others, key = { it.userId }) { w ->
+                        val isFriend = acceptedFriendUids.contains(w.userId)
+                        val isPending = pendingFriendUids.contains(w.userId)
                         Card(
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -604,7 +656,7 @@ private fun WizardsAndFriendsTab(
                                     .fillMaxWidth()
                                     .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -619,10 +671,30 @@ private fun WizardsAndFriendsTab(
                                     Text(w.wizardName, style = MaterialTheme.typography.titleSmall, color = w.magicSchool.accentColor)
                                     Text("${w.magicSchool.displayName} • ${w.currentZone} • ${w.wins} Wins", style = MaterialTheme.typography.labelSmall)
                                 }
-                                OutlinedButton(onClick = { onSendFriendRequest(w) }) {
-                                    Icon(Icons.Filled.PersonAdd, contentDescription = "Add Friend", modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Add")
+                                when {
+                                    isFriend -> {
+                                        Button(
+                                            onClick = { onTeleportToFriend(w) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = ManaCyan, contentColor = Color.White)
+                                        ) {
+                                            Icon(Icons.Filled.Bolt, contentDescription = "Teleport", modifier = Modifier.size(15.dp))
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text("Teleport", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    isPending -> {
+                                        OutlinedButton(onClick = {}, enabled = false) {
+                                            Text("Pending", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    else -> {
+                                        OutlinedButton(onClick = { onSendFriendRequest(w) }) {
+                                            Icon(Icons.Filled.PersonAdd, contentDescription = "Add Friend", modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Add")
+                                        }
+                                    }
                                 }
                                 OutlinedButton(
                                     onClick = { onProposeHatch(w) },

@@ -211,7 +211,8 @@ data class CoopRoundAction(
     val type: String = "cast",
     val spellId: String = "",
     val targetEnemyIndex: Int = 0,
-    val willCastId: String = ""
+    val willCastId: String = "",
+    val targetAllyUid: String = ""
 ) {
     fun toMap(): Map<String, Any> = buildMap {
         put("round", round)
@@ -219,6 +220,7 @@ data class CoopRoundAction(
         put("spellId", spellId)
         put("targetEnemyIndex", targetEnemyIndex.toLong())
         if (willCastId.isNotBlank()) put("willCastId", willCastId)
+        if (targetAllyUid.isNotBlank()) put("targetAllyUid", targetAllyUid)
     }
 
     companion object {
@@ -227,7 +229,37 @@ data class CoopRoundAction(
             type = map["type"] as? String ?: "pass",
             spellId = map["spellId"] as? String ?: "",
             targetEnemyIndex = (map["targetEnemyIndex"] as? Number)?.toInt() ?: 0,
-            willCastId = map["willCastId"] as? String ?: ""
+            willCastId = map["willCastId"] as? String ?: "",
+            targetAllyUid = map["targetAllyUid"] as? String ?: ""
+        )
+    }
+}
+
+data class CoopPlayerReward(
+    val xpReward: Long = 0L,
+    val goldReward: Long = 0L,
+    val tcRewardId: String? = null,
+    val gearDropId: String? = null,
+    val furnitureDropId: String? = null,
+    val castleDropId: String? = null
+) {
+    fun toMap(): Map<String, Any> = buildMap {
+        put("xpReward", xpReward)
+        put("goldReward", goldReward)
+        if (tcRewardId != null) put("tcRewardId", tcRewardId)
+        if (gearDropId != null) put("gearDropId", gearDropId)
+        if (furnitureDropId != null) put("furnitureDropId", furnitureDropId)
+        if (castleDropId != null) put("castleDropId", castleDropId)
+    }
+
+    companion object {
+        fun fromMap(map: Map<String, Any?>): CoopPlayerReward = CoopPlayerReward(
+            xpReward = (map["xpReward"] as? Number)?.toLong() ?: 0L,
+            goldReward = (map["goldReward"] as? Number)?.toLong() ?: 0L,
+            tcRewardId = map["tcRewardId"] as? String,
+            gearDropId = map["gearDropId"] as? String,
+            furnitureDropId = map["furnitureDropId"] as? String,
+            castleDropId = map["castleDropId"] as? String
         )
     }
 }
@@ -460,6 +492,7 @@ data class CoopDuelBattle(
     val gearDropId: String? = null,
     val furnitureDropId: String? = null,
     val castleDropId: String? = null,
+    val playerRewards: Map<String, CoopPlayerReward> = emptyMap(),
     val mode: String = "coop_pve",
     val gauntletId: String = "",
     val gauntletStage: Int = 0,
@@ -531,6 +564,10 @@ data class CoopDuelBattle(
             }
             val logRaw = (data["combatLog"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
             val claimedRaw = (data["claimedByIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            val rewardsRaw = (data["playerRewards"] as? Map<String, Any?>).orEmpty()
+            val parsedRewards = rewardsRaw.mapNotNull { (k, v) ->
+                (v as? Map<String, Any?>)?.let { k to CoopPlayerReward.fromMap(it) }
+            }.toMap()
 
             return CoopDuelBattle(
                 id = doc.id,
@@ -563,6 +600,7 @@ data class CoopDuelBattle(
                 gearDropId = data["gearDropId"] as? String,
                 furnitureDropId = data["furnitureDropId"] as? String,
                 castleDropId = data["castleDropId"] as? String,
+                playerRewards = parsedRewards,
                 mode = data["mode"] as? String ?: "coop_pve",
                 gauntletId = data["gauntletId"] as? String ?: "",
                 gauntletStage = (data["gauntletStage"] as? Number)?.toInt() ?: 0,

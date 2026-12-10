@@ -338,6 +338,63 @@ class SpiralWorldRenderer(
             petZOverride = state.petZ,
             petYawOverride = state.petYaw
         )
+        for (rp in state.remotePlayers) {
+            val rpBob = sin(t * 2.5f + rp.renderX) * 0.02f
+            ctx.drawMesh(
+                ctx.ringMesh,
+                rp.renderX, 0.04f, rp.renderZ,
+                1.20f, 0.35f, 1.20f,
+                rotY = t * 24f,
+                r = rp.school.r, g = rp.school.g, b = rp.school.b,
+                emissive = 0.45f,
+                mat = MaterialPreset.MAGIC_CRYSTAL
+            )
+            HumanAvatar3D.drawHumanWizard(
+                ctx = ctx,
+                x = rp.renderX,
+                z = rp.renderZ,
+                yaw = rp.renderYaw,
+                walkPhase = rp.walkCycle,
+                walkBlend = rp.walkSpeedNorm,
+                idleBob = rpBob,
+                school = rp.school,
+                appearance = rp.appearance,
+                scale = 1.0f,
+                timeSec = t,
+                equippedHatId = rp.equippedHatId,
+                equippedRobeId = rp.equippedRobeId,
+                equippedWandId = rp.equippedWandId
+            )
+            HumanAvatar3D.drawCompanionPet(
+                ctx = ctx,
+                playerX = rp.renderX,
+                playerZ = rp.renderZ,
+                playerYaw = rp.renderYaw,
+                petId = rp.equippedPetId,
+                t = t,
+                petXOverride = rp.petX,
+                petZOverride = rp.petZ,
+                petYawOverride = rp.petYaw
+            )
+            val dSq = (rp.renderX - state.playerX) * (rp.renderX - state.playerX) + (rp.renderZ - state.playerZ) * (rp.renderZ - state.playerZ)
+            if (dSq <= 26f * 26f) {
+                projectToScreen(rp.renderX, 2.38f, rp.renderZ)?.let { (sx, sy) ->
+                    framePlates.add(
+                        ProjectedNameplate(
+                            id = "remote_${rp.userId}",
+                            label = rp.wizardName,
+                            subLabel = "Lv.${rp.level} ${rp.school.displayName}",
+                            screenX = sx,
+                            screenY = sy,
+                            school = rp.school,
+                            isBoss = false,
+                            kind = NameplateKind.TEAMMATE
+                        )
+                    )
+                }
+            }
+        }
+
         projectToScreen(state.playerX, 2.38f, state.playerZ)?.let { (sx, sy) ->
             framePlates.add(
                 ProjectedNameplate(

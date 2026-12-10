@@ -201,10 +201,33 @@ data class PublicWizard(
     val currentZone: String = "Starfall Plaza",
     val lookingForSocial: Boolean = true,
     val featuredTcCount: Long = 0L,
+    val posX: Double = 0.0,
+    val posZ: Double = 3.8,
+    val posYaw: Double = 180.0,
+    val walkSpeed: Double = 0.0,
+    val equippedHatId: String = "hat_apprentice",
+    val equippedRobeId: String = "robe_apprentice",
+    val equippedWandId: String = "wand_ember",
+    val equippedPetId: String = "pet_imp",
+    val skinToneIndex: Long = 1L,
+    val hairStyleIndex: Long = 0L,
+    val hairColorIndex: Long = 1L,
+    val hatStyleIndex: Long = 0L,
+    val robeTrimColorIndex: Long = 0L,
+    val estateOwnerId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+
+    val appearance: WizardAppearance
+        get() = WizardAppearance(
+            skinToneIndex = skinToneIndex.toInt().coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex),
+            hairStyleIndex = hairStyleIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex),
+            hairColorIndex = hairColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex),
+            hatStyleIndex = hatStyleIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex),
+            robeTrimColorIndex = robeTrimColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex)
+        )
 }
 
 @Keep

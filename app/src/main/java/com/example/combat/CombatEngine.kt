@@ -3,6 +3,7 @@ package com.example.combat
 import com.example.model.CoopDuelBattle
 import com.example.model.CoopEnemyEffects
 import com.example.model.CoopEnemySlot
+import com.example.model.CoopPlayerReward
 import com.example.model.CoopPlayerSlot
 import com.example.model.CoopRoundEvent
 import com.example.model.EnemyBonusDrop
@@ -960,6 +961,7 @@ object CombatEngine {
             casterNow: CombatantState,
             spell: SpellDef,
             targetEnemyIndex: Int,
+            targetAllyUid: String,
             spendCost: Boolean,
             fromPet: Boolean,
             prefixTag: String? = null
@@ -967,16 +969,29 @@ object CombatEngine {
             val spentCaster = if (spendCost) spendPips(casterNow, spell.pipCost, spell.school) else casterNow
             val tag = if (prefixTag != null) "$prefixTag " else ""
 
+            fun resolveAllySlot(preferredUid: String, fallbackWounded: Boolean): CoopPlayerSlot {
+                val explicit = preferredUid.takeIf { it.isNotBlank() }?.let { uid ->
+                    combatantByUid[uid]?.takeIf { it.isAlive }?.let { mutableSlots[uid] }
+                }
+                if (explicit != null) return explicit
+                if (fallbackWounded) {
+                    val wounded = combatantByUid.values
+                        .filter { it.isAlive }
+                        .minByOrNull { it.hp.toFloat() / it.maxHp.coerceAtLeast(1) }
+                    if (wounded != null) return mutableSlots[wounded.id] ?: slot
+                }
+                return slot
+            }
+
             if (spell.kind == SpellKind.HEAL || spell.kind == SpellKind.HOT) {
-                val healTargetEntry = combatantByUid.values
-                    .filter { it.isAlive }
-                    .minByOrNull { it.hp.toFloat() / it.maxHp.coerceAtLeast(1) }
-                    ?: spentCaster
+                val targetSlot = resolveAllySlot(targetAllyUid, fallbackWounded = targetAllyUid.isBlank())
+                val healTargetEntry = combatantByUid[targetSlot.userId] ?: spentCaster
                 val healMult = 1.0 + (spentCaster.effectiveDamageBonus(spell.school) / 200.0)
                 val healAmt = (spell.minPower * healMult).roundToInt().coerceAtLeast(spell.minPower)
                 val tickAmt = (spell.dotPerTick * healMult).roundToInt().coerceAtLeast(spell.dotPerTick)
-                var updatedTarget = healTargetEntry.copy(
-                    hp = (healTargetEntry.hp + healAmt).coerceAtMost(healTargetEntry.maxHp)
+                val baseTarget = if (targetSlot.userId == slot.userId) spentCaster else healTargetEntry
+                var updatedTarget = baseTarget.copy(
+                    hp = (baseTarget.hp + healAmt).coerceAtMost(baseTarget.maxHp)
                 )
                 if (spell.kind == SpellKind.HOT && spell.ticks > 0) {
                     updatedTarget = updatedTarget.copy(
@@ -998,11 +1013,10 @@ object CombatEngine {
                         hp = (spentCaster.hp + splash).coerceAtMost(spentCaster.maxHp)
                     )
                 }
-                val nextTargetSlot = mutableSlots[updatedTarget.id]?.slotIndex ?: slot.slotIndex
                 val summary = tag + if (updatedTarget.id == slot.userId) {
                     "${casterNow.name} cast ${spell.name} (+$healAmt HP)!"
                 } else {
-                    "${casterNow.name} healed ${updatedTarget.name} for +$healAmt HP!"
+                    "${casterNow.name} cast ${spell.name} on ${updatedTarget.name} (+$healAmt HP)!"
                 }
                 logEntries.add(summary)
                 roundEvents.add(
@@ -1012,7 +1026,7 @@ object CombatEngine {
                         casterUid = slot.userId,
                         casterName = casterNow.name,
                         casterSlot = slot.slotIndex,
-                        targetSlot = nextTargetSlot,
+                        targetSlot = targetSlot.slotIndex,
                         school = spell.school.name,
                         spellId = spell.id,
                         spellName = spell.name,
@@ -1026,21 +1040,36 @@ object CombatEngine {
                         playerHpsAfter = snapshotHps()
                     )
                 )
-            } else if (spell.kind == SpellKind.BLADE && spell.targetSchool == null && combatantByUid.size > 1) {
+            } else if (spell.kind == SpellKind.BLADE) {
                 val blade = BladeEffect(
                     id = "${spell.id}_${System.nanoTime()}",
-                    school = null,
+                    school = spell.targetSchool,
                     percent = spell.modifierPercent,
-                    label = "+${spell.modifierPercent}% All"
+                    label = "+${spell.modifierPercent}% ${spell.targetSchool?.displayName ?: "All"}"
                 )
                 combatantByUid[slot.userId] = spentCaster
-                combatantByUid.keys.toList().forEach { uid ->
-                    val c = combatantByUid[uid] ?: return@forEach
-                    if (c.isAlive) {
-                        combatantByUid[uid] = c.copy(blades = c.blades + blade)
+                val summary: String
+                val targetSlotIdx: Int
+                if (spell.targetSchool == null && combatantByUid.size > 1 && (targetAllyUid.isBlank() || targetAllyUid == slot.userId)) {
+                    combatantByUid.keys.toList().forEach { uid ->
+                        val c = combatantByUid[uid] ?: return@forEach
+                        if (c.isAlive) {
+                            combatantByUid[uid] = c.copy(blades = c.blades + blade)
+                        }
                     }
+                    summary = "$tag${casterNow.name} empowered the party with ${spell.name} (+${spell.modifierPercent}%)!"
+                    targetSlotIdx = slot.slotIndex
+                } else {
+                    val targetSlot = resolveAllySlot(targetAllyUid, fallbackWounded = false)
+                    val targetC = combatantByUid[targetSlot.userId] ?: spentCaster
+                    combatantByUid[targetSlot.userId] = targetC.copy(blades = targetC.blades + blade)
+                    summary = if (targetSlot.userId == slot.userId) {
+                        "$tag${casterNow.name} cast ${spell.name} (+${spell.modifierPercent}%)."
+                    } else {
+                        "$tag${casterNow.name} cast ${spell.name} on ${targetC.name} (+${spell.modifierPercent}%)!"
+                    }
+                    targetSlotIdx = targetSlot.slotIndex
                 }
-                val summary = "$tag${casterNow.name} empowered the party with ${spell.name} (+${spell.modifierPercent}%)!"
                 logEntries.add(summary)
                 roundEvents.add(
                     CoopRoundEvent(
@@ -1049,7 +1078,45 @@ object CombatEngine {
                         casterUid = slot.userId,
                         casterName = casterNow.name,
                         casterSlot = slot.slotIndex,
-                        targetSlot = slot.slotIndex,
+                        targetSlot = targetSlotIdx,
+                        school = spell.school.name,
+                        spellId = spell.id,
+                        spellName = spell.name,
+                        spellKind = spell.kind.name,
+                        fizzled = false,
+                        amount = 0,
+                        isHeal = false,
+                        summaryText = summary,
+                        enemyHpAfter = primaryEnemyHp(),
+                        enemyHpsAfter = snapshotEnemyHps(),
+                        playerHpsAfter = snapshotHps()
+                    )
+                )
+            } else if (spell.kind == SpellKind.SHIELD) {
+                val shield = ShieldEffect(
+                    id = "${spell.id}_${System.nanoTime()}",
+                    school = spell.targetSchool,
+                    percent = spell.modifierPercent,
+                    label = "-${spell.modifierPercent}% Shield"
+                )
+                combatantByUid[slot.userId] = spentCaster
+                val targetSlot = resolveAllySlot(targetAllyUid, fallbackWounded = false)
+                val targetC = combatantByUid[targetSlot.userId] ?: spentCaster
+                combatantByUid[targetSlot.userId] = targetC.copy(shields = targetC.shields + shield)
+                val summary = if (targetSlot.userId == slot.userId) {
+                    "$tag${casterNow.name} raised ${spell.name} (-${spell.modifierPercent}%)."
+                } else {
+                    "$tag${casterNow.name} shielded ${targetC.name} with ${spell.name} (-${spell.modifierPercent}%)!"
+                }
+                logEntries.add(summary)
+                roundEvents.add(
+                    CoopRoundEvent(
+                        fromPlayer = true,
+                        fromPet = fromPet,
+                        casterUid = slot.userId,
+                        casterName = casterNow.name,
+                        casterSlot = slot.slotIndex,
+                        targetSlot = targetSlot.slotIndex,
                         school = spell.school.name,
                         spellId = spell.id,
                         spellName = spell.name,
@@ -1083,7 +1150,7 @@ object CombatEngine {
                         casterUid = slot.userId,
                         casterName = casterNow.name,
                         casterSlot = slot.slotIndex,
-                        targetSlot = if (spell.kind in listOf(SpellKind.BLADE, SpellKind.SHIELD)) slot.slotIndex else fx.targetSlot,
+                        targetSlot = fx.targetSlot,
                         school = spell.school.name,
                         spellId = spell.id,
                         spellName = spell.name,
@@ -1172,6 +1239,7 @@ object CombatEngine {
                 casterNow = casterInitial,
                 spell = spell,
                 targetEnemyIndex = action.targetEnemyIndex,
+                targetAllyUid = action.targetAllyUid,
                 spendCost = isCast,
                 fromPet = fromPetWillCast,
                 prefixTag = willPrefix
@@ -1187,11 +1255,13 @@ object CombatEngine {
                 if (triggered != null && updatedSelf != null && updatedSelf.isAlive) {
                     val mcFromPet = triggered.gear.slot == GearSlot.PET
                     val mcPrefix = if (mcFromPet) "[Pet May-Cast: ${triggered.ability.label}]" else "[Gear May-Cast: ${triggered.ability.label}]"
+                    val mcSpell = SpellCatalog.getSpell(triggered.ability.spellId)
                     executeCoopWizardSpell(
                         slot = slot,
                         casterNow = updatedSelf,
-                        spell = SpellCatalog.getSpell(triggered.ability.spellId),
+                        spell = mcSpell,
                         targetEnemyIndex = action.targetEnemyIndex,
+                        targetAllyUid = if (mcSpell.kind == SpellKind.HEAL || mcSpell.kind == SpellKind.HOT) "" else slot.userId,
                         spendCost = false,
                         fromPet = mcFromPet,
                         prefixTag = mcPrefix
@@ -1506,6 +1576,7 @@ object CombatEngine {
             casterNow: CombatantState,
             spell: SpellDef,
             targetIdx: Int,
+            targetAllyUid: String,
             spendCost: Boolean,
             fromPet: Boolean,
             prefixTag: String?
@@ -1518,12 +1589,24 @@ object CombatEngine {
             combatantByUid[slot.userId] = spentCaster
             val tag = if (prefixTag != null) "$prefixTag " else ""
 
-            when (spell.kind) {
-                SpellKind.HEAL, SpellKind.HOT -> {
-                    val targetSlot = allySlots.minByOrNull {
+            fun resolvePvpAllySlot(preferredUid: String, fallbackWounded: Boolean): CoopPlayerSlot {
+                val explicit = preferredUid.takeIf { it.isNotBlank() }?.let { uid ->
+                    allySlots.firstOrNull { it.userId == uid }
+                }
+                if (explicit != null) return explicit
+                if (fallbackWounded) {
+                    val wounded = allySlots.minByOrNull {
                         val c = combatantByUid[it.userId] ?: return@minByOrNull 1f
                         c.hp.toFloat() / c.maxHp.coerceAtLeast(1)
-                    } ?: slot
+                    }
+                    if (wounded != null) return wounded
+                }
+                return slot
+            }
+
+            when (spell.kind) {
+                SpellKind.HEAL, SpellKind.HOT -> {
+                    val targetSlot = resolvePvpAllySlot(targetAllyUid, fallbackWounded = targetAllyUid.isBlank())
                     val targetC = combatantByUid[targetSlot.userId] ?: spentCaster
                     val healMult = 1.0 + (spentCaster.effectiveDamageBonus(spell.school) / 200.0)
                     val healAmt = (spell.minPower * healMult).roundToInt().coerceAtLeast(spell.minPower)
@@ -1573,16 +1656,27 @@ object CombatEngine {
                         percent = spell.modifierPercent,
                         label = "+${spell.modifierPercent}% ${spell.targetSchool?.displayName ?: "All"}"
                     )
-                    if (spell.targetSchool == null && allySlots.size > 1) {
+                    val summary: String
+                    val targetSlotIdx: Int
+                    if (spell.targetSchool == null && allySlots.size > 1 && (targetAllyUid.isBlank() || targetAllyUid == slot.userId)) {
                         allySlots.forEach { ally ->
                             combatantByUid[ally.userId]?.let { c ->
                                 combatantByUid[ally.userId] = c.copy(blades = c.blades + blade)
                             }
                         }
+                        summary = "$tag${casterNow.name} empowered allies with ${spell.name} (+${spell.modifierPercent}%)."
+                        targetSlotIdx = slot.slotIndex
                     } else {
-                        combatantByUid[slot.userId] = spentCaster.copy(blades = spentCaster.blades + blade)
+                        val targetSlot = resolvePvpAllySlot(targetAllyUid, fallbackWounded = false)
+                        val targetC = combatantByUid[targetSlot.userId] ?: spentCaster
+                        combatantByUid[targetSlot.userId] = targetC.copy(blades = targetC.blades + blade)
+                        summary = if (targetSlot.userId == slot.userId) {
+                            "$tag${casterNow.name} cast ${spell.name} (+${spell.modifierPercent}%)."
+                        } else {
+                            "$tag${casterNow.name} cast ${spell.name} on ${targetC.name} (+${spell.modifierPercent}%)!"
+                        }
+                        targetSlotIdx = targetSlot.slotIndex
                     }
-                    val summary = "$tag${casterNow.name} cast ${spell.name} (+${spell.modifierPercent}%)."
                     logEntries.add(summary)
                     roundEvents.add(
                         CoopRoundEvent(
@@ -1591,7 +1685,7 @@ object CombatEngine {
                             casterUid = slot.userId,
                             casterName = casterNow.name,
                             casterSlot = slot.slotIndex,
-                            targetSlot = slot.slotIndex,
+                            targetSlot = targetSlotIdx,
                             school = spell.school.name,
                             spellId = spell.id,
                             spellName = spell.name,
@@ -1613,8 +1707,14 @@ object CombatEngine {
                         percent = spell.modifierPercent,
                         label = "-${spell.modifierPercent}% Shield"
                     )
-                    combatantByUid[slot.userId] = spentCaster.copy(shields = spentCaster.shields + shield)
-                    val summary = "$tag${casterNow.name} raised ${spell.name} (-${spell.modifierPercent}%)."
+                    val targetSlot = resolvePvpAllySlot(targetAllyUid, fallbackWounded = false)
+                    val targetC = combatantByUid[targetSlot.userId] ?: spentCaster
+                    combatantByUid[targetSlot.userId] = targetC.copy(shields = targetC.shields + shield)
+                    val summary = if (targetSlot.userId == slot.userId) {
+                        "$tag${casterNow.name} raised ${spell.name} (-${spell.modifierPercent}%)."
+                    } else {
+                        "$tag${casterNow.name} shielded ${targetC.name} with ${spell.name} (-${spell.modifierPercent}%)!"
+                    }
                     logEntries.add(summary)
                     roundEvents.add(
                         CoopRoundEvent(
@@ -1623,7 +1723,7 @@ object CombatEngine {
                             casterUid = slot.userId,
                             casterName = casterNow.name,
                             casterSlot = slot.slotIndex,
-                            targetSlot = slot.slotIndex,
+                            targetSlot = targetSlot.slotIndex,
                             school = spell.school.name,
                             spellId = spell.id,
                             spellName = spell.name,
@@ -1815,7 +1915,7 @@ object CombatEngine {
                 continue
             }
             val prefix = if (isWillCast) (if (fromPetWillCast) "[Pet Will-Cast]" else "[Gear Will-Cast]") else null
-            executePvpSpell(slot, casterNow, spell, action.targetEnemyIndex, isCast, fromPetWillCast, prefix)
+            executePvpSpell(slot, casterNow, spell, action.targetEnemyIndex, action.targetAllyUid, isCast, fromPetWillCast, prefix)
 
             if (teamAlive(1 - slot.teamIndex).isNotEmpty()) {
                 val mayCasts = SpellCatalog.mayCastsForEquipped(
@@ -1826,11 +1926,13 @@ object CombatEngine {
                 if (triggered != null && updatedSelf != null && updatedSelf.isAlive) {
                     val mcFromPet = triggered.gear.slot == GearSlot.PET
                     val mcPrefix = if (mcFromPet) "[Pet May-Cast: ${triggered.ability.label}]" else "[Gear May-Cast: ${triggered.ability.label}]"
+                    val mcSpell = SpellCatalog.getSpell(triggered.ability.spellId)
                     executePvpSpell(
                         slot = slot,
                         casterNow = updatedSelf,
-                        spell = SpellCatalog.getSpell(triggered.ability.spellId),
+                        spell = mcSpell,
                         targetIdx = action.targetEnemyIndex,
+                        targetAllyUid = if (mcSpell.kind == SpellKind.HEAL || mcSpell.kind == SpellKind.HOT) "" else slot.userId,
                         spendCost = false,
                         fromPet = mcFromPet,
                         prefixTag = mcPrefix
@@ -1929,9 +2031,30 @@ object CombatEngine {
         val leadEnemy = enemyCombatants.first()
         val isWin = terminalStatus == "victory"
         val scaleMult = 1.0 + (updatedEnemySlots.size - 1).coerceAtLeast(0) * 0.35
-        val droppedGear = if (isWin) rollGearDrop(enemyTemplate) else null
-        val droppedFurn = if (isWin) rollBonusDrop(enemyTemplate.furnitureDrops) else null
-        val droppedCastle = if (isWin) rollBonusDrop(enemyTemplate.castleDrops) else null
+        val xpEach = if (isWin) (enemyTemplate.xpReward * scaleMult).roundToInt().toLong() else 0L
+        val goldEach = if (isWin) (enemyTemplate.goldReward * scaleMult).roundToInt().toLong() else 0L
+        val perPlayerRewards: Map<String, CoopPlayerReward> = if (isWin) {
+            battle.participantIds.associateWith {
+                val tcRoll = if (battle.participantIds.size <= 1) {
+                    enemyTemplate.tcDropId
+                } else {
+                    when {
+                        enemyTemplate.tcDropId != null && Random.nextInt(100) < 65 -> enemyTemplate.tcDropId
+                        Random.nextInt(100) < 42 -> SpellCatalog.treasureCards.randomOrNull()?.id
+                        else -> null
+                    }
+                }
+                CoopPlayerReward(
+                    xpReward = xpEach,
+                    goldReward = goldEach,
+                    tcRewardId = tcRoll,
+                    gearDropId = rollGearDrop(enemyTemplate),
+                    furnitureDropId = rollBonusDrop(enemyTemplate.furnitureDrops),
+                    castleDropId = rollBonusDrop(enemyTemplate.castleDrops)
+                )
+            }
+        } else emptyMap()
+        val hostReward = perPlayerRewards[battle.hostId] ?: perPlayerRewards.values.firstOrNull()
         val mergedLog = (logEntries.asReversed() + battle.combatLog).take(16)
 
         return buildMap {
@@ -1958,12 +2081,15 @@ object CombatEngine {
             put("combatLog", mergedLog)
             put("lastRoundSeq", battle.lastRoundSeq + 1L)
             put("lastRoundEvents", roundEvents.take(12).map { it.toMap() })
-            put("xpReward", if (isWin) (enemyTemplate.xpReward * scaleMult).roundToInt().toLong() else 0L)
-            put("goldReward", if (isWin) (enemyTemplate.goldReward * scaleMult).roundToInt().toLong() else 0L)
-            if (isWin && enemyTemplate.tcDropId != null) put("tcRewardId", enemyTemplate.tcDropId)
-            if (droppedGear != null) put("gearDropId", droppedGear)
-            if (droppedFurn != null) put("furnitureDropId", droppedFurn)
-            if (droppedCastle != null) put("castleDropId", droppedCastle)
+            put("xpReward", xpEach)
+            put("goldReward", goldEach)
+            if (hostReward?.tcRewardId != null) put("tcRewardId", hostReward.tcRewardId)
+            if (hostReward?.gearDropId != null) put("gearDropId", hostReward.gearDropId)
+            if (hostReward?.furnitureDropId != null) put("furnitureDropId", hostReward.furnitureDropId)
+            if (hostReward?.castleDropId != null) put("castleDropId", hostReward.castleDropId)
+            if (perPlayerRewards.isNotEmpty()) {
+                put("playerRewards", perPlayerRewards.mapValues { it.value.toMap() })
+            }
         }
     }
 

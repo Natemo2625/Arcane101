@@ -105,7 +105,8 @@ fun DuelCombatScreen(
     worldState: WorldGameState,
     onSelectCard: (Int) -> Unit,
     onTargetEnemy: (Int) -> Unit,
-    onUseWillCast: (String, Int) -> Unit = { _, _ -> },
+    onTargetAlly: (String) -> Unit = {},
+    onUseWillCast: (String, Int?, String?) -> Unit = { _, _, _ -> },
     onToggleDiscard: () -> Unit,
     onDrawTreasureCard: () -> Unit,
     onPassTurn: () -> Unit,
@@ -126,6 +127,17 @@ fun DuelCombatScreen(
     var nameplates by remember { mutableStateOf<List<ProjectedNameplate>>(emptyList()) }
     val latestFx = duel.lastFx
     val topLog = duel.combatLog.firstOrNull()
+
+    val selectedCard = duel.selectedHandIndex?.let { duel.hand.getOrNull(it) }
+    val selectedWillCast = selectedWillCastId?.let { wcId -> duel.willCastSlots.firstOrNull { it.id == wcId } }
+    val activeSelectionKind: SpellKind? = when {
+        duel.phase != DuelPhase.PLANNING || duel.discardMode -> null
+        selectedCard != null -> selectedCard.kind
+        selectedWillCast != null -> selectedWillCast.spell.kind
+        else -> null
+    }
+    val selectingSupport = activeSelectionKind?.isFriendlySupport == true
+    val selectingOffensive = activeSelectionKind?.isOffensiveOrDebuff == true
 
     LaunchedEffect(duel.selectedHandIndex, duel.phase) {
         if (duel.selectedHandIndex != null || duel.phase != DuelPhase.PLANNING) {
@@ -279,7 +291,7 @@ fun DuelCombatScreen(
                     itemsIndexed(duel.enemies) { idx, enemy ->
                         val targetHighlight = enemy.isAlive &&
                             duel.phase == DuelPhase.PLANNING &&
-                            (duel.selectedHandIndex != null || selectedWillCastId != null)
+                            selectingOffensive
                         val isEnemyFlashing = enemyTargetImpact && latestFx != null && latestFx.fromPlayer && !latestFx.isHeal &&
                             (latestFx.spellKind == SpellKind.AOE_DAMAGE || idx == latestFx.targetSlot)
                         CombatantPlate(
@@ -288,12 +300,12 @@ fun DuelCombatScreen(
                             isHitFlashing = isEnemyFlashing,
                             compact = true,
                             onClick = {
-                                if (targetHighlight) {
+                                if (duel.phase == DuelPhase.PLANNING && enemy.isAlive) {
                                     val wcId = selectedWillCastId
                                     if (wcId != null) {
-                                        selectedWillCastId = null
-                                        onUseWillCast(wcId, idx)
-                                    } else {
+                                        if (!selectingSupport) selectedWillCastId = null
+                                        onUseWillCast(wcId, idx, null)
+                                    } else if (duel.selectedHandIndex != null) {
                                         onTargetEnemy(idx)
                                     }
                                 }
@@ -413,17 +425,33 @@ fun DuelCombatScreen(
                         val isMe = tm.userId == duel.player.id
                         val isHit = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal &&
                             (latestFx.spellKind == SpellKind.AOE_DAMAGE || tm.slotIndex == latestFx.targetSlot)
+                        val isAllyTargetHighlight = duel.phase == DuelPhase.PLANNING && tm.combatant.isAlive && selectingSupport
                         val borderColor = when {
                             isHit -> HealthCrimson
+                            isAllyTargetHighlight -> LifeEmerald
                             tm.hasSubmittedAction -> LifeEmerald
                             isMe -> AstralGold
                             else -> tm.combatant.school.accentColor.copy(alpha = 0.7f)
                         }
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isHit) HealthCrimson.copy(alpha = 0.30f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                            border = BorderStroke(if (isMe || isHit) 1.5.dp else 1.dp, borderColor),
-                            modifier = Modifier.testTag("party_member_chip_${tm.slotIndex}")
+                            color = when {
+                                isHit -> HealthCrimson.copy(alpha = 0.30f)
+                                isAllyTargetHighlight -> LifeEmerald.copy(alpha = 0.22f)
+                                else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+                            },
+                            border = BorderStroke(if (isMe || isHit || isAllyTargetHighlight) 2.dp else 1.dp, borderColor),
+                            modifier = Modifier
+                                .clickable(enabled = duel.phase == DuelPhase.PLANNING && tm.combatant.isAlive) {
+                                    val wcId = selectedWillCastId
+                                    if (wcId != null) {
+                                        if (selectingSupport) selectedWillCastId = null
+                                        onUseWillCast(wcId, null, tm.userId)
+                                    } else if (duel.selectedHandIndex != null) {
+                                        onTargetAlly(tm.userId)
+                                    }
+                                }
+                                .testTag("party_member_chip_${tm.slotIndex}")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -525,11 +553,19 @@ fun DuelCombatScreen(
                         duel.discardMode -> "Discard Mode: Tap any card to discard it."
                         selectedWillCastId != null -> {
                             val wc = duel.willCastSlots.firstOrNull { it.id == selectedWillCastId }
-                            "Will-Cast ${wc?.label ?: "Ability"}: Tap an Enemy target or tap badge again!"
+                            if (wc?.spell?.kind?.isFriendlySupport == true) {
+                                "Will-Cast ${wc.label}: Tap yourself or a Teammate (or tap badge again for self)!"
+                            } else {
+                                "Will-Cast ${wc?.label ?: "Ability"}: Tap an Enemy target or tap badge again!"
+                            }
                         }
                         else -> {
                             val card = duel.hand.getOrNull(selectedIdx!!)
-                            "Selected ${card?.name}. Tap card again or tap Enemy to cast!"
+                            if (card?.kind?.isFriendlySupport == true) {
+                                "Selected ${card.name}. Tap yourself or a Teammate to cast (or tap card again)!"
+                            } else {
+                                "Selected ${card?.name}. Tap an Enemy to attack (or tap card again)!"
+                            }
                         }
                     }
                     Surface(
@@ -564,12 +600,20 @@ fun DuelCombatScreen(
                                 enabled = wcSlot.isReady,
                                 onClick = {
                                     val livingIndices = duel.enemies.mapIndexedNotNull { eIdx, e -> if (e.isAlive) eIdx else null }
+                                    val livingAllies = duel.teammates.filter { it.combatant.isAlive }
+                                    val isSupport = wcSlot.spell.kind.isFriendlySupport
                                     val isTargetedAttack = wcSlot.spell.kind in listOf(
                                         SpellKind.DAMAGE, SpellKind.DOT, SpellKind.DRAIN, SpellKind.TRAP, SpellKind.WEAKNESS
                                     )
-                                    if (!isTargetedAttack || livingIndices.size <= 1 || selectedWillCastId == wcSlot.id) {
+                                    val needsTargetChoice = (isSupport && livingAllies.size > 1) ||
+                                        (isTargetedAttack && livingIndices.size > 1)
+                                    if (!needsTargetChoice || selectedWillCastId == wcSlot.id) {
                                         selectedWillCastId = null
-                                        onUseWillCast(wcSlot.id, livingIndices.firstOrNull() ?: 0)
+                                        if (isSupport) {
+                                            onUseWillCast(wcSlot.id, null, duel.player.id)
+                                        } else {
+                                            onUseWillCast(wcSlot.id, livingIndices.firstOrNull() ?: 0, null)
+                                        }
                                     } else {
                                         selectedWillCastId = wcSlot.id
                                     }
@@ -591,17 +635,16 @@ fun DuelCombatScreen(
                     ) {
                         CombatantPlate(
                             combatant = duel.player,
-                            isTargetedHighlight = false,
+                            isTargetedHighlight = duel.phase == DuelPhase.PLANNING && duel.player.isAlive && selectingSupport,
                             isHitFlashing = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal,
                             onClick = {
                                 if (duel.phase == DuelPhase.PLANNING) {
-                                    val firstLiving = duel.enemies.indexOfFirst { it.isAlive }.takeIf { it >= 0 } ?: 0
                                     val wcId = selectedWillCastId
                                     if (wcId != null) {
-                                        selectedWillCastId = null
-                                        onUseWillCast(wcId, firstLiving)
+                                        if (selectingSupport) selectedWillCastId = null
+                                        onUseWillCast(wcId, null, duel.player.id)
                                     } else if (duel.selectedHandIndex != null) {
-                                        onTargetEnemy(firstLiving)
+                                        onTargetAlly(duel.player.id)
                                     }
                                 }
                             },

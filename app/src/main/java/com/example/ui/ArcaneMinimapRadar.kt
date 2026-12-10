@@ -183,6 +183,13 @@ fun ArcaneMiniRadar(
                     drawCircle(color = Color.White.copy(alpha = 0.75f), radius = 1.4f, center = nPos)
                 }
 
+                // Nearby Online Players (Bright Cyan + White halo)
+                for (rp in worldState.remotePlayers) {
+                    val rPos = projectOffset(rp.renderX, rp.renderZ)
+                    drawCircle(color = ManaCyan, radius = 4.2f, center = rPos)
+                    drawCircle(color = Color.White, radius = 1.8f, center = rPos)
+                }
+
                 // Quest beacon (Glowing Gold target reticle)
                 if (questActive) {
                     val qPos = projectOffset(questX, questZ)

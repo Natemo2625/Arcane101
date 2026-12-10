@@ -1242,18 +1242,20 @@ test("Castle 4v4 PvP (/duel_battles): mode='pvp', maxPlayers=8 alternating Team 
     })
   );
 
-  // Joiners 1..7 alternate sides (1->Team1, 2->Team0, 3->Team1, ..., 7->Team1; 8th closes joinable)
+  // Joiners 1..7 alternate sides (1->Team1, 2->Team0, 3->Team1, ..., 7->Team1; 8th closes joinable) and each resets roundStartedAt
   const currentIds = [uids[0]];
   for (let i = 1; i < 8; i++) {
     currentIds.push(uids[i]);
     const teamIdx = i % 2; // 0, 1, 0, 1, 0, 1, 0, 1 (4 per side)
+    const joinTs = new Date(Date.now() - (1500 - i * 100));
     await assertSucceeds(
       dbs[i].collection("duel_battles").doc("pvp_battle_1").update({
         participantIds: [...currentIds],
         [`players.${uids[i]}`]: pvpSlot(uids[i], i, teamIdx),
         joinable: currentIds.length < 8,
         combatLog: [`Duelist${i + 1} joined Team ${teamIdx === 0 ? "Alpha" : "Omega"}!`],
-        updatedAt: new Date(Date.now() - (1500 - i * 100)),
+        roundStartedAt: joinTs,
+        updatedAt: joinTs,
       })
     );
   }
@@ -1267,7 +1269,7 @@ test("Castle 4v4 PvP (/duel_battles): mode='pvp', maxPlayers=8 alternating Team 
     })
   );
 
-  // Host resolves PvP victory for Team 0 (Team Alpha)
+  // Host resolves PvP victory for Team 0 (Team Alpha) with per-player playerRewards
   await assertSucceeds(
     dbs[0].collection("duel_battles").doc("pvp_battle_1").update({
       status: "victory",
@@ -1279,6 +1281,10 @@ test("Castle 4v4 PvP (/duel_battles): mode='pvp', maxPlayers=8 alternating Team 
       lastRoundEvents: [{ fromPlayer: true, casterUid: uids[0], casterSlot: 0, targetSlot: 1, casterName: "Duelist1", spellName: "Fire Cat", amount: 800 }],
       xpReward: 140,
       goldReward: 120,
+      playerRewards: {
+        [uids[0]]: { xpReward: 140, goldReward: 120, gearDropId: "hat_archmage" },
+        [uids[2]]: { xpReward: 140, goldReward: 120, furnitureDropId: "furn_crystal_orb" },
+      },
       updatedAt: new Date(Date.now() - 200),
     })
   );
@@ -1291,6 +1297,62 @@ test("Castle 4v4 PvP (/duel_battles): mode='pvp', maxPlayers=8 alternating Team 
     })
   );
 });
+
+test("PublicWizard (/public_wizards): 3D world presence coordinates, gear visuals & out-of-bounds guard", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("public_wizards").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      wizardName: "Vespera",
+      school: "FIRE",
+      level: 5,
+      wins: 3,
+      statusText: "Exploring Starfall Plaza",
+      currentZone: "Starfall Plaza",
+      lookingForSocial: true,
+      featuredTcCount: 2,
+      posX: 4.5,
+      posZ: -2.25,
+      posYaw: 90.0,
+      walkSpeed: 1.0,
+      equippedHatId: "hat_emberforge",
+      equippedRobeId: "robe_sunfire",
+      equippedWandId: "wand_skyiron",
+      equippedPetId: "pet_phoenix",
+      skinToneIndex: 2,
+      hairStyleIndex: 1,
+      hairColorIndex: 3,
+      hatStyleIndex: 1,
+      robeTrimColorIndex: 2,
+      estateOwnerId: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Live movement presence update succeeds
+  await assertSucceeds(
+    aliceDb.collection("public_wizards").doc(ALICE_UID).update({
+      posX: -6.2,
+      posZ: 8.4,
+      posYaw: -145.0,
+      walkSpeed: 0.0,
+      currentZone: "Emberforge Bastion",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Out-of-bounds coordinates fail validation
+  await assertFails(
+    aliceDb.collection("public_wizards").doc(ALICE_UID).update({
+      posX: 999.0,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+});
+
 
 
 

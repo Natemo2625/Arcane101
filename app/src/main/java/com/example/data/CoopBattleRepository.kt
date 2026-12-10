@@ -225,9 +225,7 @@ class CoopBattleRepository(
                     put("enemies", nextEnemies.map { it.toMap() })
                     put("joinable", nextJoinable)
                     put("combatLog", nextLog)
-                    if (battle.participantIds.size == 1) {
-                        put("roundStartedAt", FieldValue.serverTimestamp())
-                    }
+                    put("roundStartedAt", FieldValue.serverTimestamp())
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
                 tx.update(ref, updateFields)
@@ -253,7 +251,8 @@ class CoopBattleRepository(
         type: String,
         spellId: String,
         targetEnemyIndex: Int,
-        willCastId: String = ""
+        willCastId: String = "",
+        targetAllyUid: String = ""
     ): Result<Unit> {
         val path = "duel_battles/$battleId"
         return try {
@@ -263,7 +262,8 @@ class CoopBattleRepository(
                 type = type,
                 spellId = spellId,
                 targetEnemyIndex = targetEnemyIndex,
-                willCastId = willCastId
+                willCastId = willCastId,
+                targetAllyUid = targetAllyUid
             )
             battleRef(battleId).update(
                 mapOf(

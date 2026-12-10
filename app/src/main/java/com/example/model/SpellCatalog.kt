@@ -10,7 +10,13 @@ enum class SpellKind {
     BLADE,
     TRAP,
     SHIELD,
-    WEAKNESS
+    WEAKNESS;
+
+    val isFriendlySupport: Boolean
+        get() = this == HEAL || this == HOT || this == BLADE || this == SHIELD
+
+    val isOffensiveOrDebuff: Boolean
+        get() = !isFriendlySupport
 }
 
 data class SpellDef(

@@ -23,6 +23,7 @@ import com.example.model.FurnitureItem
 import com.example.model.GearItem
 import com.example.model.GearSlot
 import com.example.model.MagicSchool
+import com.example.model.PublicWizard
 import com.example.model.QuestDef
 import com.example.model.SpiralZone
 import com.example.model.SpellCatalog
@@ -34,11 +35,14 @@ import com.example.model.WizardSave
 import com.example.model.WorldData
 import com.example.world3d.DuelAvatarRenderInfo
 import com.example.world3d.DuelEnemyRenderInfo
+import com.example.world3d.RemoteWorldPlayer
 import com.example.world3d.WorldActionAnim
+import com.example.world3d.WorldCollision
 import com.example.world3d.WorldGameState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlin.math.hypot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -110,6 +114,8 @@ class WizardViewModel(
     private var turnTimeoutJob: Job? = null
     private var activeTimerBattleId: String? = null
     private var activeTimerRound: Long = -1L
+    private var activeTimerParticipantCount: Int = 0
+    private var activeTimerStartedAtMs: Long = 0L
     private var timedOutForcedRound: Long = -1L
     private var coopResolvingRound: Long = -1L
     private var coopSyncEnabled: Boolean = false
@@ -117,6 +123,10 @@ class WizardViewModel(
     private var lastResolvedHostRound: Long = 0L
     private var pendingLocalCastIndex: Int? = null
     private var latestCoopBattle: CoopDuelBattle? = null
+    private var lastPresenceSyncMs: Long = 0L
+    private var lastSyncedZoneName: String = ""
+    private var lastSyncedMoving: Boolean = false
+    private var latestPublicWizards: List<PublicWizard> = emptyList()
 
     private fun <T> Flow<T>.withPermissionRetry(): Flow<T> = this.retryWhen { error, attempt ->
         val firestoreError = generateSequence(error) { it.cause }
@@ -395,6 +405,7 @@ class WizardViewModel(
         _selectedWizardId.value = wizard.id
         _isCreatingWizard.value = false
         _isInWizardSelect.value = false
+        worldState.visitingEstateOwnerId = ""
         worldState.teleportToZone(SpiralZone.WIZARD_COMMONS, 0f, 3.8f)
         val settings = (accountSettingsState.value as? UiState.Success)?.data
         if (settings?.tutorialCompleted != true && !tutorialDismissedThisSession) {
@@ -402,7 +413,9 @@ class WizardViewModel(
         }
         viewModelScope.launch {
             repository.selectActiveWizard(currentUserId, wizard)
+            syncWorldPresence(force = true)
         }
+        syncRemoteWorldPlayers(latestPublicWizards)
     }
 
     fun enterWizardSelect() {
@@ -443,6 +456,7 @@ class WizardViewModel(
                 _selectedWizardId.value = slotId
                 _isCreatingWizard.value = false
                 _isInWizardSelect.value = false
+                worldState.visitingEstateOwnerId = ""
                 worldState.teleportToZone(SpiralZone.WIZARD_COMMONS, 0f, 3.8f)
                 if (shouldStartTutorial) {
                     tutorialDismissedThisSession = false
@@ -450,6 +464,8 @@ class WizardViewModel(
                 } else {
                     _showTutorial.value = false
                 }
+                syncWorldPresence(force = true)
+                syncRemoteWorldPlayers(latestPublicWizards)
                 _bannerMessage.value = "Created Wizard $name (${school.displayName})!"
             }.onFailure { err ->
                 _bannerMessage.value = err.localizedMessage ?: "Could not create wizard."
@@ -599,6 +615,7 @@ class WizardViewModel(
             _isBusy.value = false
             res.onSuccess {
                 worldState.playerAppearance = appearance
+                syncWorldPresence(force = true)
                 _bannerMessage.value = "Wizard appearance updated!"
             }.onFailure { err ->
                 _bannerMessage.value = err.localizedMessage ?: "Failed to update appearance."
@@ -621,14 +638,122 @@ class WizardViewModel(
         }
     }
 
-    fun onZoneChanged(zone: SpiralZone) {
+    fun onZoneChanged(zone: SpiralZone, enteringOwnEstate: Boolean = true) {
+        if (!zone.isPrivateEstate || enteringOwnEstate) {
+            worldState.visitingEstateOwnerId = ""
+        }
+        syncRemoteWorldPlayers(latestPublicWizards)
+        syncWorldPresence(force = true)
+    }
+
+    fun syncWorldPresence(force: Boolean = false) {
+        if (_isInWizardSelect.value || _isCreatingWizard.value) return
+        val save = (wizardState.value as? UiState.Success)?.data ?: return
+        val zoneNow = worldState.zone
+        val isMoving = hypot(worldState.moveInputX, worldState.moveInputY) > 0.08f || worldState.walkSpeedNorm > 0.1f
+        val nowMs = System.currentTimeMillis()
+        val stoppedMoving = lastSyncedMoving && !isMoving
+        val zoneChanged = lastSyncedZoneName != zoneNow.displayName
+        if (!force && !stoppedMoving && !zoneChanged) {
+            if (!isMoving && (nowMs - lastPresenceSyncMs) < 3_000L) return
+            if (isMoving && (nowMs - lastPresenceSyncMs) < 250L) return
+        }
+        lastPresenceSyncMs = nowMs
+        lastSyncedZoneName = zoneNow.displayName
+        lastSyncedMoving = isMoving
+
+        val estateOwner = if (zoneNow.isPrivateEstate) {
+            worldState.visitingEstateOwnerId.ifBlank { currentUserId }
+        } else {
+            ""
+        }
         viewModelScope.launch {
-            repository.updatePublicStatus(
-                currentUserId,
-                statusText = "Exploring ${zone.displayName}",
-                currentZone = zone.displayName
+            repository.updatePublicPresence(
+                userId = currentUserId,
+                wizard = save,
+                currentZone = zoneNow.displayName,
+                estateOwnerId = estateOwner,
+                posX = worldState.playerX,
+                posZ = worldState.playerZ,
+                posYaw = worldState.playerYaw,
+                walkSpeed = if (isMoving) 1f else 0f
             )
         }
+    }
+
+    fun syncRemoteWorldPlayers(publicWizards: List<PublicWizard>) {
+        latestPublicWizards = publicWizards
+        val nowMs = System.currentTimeMillis()
+        val zoneNow = worldState.zone
+        val myEstateContext = worldState.visitingEstateOwnerId.ifBlank { currentUserId }
+
+        val mapped = publicWizards
+            .asSequence()
+            .filter { it.userId != currentUserId }
+            .filter { it.currentZone == zoneNow.displayName }
+            .filter {
+                val upd = it.updatedAt?.toDate()?.time
+                upd == null || (nowMs - upd) <= 180_000L
+            }
+            .filter {
+                if (!zoneNow.isPrivateEstate) true
+                else it.estateOwnerId.ifBlank { it.userId } == myEstateContext
+            }
+            .map { w ->
+                RemoteWorldPlayer(
+                    userId = w.userId,
+                    wizardName = w.wizardName.ifBlank { "Wizard" },
+                    school = w.magicSchool,
+                    level = w.level.toInt().coerceAtLeast(1),
+                    currentZone = w.currentZone,
+                    estateOwnerId = w.estateOwnerId,
+                    targetX = w.posX.toFloat(),
+                    targetZ = w.posZ.toFloat(),
+                    targetYaw = w.posYaw.toFloat(),
+                    targetWalkSpeed = w.walkSpeed.toFloat().coerceIn(0f, 1.5f),
+                    appearance = w.appearance,
+                    equippedHatId = w.equippedHatId.ifBlank { "hat_apprentice" },
+                    equippedRobeId = w.equippedRobeId.ifBlank { "robe_apprentice" },
+                    equippedWandId = w.equippedWandId.ifBlank { "wand_ember" },
+                    equippedPetId = w.equippedPetId.ifBlank { "pet_imp" }
+                )
+            }
+            .toList()
+        worldState.updateRemotePlayers(mapped)
+    }
+
+    fun teleportToFriend(friend: PublicWizard) {
+        if ((wizardState.value as? UiState.Success)?.data == null) return
+        if (_activeDuel.value != null) {
+            _bannerMessage.value = "Finish or flee your current duel before teleporting to a friend!"
+            return
+        }
+        val targetZone = SpiralZone.entries.firstOrNull { it.displayName == friend.currentZone }
+            ?: SpiralZone.WIZARD_COMMONS
+        val targetEstateOwner = if (targetZone.isPrivateEstate) {
+            friend.estateOwnerId.ifBlank { friend.userId }
+        } else {
+            ""
+        }
+        worldState.visitingEstateOwnerId = targetEstateOwner
+        val content = WorldData.getZoneContent(targetZone)
+        val existingPlayers = latestPublicWizards
+            .filter { it.userId != currentUserId && it.currentZone == targetZone.displayName }
+            .filter { !targetZone.isPrivateEstate || it.estateOwnerId.ifBlank { it.userId } == targetEstateOwner }
+            .map { it.posX.toFloat() to it.posZ.toFloat() }
+        val (safeX, safeZ) = WorldCollision.findNonStackingSpotNear(
+            zone = targetZone,
+            content = content,
+            placedFurnitureIds = if (targetZone.isPrivateEstate) worldState.placedFurnitureIds else emptyList(),
+            targetX = friend.posX.toFloat(),
+            targetZ = friend.posZ.toFloat(),
+            existingPlayers = existingPlayers
+        )
+        worldState.teleportToZone(targetZone, safeX, safeZ)
+        worldState.triggerWorldAction(WorldActionAnim.CHANNEL_PORTAL, 0.9f)
+        syncRemoteWorldPlayers(latestPublicWizards)
+        syncWorldPresence(force = true)
+        _bannerMessage.value = "Teleported to ${friend.wizardName} in ${targetZone.displayName}!"
     }
 
     // === COMBAT (1-4 PLAYER CO-OP + POST-ANIMATION VICTORY/DEFEAT) ===
@@ -962,6 +1087,8 @@ class WizardViewModel(
         turnTimeoutJob = null
         activeTimerBattleId = null
         activeTimerRound = -1L
+        activeTimerParticipantCount = 0
+        activeTimerStartedAtMs = 0L
         timedOutForcedRound = -1L
         coopResolvingRound = -1L
         coopSyncEnabled = false
@@ -1157,16 +1284,31 @@ class WizardViewModel(
         coopTurnTimerJob = null
         activeTimerBattleId = null
         activeTimerRound = -1L
+        activeTimerParticipantCount = 0
+        activeTimerStartedAtMs = 0L
         val cur = _activeDuel.value
         if (cur != null && cur.turnSecondsRemaining != null) {
             _activeDuel.value = cur.copy(turnSecondsRemaining = null)
         }
     }
 
+    private fun computeSyncedTurnSeconds(
+        battle: CoopDuelBattle?,
+        resetToFullIfSkewed: Boolean
+    ): Int {
+        val startedMs = battle?.roundStartedAt?.toDate()?.time ?: return 30
+        val elapsedSec = ((System.currentTimeMillis() - startedMs) / 1000L).toInt()
+        if (elapsedSec !in 0..29) {
+            return if (resetToFullIfSkewed || elapsedSec < 0) 30 else 1
+        }
+        return (30 - elapsedSec).coerceIn(1, 30)
+    }
+
     private fun syncActiveTurnTimer() {
         val curDuel = _activeDuel.value
         val curRound = curDuel?.round?.toLong() ?: -1L
         if (curDuel == null ||
+            curDuel.isTrainingDummy ||
             curDuel.phase == DuelPhase.ANIMATING ||
             curRound == timedOutForcedRound ||
             (curDuel.phase != DuelPhase.PLANNING && curDuel.phase != DuelPhase.WAITING_TEAMMATES)
@@ -1176,29 +1318,54 @@ class WizardViewModel(
         }
 
         val timerKey = curDuel.battleId ?: "local"
+        val liveBattle = latestCoopBattle?.takeIf {
+            it.id == curDuel.battleId && it.status == "active" && it.round == curRound
+        }
+        val participantCount = liveBattle?.participantIds?.size
+            ?: (curDuel.teammates.size + curDuel.opposingWizards.size).coerceAtLeast(1)
+        val startedAtMs = liveBattle?.roundStartedAt?.toDate()?.time ?: 0L
+
         if (activeTimerBattleId == timerKey &&
             activeTimerRound == curRound &&
+            activeTimerParticipantCount == participantCount &&
+            activeTimerStartedAtMs == startedAtMs &&
             coopTurnTimerJob?.isActive == true
         ) {
             return
         }
 
+        val joinedOrReset = (activeTimerBattleId == timerKey && activeTimerRound == curRound) &&
+            (participantCount != activeTimerParticipantCount || startedAtMs != activeTimerStartedAtMs)
+
         coopTurnTimerJob?.cancel()
         activeTimerBattleId = timerKey
         activeTimerRound = curRound
+        activeTimerParticipantCount = participantCount
+        activeTimerStartedAtMs = startedAtMs
 
-        val initialRemaining = curDuel.turnSecondsRemaining?.coerceIn(1, 30) ?: 30
+        val initialRemaining = if (liveBattle != null) {
+            computeSyncedTurnSeconds(liveBattle, resetToFullIfSkewed = joinedOrReset)
+        } else {
+            curDuel.turnSecondsRemaining?.coerceIn(1, 30) ?: 30
+        }
+
         coopTurnTimerJob = viewModelScope.launch {
             var remaining = initialRemaining
             while (remaining > 0) {
                 val d = _activeDuel.value ?: return@launch
                 val keyNow = d.battleId ?: "local"
+                val latestB = latestCoopBattle?.takeIf { it.id == d.battleId && it.status == "active" && it.round == curRound }
+                val latestParticipants = latestB?.participantIds?.size
+                    ?: (d.teammates.size + d.opposingWizards.size).coerceAtLeast(1)
+                val latestStartedMs = latestB?.roundStartedAt?.toDate()?.time ?: 0L
                 if (keyNow != timerKey ||
                     d.round.toLong() != curRound ||
+                    latestParticipants != participantCount ||
+                    latestStartedMs != startedAtMs ||
                     timedOutForcedRound == curRound ||
                     (d.phase != DuelPhase.PLANNING && d.phase != DuelPhase.WAITING_TEAMMATES)
                 ) {
-                    if (d.turnSecondsRemaining != null) {
+                    if (d.phase != DuelPhase.PLANNING && d.phase != DuelPhase.WAITING_TEAMMATES && d.turnSecondsRemaining != null) {
                         _activeDuel.value = d.copy(turnSecondsRemaining = null)
                     }
                     return@launch
@@ -1214,26 +1381,38 @@ class WizardViewModel(
             coopTurnTimerJob = null
             activeTimerBattleId = null
             activeTimerRound = -1L
+            activeTimerParticipantCount = 0
+            activeTimerStartedAtMs = 0L
 
             val d = _activeDuel.value ?: return@launch
             val keyNow = d.battleId ?: "local"
+            val latestB = latestCoopBattle?.takeIf { it.id == d.battleId && it.status == "active" && it.round == curRound }
+            val latestParticipants = latestB?.participantIds?.size
+                ?: (d.teammates.size + d.opposingWizards.size).coerceAtLeast(1)
+            val latestStartedMs = latestB?.roundStartedAt?.toDate()?.time ?: 0L
             if (keyNow != timerKey || d.round.toLong() != curRound) return@launch
+            if (latestParticipants != participantCount || latestStartedMs != startedAtMs) {
+                syncActiveTurnTimer()
+                return@launch
+            }
             if (d.phase != DuelPhase.PLANNING && d.phase != DuelPhase.WAITING_TEAMMATES) return@launch
 
             turnTimeoutJob?.cancel()
             turnTimeoutJob = viewModelScope.launch {
-                handleActiveTurnTimeout(d.battleId, curRound)
+                handleActiveTurnTimeout(d.battleId, curRound, participantCount, startedAtMs)
             }
         }
     }
 
-    private suspend fun handleActiveTurnTimeout(battleId: String?, targetRound: Long) {
+    private suspend fun handleActiveTurnTimeout(
+        battleId: String?,
+        targetRound: Long,
+        expectedParticipantCount: Int,
+        expectedStartedAtMs: Long
+    ) {
         val currentDuel = _activeDuel.value ?: return
         if (currentDuel.round.toLong() != targetRound) return
         if (currentDuel.phase != DuelPhase.PLANNING && currentDuel.phase != DuelPhase.WAITING_TEAMMATES) return
-
-        timedOutForcedRound = targetRound
-        pendingLocalCastIndex = null
 
         val remoteBattle = latestCoopBattle?.takeIf {
             coopSyncEnabled &&
@@ -1242,6 +1421,16 @@ class WizardViewModel(
                 it.status == "active" &&
                 it.round == targetRound
         }
+        if (remoteBattle != null) {
+            val nowStartedMs = remoteBattle.roundStartedAt?.toDate()?.time ?: 0L
+            if (remoteBattle.participantIds.size != expectedParticipantCount || nowStartedMs != expectedStartedAtMs) {
+                syncActiveTurnTimer()
+                return
+            }
+        }
+
+        timedOutForcedRound = targetRound
+        pendingLocalCastIndex = null
 
         if (remoteBattle == null) {
             executeLocalSoloTurn(
@@ -1282,6 +1471,13 @@ class WizardViewModel(
         repeat(3) { attempt ->
             val latest = latestCoopBattle?.takeIf { it.id == remoteBattle.id } ?: remoteBattle
             if (latest.status != "active" || latest.round != targetRound) {
+                return
+            }
+            val latestStarted = latest.roundStartedAt?.toDate()?.time ?: 0L
+            if (latest.participantIds.size != expectedParticipantCount || latestStarted != expectedStartedAtMs) {
+                timedOutForcedRound = -1L
+                syncActivePlanningStateFromBattle(latest)
+                syncActiveTurnTimer()
                 return
             }
             // Ensure our own forced pass is reflected in pendingActions immediately during resolution
@@ -1378,6 +1574,10 @@ class WizardViewModel(
         val timeoutLockedThisRound = battle.round == timedOutForcedRound && current.phase == DuelPhase.ANIMATING
         val nextPhase = if (timeoutLockedThisRound) DuelPhase.ANIMATING else computeCoopPhase(battle, current.phase)
         val roundChanged = battle.round.toInt() != current.round
+        val prevParticipants = (current.teammates.size + current.opposingWizards.size).coerceAtLeast(1)
+        val participantsChanged = battle.participantIds.size != prevParticipants
+        val startedAtMs = battle.roundStartedAt?.toDate()?.time ?: 0L
+        val timerReset = roundChanged || participantsChanged || (startedAtMs != activeTimerStartedAtMs && startedAtMs > 0L)
 
         _activeDuel.value = current.copy(
             hostId = battle.hostId,
@@ -1399,8 +1599,8 @@ class WizardViewModel(
             },
             turnSecondsRemaining = when {
                 nextPhase != DuelPhase.PLANNING && nextPhase != DuelPhase.WAITING_TEAMMATES -> null
-                roundChanged -> 30
-                else -> current.turnSecondsRemaining ?: 30
+                timerReset -> computeSyncedTurnSeconds(battle, resetToFullIfSkewed = true)
+                else -> current.turnSecondsRemaining ?: computeSyncedTurnSeconds(battle, resetToFullIfSkewed = false)
             }
         )
     }
@@ -1559,6 +1759,8 @@ class WizardViewModel(
                     coopAnimationJob = null
                     val pvpLost = latest.isPvp && latest.winningTeam >= 0 && latest.winningTeam != latestTeam
                     val resolvedPhase = if (pvpLost) DuelPhase.DEFEAT else DuelPhase.VICTORY
+                    val myReward = latest.playerRewards[currentUserId]
+                    val hasIndividualRewards = latest.playerRewards.containsKey(currentUserId)
                     val victoryState = current.copy(
                         hostId = latest.hostId,
                         round = latest.round.toInt(),
@@ -1570,12 +1772,12 @@ class WizardViewModel(
                         myTeamIndex = latestTeam,
                         winningTeam = latest.winningTeam,
                         combatLog = latest.combatLog.ifEmpty { current.combatLog },
-                        xpReward = if (pvpLost) 0 else latest.xpReward.toInt(),
-                        goldReward = if (pvpLost) 0 else latest.goldReward.toInt(),
-                        tcRewardId = latest.tcRewardId,
-                        gearDropId = latest.gearDropId,
-                        furnitureDropId = latest.furnitureDropId,
-                        castleDropId = latest.castleDropId,
+                        xpReward = if (pvpLost) 0 else (myReward?.xpReward?.toInt() ?: latest.xpReward.toInt()),
+                        goldReward = if (pvpLost) 0 else (myReward?.goldReward?.toInt() ?: latest.goldReward.toInt()),
+                        tcRewardId = if (pvpLost) null else if (hasIndividualRewards) myReward?.tcRewardId else latest.tcRewardId,
+                        gearDropId = if (pvpLost) null else if (hasIndividualRewards) myReward?.gearDropId else latest.gearDropId,
+                        furnitureDropId = if (pvpLost) null else if (hasIndividualRewards) myReward?.furnitureDropId else latest.furnitureDropId,
+                        castleDropId = if (pvpLost) null else if (hasIndividualRewards) myReward?.castleDropId else latest.castleDropId,
                         turnSecondsRemaining = null
                     )
                     if (!pvpLost) {
@@ -1737,8 +1939,12 @@ class WizardViewModel(
         }
 
         if (duel.selectedHandIndex == index) {
-            val defaultTarget = duel.enemies.indexOfFirst { it.isAlive }.takeIf { it >= 0 } ?: 0
-            executeTurnWithCard(index, defaultTarget)
+            if (card.kind.isFriendlySupport) {
+                executeTurnWithCard(index, targetEnemyIndex = 0, targetAllyUid = currentUserId)
+            } else {
+                val defaultTarget = duel.enemies.indexOfFirst { it.isAlive }.takeIf { it >= 0 } ?: 0
+                executeTurnWithCard(index, targetEnemyIndex = defaultTarget, targetAllyUid = "")
+            }
             return
         } else {
             _activeDuel.value = duel.copy(selectedHandIndex = index)
@@ -1768,7 +1974,30 @@ class WizardViewModel(
     fun castSelectedOnTarget(targetEnemyIndex: Int = 0) {
         val duel = _activeDuel.value ?: return
         val idx = duel.selectedHandIndex ?: return
-        executeTurnWithCard(idx, targetEnemyIndex)
+        val card = duel.hand.getOrNull(idx) ?: return
+        if (card.kind.isFriendlySupport) {
+            _bannerMessage.value = "${card.name} is a support spell — tap yourself or a teammate!"
+            return
+        }
+        executeTurnWithCard(idx, targetEnemyIndex = targetEnemyIndex, targetAllyUid = "")
+    }
+
+    fun castSelectedOnAlly(targetAllyUid: String) {
+        val duel = _activeDuel.value ?: return
+        if (duel.phase != DuelPhase.PLANNING) return
+        val idx = duel.selectedHandIndex ?: return
+        val card = duel.hand.getOrNull(idx) ?: return
+        if (card.kind.isOffensiveOrDebuff) {
+            _bannerMessage.value = "${card.name} can only target enemies!"
+            return
+        }
+        val allyOk = duel.teammates.any { it.userId == targetAllyUid && it.combatant.isAlive } ||
+            targetAllyUid == currentUserId
+        if (!allyOk) {
+            _bannerMessage.value = "Select a living teammate or yourself for ${card.name}!"
+            return
+        }
+        executeTurnWithCard(idx, targetEnemyIndex = 0, targetAllyUid = targetAllyUid)
     }
 
     fun passDuelTurn() {
@@ -1777,13 +2006,35 @@ class WizardViewModel(
         executeTurnWithCard(null)
     }
 
-    fun useWillCastAbility(willCastId: String, targetEnemyIndex: Int = 0) {
+    fun useWillCastAbility(
+        willCastId: String,
+        targetEnemyIndex: Int? = null,
+        targetAllyUid: String? = null
+    ) {
         val initial = _activeDuel.value ?: return
         if (initial.phase != DuelPhase.PLANNING) return
         val slot = initial.willCastSlots.firstOrNull { it.id == willCastId } ?: return
         if (!slot.isReady) {
             _bannerMessage.value = "${slot.label} is on cooldown (${slot.remainingCooldown} rounds left)."
             return
+        }
+        if (slot.spell.kind.isFriendlySupport && targetEnemyIndex != null) {
+            _bannerMessage.value = "${slot.label} is a support spell — tap yourself or a teammate!"
+            return
+        }
+        if (slot.spell.kind.isOffensiveOrDebuff && !targetAllyUid.isNullOrBlank()) {
+            _bannerMessage.value = "${slot.label} can only target enemies!"
+            return
+        }
+        val resolvedAllyUid = if (slot.spell.kind.isFriendlySupport) {
+            targetAllyUid?.takeIf { it.isNotBlank() } ?: currentUserId
+        } else {
+            ""
+        }
+        val resolvedEnemyIdx = if (slot.spell.kind.isOffensiveOrDebuff) {
+            targetEnemyIndex ?: initial.enemies.indexOfFirst { it.isAlive }.takeIf { it >= 0 } ?: 0
+        } else {
+            0
         }
 
         viewModelScope.launch {
@@ -1822,8 +2073,9 @@ class WizardViewModel(
                     round = initial.round.toLong(),
                     type = "will_cast",
                     spellId = slot.spell.id,
-                    targetEnemyIndex = targetEnemyIndex,
-                    willCastId = slot.id
+                    targetEnemyIndex = resolvedEnemyIdx,
+                    willCastId = slot.id,
+                    targetAllyUid = resolvedAllyUid
                 )
                 if (res.isSuccess) return@launch
                 coopSyncEnabled = false
@@ -1832,13 +2084,17 @@ class WizardViewModel(
             executeLocalSoloTurn(
                 initial = initial,
                 handIndex = null,
-                targetEnemyIndex = targetEnemyIndex,
+                targetEnemyIndex = resolvedEnemyIdx,
                 willCastId = slot.id
             )
         }
     }
 
-    private fun executeTurnWithCard(handIndex: Int?, targetEnemyIndex: Int = 0) {
+    private fun executeTurnWithCard(
+        handIndex: Int?,
+        targetEnemyIndex: Int = 0,
+        targetAllyUid: String = ""
+    ) {
         val initial = _activeDuel.value ?: return
         if (initial.phase != DuelPhase.PLANNING) return
 
@@ -1876,7 +2132,8 @@ class WizardViewModel(
                     round = initial.round.toLong(),
                     type = if (chosenCard != null) "cast" else "pass",
                     spellId = chosenCard?.id ?: "",
-                    targetEnemyIndex = targetEnemyIndex
+                    targetEnemyIndex = targetEnemyIndex,
+                    targetAllyUid = targetAllyUid
                 )
                 if (res.isSuccess) return@launch
                 pendingLocalCastIndex = null
@@ -2628,6 +2885,7 @@ class WizardViewModel(
 
             val res = repository.updateWizardFields(currentUserId, save.id, fields)
             res.onSuccess {
+                syncWorldPresence(force = true)
                 _bannerMessage.value = "Equipped ${gear.name}!"
             }.onFailure {
                 _bannerMessage.value = it.localizedMessage ?: "Purchase failed."
