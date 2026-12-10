@@ -2,7 +2,7 @@ name: Build and Release Arcane101 APK
 
 on:
   push:
-    branches: [ main ] # Change to 'master' if your repo uses master
+    branches: [ main ]
 
 permissions:
   contents: write
@@ -21,19 +21,33 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Create google-services.json
+        run: echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > app/google-services.json
+
+      - name: Decode debug.keystore
+        run: echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > debug.keystore
+
+      - name: Extract App Version
+        id: version
+        run: |
+          VER=$(grep -m 1 "versionName" app/build.gradle* | awk -F'"' '{print $2}')
+          VER=${VER:-"1.0.0"}
+          echo "tag=v${VER}-build.${{ github.run_number }}" >> $GITHUB_OUTPUT
+          echo "name=Arcane101 v${VER} (Build #${{ github.run_number }})" >> $GITHUB_OUTPUT
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Rename APK to Arcane101.apk
-        run: mv app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Arcane101.apk
+      - name: Rename APK with Version
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Arcane101-${{ steps.version.outputs.tag }}.apk
 
-      - name: Publish Rolling Release
+      - name: Publish Versioned Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: latest
-          name: Arcane101 (Latest)
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.name }}
           body: "Automated build from commit ${{ github.sha }}"
-          files: app/build/outputs/apk/debug/Arcane101.apk
+          files: app/build/outputs/apk/debug/Arcane101-${{ steps.version.outputs.tag }}.apk
