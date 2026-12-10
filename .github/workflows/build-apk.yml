@@ -1,0 +1,39 @@
+name: Build and Release Arcane101 APK
+
+on:
+  push:
+    branches: [ main ] # Change to 'master' if your repo uses master
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Rename APK to Arcane101.apk
+        run: mv app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Arcane101.apk
+
+      - name: Publish Rolling Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: Arcane101 (Latest)
+          body: "Automated build from commit ${{ github.sha }}"
+          files: app/build/outputs/apk/debug/Arcane101.apk
