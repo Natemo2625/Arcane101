@@ -537,13 +537,30 @@ data class CoopDuelBattle(
         }
 
     val hostName: String
-        get() = players[hostId]?.wizardName ?: orderedPlayers.firstOrNull()?.wizardName ?: "Wizard"
+        get() = players[hostId]?.wizardName?.takeIf { it.isNotBlank() }
+            ?: orderedPlayers.firstOrNull()?.wizardName?.takeIf { it.isNotBlank() }
+            ?: "Wizard"
+
+    fun isActiveAndFresh(
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = DEFAULT_BATTLE_MAX_AGE_MS
+    ): Boolean {
+        if (status != "active") return false
+        if (hostId.isBlank() || participantIds.isEmpty()) return false
+        if (!participantIds.contains(hostId)) return false
+        val hostSlot = players[hostId] ?: return false
+        if (hostSlot.wizardName.trim().length < 2) return false
+        val tsMs = (updatedAt ?: createdAt)?.toDate()?.time ?: return false
+        return (nowMs - tsMs) <= maxAgeMs
+    }
 
     fun toEnemyCombatant(): CombatantState = orderedEnemies.first().toCombatantState()
 
     fun toEnemyCombatants(): List<CombatantState> = orderedEnemies.map { it.toCombatantState() }
 
     companion object {
+        const val DEFAULT_BATTLE_MAX_AGE_MS = 75_000L
+
         @Suppress("UNCHECKED_CAST")
         fun fromSnapshot(doc: DocumentSnapshot): CoopDuelBattle? {
             val data = doc.data ?: return null

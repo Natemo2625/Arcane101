@@ -212,7 +212,7 @@ fun WorldExplorationScreen(
     val joinableBattles = remember(openBattlesState, wizard.userId) {
         (openBattlesState as? UiState.Success)?.data
             ?.filter {
-                it.status == "active" &&
+                it.isActiveAndFresh() &&
                     it.joinable &&
                     it.participantIds.size < it.maxPlayers &&
                     !it.participantIds.contains(wizard.userId)
@@ -2241,7 +2241,7 @@ private fun JoinActiveBattlesDialog(
                     is UiState.Error -> Text(openBattlesState.message, color = MaterialTheme.colorScheme.error)
                     is UiState.Success -> {
                         val joinable = openBattlesState.data.filter {
-                            it.status == "active" &&
+                            it.isActiveAndFresh() &&
                                 it.joinable &&
                                 it.participantIds.size < it.maxPlayers &&
                                 !it.participantIds.contains(wizard.userId)

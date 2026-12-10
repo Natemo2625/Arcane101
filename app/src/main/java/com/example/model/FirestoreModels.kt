@@ -228,6 +228,20 @@ data class PublicWizard(
             hatStyleIndex = hatStyleIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex),
             robeTrimColorIndex = robeTrimColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex)
         )
+
+    fun isOnlineRecently(
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = DEFAULT_ONLINE_MAX_AGE_MS
+    ): Boolean {
+        if (!lookingForSocial) return false
+        if (userId.isBlank() || wizardName.trim().length < 2) return false
+        val tsMs = (updatedAt ?: createdAt)?.toDate()?.time ?: return false
+        return (nowMs - tsMs) <= maxAgeMs
+    }
+
+    companion object {
+        const val DEFAULT_ONLINE_MAX_AGE_MS = 75_000L
+    }
 }
 
 @Keep

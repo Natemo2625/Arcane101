@@ -603,7 +603,7 @@ private fun WizardsAndFriendsTab(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(pub?.wizardName ?: friendName, style = MaterialTheme.typography.titleSmall, color = friendSchool.accentColor)
                                 Text(
-                                    text = if (pub != null) "${friendSchool.displayName} • ${pub.currentZone}" else "${friendSchool.displayName} Friend",
+                                    text = if (pub != null) "${friendSchool.displayName} • ${pub.currentZone}" else "${friendSchool.displayName} • Offline",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (pub != null) ManaCyan else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1140,7 +1140,7 @@ private fun ActiveDuelsTab(
             UiState.Loading -> item { CircularProgressIndicator() }
             is UiState.Error -> item { Text(openBattlesState.message, color = MaterialTheme.colorScheme.error) }
             is UiState.Success -> {
-                val activeList = openBattlesState.data.filter { it.status == "active" }
+                val activeList = openBattlesState.data.filter { it.isActiveAndFresh() }
                 if (activeList.isEmpty()) {
                     item {
                         EmptyStateCard(

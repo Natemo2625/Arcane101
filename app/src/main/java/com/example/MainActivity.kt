@@ -112,6 +112,7 @@ fun AppContent() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var authSessionNonce by remember { mutableIntStateOf(0) }
     var isSigningOut by remember { mutableStateOf(false) }
+    var onBeforeSignOutCleanup by remember { mutableStateOf<(suspend () -> Unit)?>(null) }
 
     val appLifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(appLifecycleOwner) {
@@ -143,7 +144,12 @@ fun AppContent() {
         isSigningOut = true
         scope.launch {
             withContext(NonCancellable) {
-                delay(160L)
+                try {
+                    onBeforeSignOutCleanup?.invoke()
+                } catch (e: Exception) {
+                    Log.w("Auth", "Pre-signout cleanup note: ${e.message}")
+                }
+                delay(120L)
                 try {
                     credentialManager.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
@@ -194,6 +200,7 @@ fun AppContent() {
             AuthenticatedGameHost(
                 currentUserId = user.uid,
                 sessionNonce = authSessionNonce,
+                onRegisterSignOutCleanup = { cleanup -> onBeforeSignOutCleanup = cleanup },
                 onRequestSignOut = { performCleanSignOut() }
             )
         }
@@ -204,6 +211,7 @@ fun AppContent() {
 private fun AuthenticatedGameHost(
     currentUserId: String,
     sessionNonce: Int,
+    onRegisterSignOutCleanup: ((suspend () -> Unit)?) -> Unit,
     onRequestSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -293,11 +301,22 @@ private fun AuthenticatedGameHost(
         }
     }
 
+    DisposableEffect(wizardViewModel) {
+        onRegisterSignOutCleanup { wizardViewModel.prepareSignOutCleanup() }
+        onDispose { onRegisterSignOutCleanup(null) }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, wizardViewModel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                wizardViewModel.recheckExpiredDeletionIfDue()
+            when (event) {
+                Lifecycle.Event.ON_START -> wizardViewModel.setAppForeground(true)
+                Lifecycle.Event.ON_RESUME -> {
+                    wizardViewModel.setAppForeground(true)
+                    wizardViewModel.recheckExpiredDeletionIfDue()
+                }
+                Lifecycle.Event.ON_STOP -> wizardViewModel.setAppForeground(false)
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

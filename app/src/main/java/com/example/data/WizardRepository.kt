@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.example.model.AccountSettings
+import com.example.model.CoopDuelBattle
 import com.example.model.MagicSchool
 import com.example.model.SpellCatalog
 import com.example.model.WizardAppearance
@@ -298,6 +299,8 @@ class WizardRepository(
             val settingsSnap = settingsRef.get().await()
             val pubSnap = db.collection("public_wizards").document(uid).get().await()
 
+            leaveOrCancelActiveBattlesOnDelete(uid, nextWizard?.wizardName ?: "Wizard")
+
             val batch = db.batch()
             batch.delete(wizardDocRef(uid, wizardId))
             if (settingsSnap.exists()) {
@@ -310,7 +313,7 @@ class WizardRepository(
                 )
             }
             if (nextWizard != null) {
-                writePublicWizardDoc(batch, uid, nextWizard, exists = pubSnap.exists())
+                writePublicWizardDoc(batch, uid, nextWizard, exists = pubSnap.exists(), lookingForSocial = false)
             } else if (pubSnap.exists()) {
                 batch.delete(db.collection("public_wizards").document(uid))
             }
@@ -321,6 +324,64 @@ class WizardRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun leaveOrCancelActiveBattlesOnDelete(uid: String, fallbackName: String) {
+        try {
+            val activeDocs = db.collection("duel_battles")
+                .whereArrayContains("participantIds", uid)
+                .get()
+                .await()
+                .documents
+            for (doc in activeDocs) {
+                val battle = CoopDuelBattle.fromSnapshot(doc) ?: continue
+                if (battle.status != "active") continue
+                val ref = doc.reference
+                db.runTransaction { tx ->
+                    val snap = tx.get(ref)
+                    val cur = CoopDuelBattle.fromSnapshot(snap) ?: return@runTransaction
+                    if (cur.status != "active" || !cur.participantIds.contains(uid)) return@runTransaction
+                    if (cur.participantIds.size <= 1) {
+                        tx.update(
+                            ref,
+                            mapOf(
+                                "status" to "cancelled",
+                                "joinable" to false,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    } else {
+                        val remainingIds = cur.participantIds.filterNot { it == uid }
+                        val remainingPlayers = cur.players.filterKeys { it != uid }
+                        val remainingActions = cur.pendingActions.filterKeys { it != uid }
+                        val nextHostId = if (cur.hostId == uid) {
+                            cur.orderedPlayers.firstOrNull { it.userId != uid }?.userId ?: remainingIds.first()
+                        } else {
+                            cur.hostId
+                        }
+                        val cap = cur.maxPlayers.coerceIn(4, 8)
+                        val leaverName = cur.players[uid]?.wizardName?.ifBlank { fallbackName } ?: fallbackName
+                        val nextLog = (listOf("$leaverName left the Duel Circle.") + cur.combatLog).take(16)
+                        tx.update(
+                            ref,
+                            mapOf(
+                                "participantIds" to remainingIds,
+                                "players" to remainingPlayers.mapValues { it.value.toMap() },
+                                "pendingActions" to remainingActions.mapValues { it.value.toMap() },
+                                "hostId" to nextHostId,
+                                "joinable" to (remainingIds.size < cap),
+                                "combatLog" to nextLog,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }.await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort cleanup so wizard deletion still completes
         }
     }
 
@@ -422,6 +483,7 @@ class WizardRepository(
                         "level" to wizard.level,
                         "statusText" to "Exploring $safeZone".take(100),
                         "currentZone" to safeZone,
+                        "lookingForSocial" to true,
                         "estateOwnerId" to estateOwnerId.take(128),
                         "posX" to posX.toDouble().coerceIn(-39.5, 39.5),
                         "posZ" to posZ.toDouble().coerceIn(-39.5, 39.5),
@@ -446,6 +508,27 @@ class WizardRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun setPublicPresenceOffline(userId: String) {
+        try {
+            val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+            if (uid != userId) return
+            val pubRef = db.collection("public_wizards").document(uid)
+            if (pubRef.get().await().exists()) {
+                pubRef.update(
+                    mapOf(
+                        "lookingForSocial" to false,
+                        "walkSpeed" to 0.0,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort offline mark during sign-out or backgrounding
         }
     }
 
@@ -662,7 +745,8 @@ class WizardRepository(
         uid: String,
         wizard: WizardSave,
         exists: Boolean,
-        zoneName: String = "Starfall Plaza"
+        zoneName: String = "Starfall Plaza",
+        lookingForSocial: Boolean = true
     ) {
         val ref = db.collection("public_wizards").document(uid)
         val visualFields = mapOf(
@@ -672,6 +756,7 @@ class WizardRepository(
             "wins" to wizard.wins,
             "statusText" to "Exploring $zoneName",
             "featuredTcCount" to wizard.treasureCards.size.toLong(),
+            "lookingForSocial" to lookingForSocial,
             "equippedHatId" to wizard.equippedHatId.ifBlank { "hat_apprentice" }.take(64),
             "equippedRobeId" to wizard.equippedRobeId.ifBlank { "robe_apprentice" }.take(64),
             "equippedWandId" to wizard.equippedWandId.ifBlank { "wand_ember" }.take(64),
@@ -693,7 +778,6 @@ class WizardRepository(
                 visualFields + mapOf(
                     "userId" to uid,
                     "currentZone" to zoneName,
-                    "lookingForSocial" to true,
                     "posX" to 0.0,
                     "posZ" to 3.8,
                     "posYaw" to 180.0,

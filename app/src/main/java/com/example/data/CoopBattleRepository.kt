@@ -18,8 +18,10 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -52,16 +54,26 @@ class CoopBattleRepository(
     fun observeOpenBattles(): Flow<List<CoopDuelBattle>> = flow {
         val uid = requireUserId()
         val path = "duel_battles"
+        val ticker = flow {
+            while (true) {
+                emit(Unit)
+                delay(15_000L)
+            }
+        }
+        val snapshotsFlow = db.collection(path)
+            .whereEqualTo("joinable", true)
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { CoopDuelBattle.fromSnapshot(it) }
+            }
         emitAll(
-            db.collection(path)
-                .whereEqualTo("joinable", true)
-                .snapshots()
-                .map { snap ->
-                    snap.documents
-                        .mapNotNull { CoopDuelBattle.fromSnapshot(it) }
-                        .filter { it.status == "active" && it.participantIds.size < it.maxPlayers.coerceIn(4, 8) }
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
-                }
+            combine(snapshotsFlow, ticker) { list, _ ->
+                val nowMs = System.currentTimeMillis()
+                list.filter {
+                    it.isActiveAndFresh(nowMs) &&
+                        it.participantIds.size < it.maxPlayers.coerceIn(4, 8)
+                }.sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
                 .wrapCatch(OperationType.LIST, path, uid)
         )
     }
@@ -384,6 +396,43 @@ class CoopBattleRepository(
             if (e is CancellationException) throw e
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun touchBattleHeartbeat(battleId: String) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        try {
+            val ref = battleRef(battleId)
+            val snap = ref.get().await()
+            val battle = if (snap.exists()) CoopDuelBattle.fromSnapshot(snap) else null
+            if (battle != null && battle.status == "active" && battle.hostId == uid) {
+                ref.update(mapOf("updatedAt" to FieldValue.serverTimestamp())).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Non-fatal heartbeat; battle may have just ended or transferred host
+        }
+    }
+
+    suspend fun leaveOrCancelAllActiveBattlesForUser(wizardName: String) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        try {
+            val activeDocs = db.collection("duel_battles")
+                .whereArrayContains("participantIds", uid)
+                .get()
+                .await()
+                .documents
+            for (doc in activeDocs) {
+                val battle = CoopDuelBattle.fromSnapshot(doc) ?: continue
+                if (battle.status == "active") {
+                    leaveOrCancelBattle(battle.id, wizardName)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort cleanup on sign-out or account action
         }
     }
 }

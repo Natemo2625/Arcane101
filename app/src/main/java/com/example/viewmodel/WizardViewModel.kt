@@ -46,6 +46,7 @@ import kotlin.math.hypot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +65,8 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 sealed interface UiState<out T> {
@@ -127,6 +130,8 @@ class WizardViewModel(
     private var lastSyncedZoneName: String = ""
     private var lastSyncedMoving: Boolean = false
     private var latestPublicWizards: List<PublicWizard> = emptyList()
+    private var isAppInForeground: Boolean = true
+    private var presenceHeartbeatJob: Job? = null
 
     private fun <T> Flow<T>.withPermissionRetry(): Flow<T> = this.retryWhen { error, attempt ->
         val firestoreError = generateSequence(error) { it.cause }
@@ -320,6 +325,72 @@ class WizardViewModel(
                 }
             }
         }
+        startPresenceHeartbeatLoop()
+    }
+
+    private fun startPresenceHeartbeatLoop() {
+        presenceHeartbeatJob?.cancel()
+        presenceHeartbeatJob = viewModelScope.launch {
+            while (isActive) {
+                delay(20_000L)
+                if (!isAppInForeground) continue
+                if (_isInWizardSelect.value || _isCreatingWizard.value) continue
+                syncWorldPresence(force = true)
+                val duel = _activeDuel.value
+                val battleId = duel?.battleId
+                if (battleId != null &&
+                    duel.phase != DuelPhase.VICTORY &&
+                    duel.phase != DuelPhase.DEFEAT &&
+                    (latestCoopBattle?.hostId == currentUserId || duel.hostId == currentUserId)
+                ) {
+                    coopRepository.touchBattleHeartbeat(battleId)
+                }
+            }
+        }
+    }
+
+    fun setAppForeground(inForeground: Boolean) {
+        if (isAppInForeground == inForeground) return
+        isAppInForeground = inForeground
+        if (inForeground) {
+            if (!_isInWizardSelect.value && !_isCreatingWizard.value) {
+                syncWorldPresence(force = true)
+            }
+        } else {
+            viewModelScope.launch(NonCancellable) {
+                repository.setPublicPresenceOffline(currentUserId)
+            }
+        }
+    }
+
+    suspend fun prepareSignOutCleanup() {
+        val duel = _activeDuel.value
+        val save = (wizardState.value as? UiState.Success)?.data
+        val wizardName = save?.wizardName ?: "Wizard"
+        val battleId = duel?.battleId
+        val shouldLeaveActive = battleId != null &&
+            duel.phase != DuelPhase.VICTORY &&
+            duel.phase != DuelPhase.DEFEAT
+
+        resetDuelRuntimeTracking()
+        worldState.duelTeammates = emptyList()
+        worldState.duelOpposingWizards = emptyList()
+        worldState.duelIsPvp = false
+        worldState.duelIsTrainingDummy = false
+        worldState.clearDuelAnim()
+        worldState.duelMode = false
+        worldState.updateRemotePlayers(emptyList())
+        _activeDuel.value = null
+
+        withContext(NonCancellable) {
+            withTimeoutOrNull(2_500L) {
+                if (shouldLeaveActive && battleId != null) {
+                    coopRepository.leaveOrCancelBattle(battleId, wizardName)
+                }
+                coopRepository.leaveOrCancelAllActiveBattlesForUser(wizardName)
+                repository.setPublicPresenceOffline(currentUserId)
+            }
+        }
     }
 
     private fun startDeletionMonitor(scheduledForMs: Long) {
@@ -423,6 +494,10 @@ class WizardViewModel(
         _showTutorial.value = false
         _isCreatingWizard.value = false
         _isInWizardSelect.value = true
+        worldState.updateRemotePlayers(emptyList())
+        viewModelScope.launch(NonCancellable) {
+            repository.setPublicPresenceOffline(currentUserId)
+        }
     }
 
     fun openCreateNewWizard() {
@@ -691,10 +766,7 @@ class WizardViewModel(
             .asSequence()
             .filter { it.userId != currentUserId }
             .filter { it.currentZone == zoneNow.displayName }
-            .filter {
-                val upd = it.updatedAt?.toDate()?.time
-                upd == null || (nowMs - upd) <= 180_000L
-            }
+            .filter { it.isOnlineRecently(nowMs, maxAgeMs = 45_000L) }
             .filter {
                 if (!zoneNow.isPrivateEstate) true
                 else it.estateOwnerId.ifBlank { it.userId } == myEstateContext
@@ -3281,6 +3353,13 @@ class WizardViewModel(
         val pp = (5L + (save.level - 1L) * 4L + items.sumOf { it.powerPipBonus } + hatchedPp).coerceIn(0L, 100L)
         val acc = (items.sumOf { it.accuracyBonus } + hatchedAcc).coerceIn(0, 100).toLong()
         return ComputedStats(maxHp, maxMana, pp, acc)
+    }
+
+    override fun onCleared() {
+        presenceHeartbeatJob?.cancel()
+        deletionMonitorJob?.cancel()
+        resetDuelRuntimeTracking()
+        super.onCleared()
     }
 
     companion object {

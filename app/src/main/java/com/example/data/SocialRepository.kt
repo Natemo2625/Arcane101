@@ -18,8 +18,10 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -55,14 +57,24 @@ class SocialRepository(
     fun observePublicWizards(): Flow<List<PublicWizard>> = flow {
         val uid = requireUserId()
         val path = "public_wizards"
+        val ticker = flow {
+            while (true) {
+                emit(Unit)
+                delay(15_000L)
+            }
+        }
+        val snapshotsFlow = db.collection(path)
+            .whereEqualTo("lookingForSocial", true)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(PublicWizard::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
         emitAll(
-            db.collection(path)
-                .whereEqualTo("lookingForSocial", true)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(PublicWizard::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.level }
-                }
+            combine(snapshotsFlow, ticker) { list, _ ->
+                val nowMs = System.currentTimeMillis()
+                list.filter { it.isOnlineRecently(nowMs) }
+                    .sortedByDescending { it.level }
+            }
                 .wrapFirestoreCatch(OperationType.LIST, path, uid)
         )
     }
