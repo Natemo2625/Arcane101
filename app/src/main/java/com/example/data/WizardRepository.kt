@@ -240,7 +240,6 @@ class WizardRepository(
                 treasureCards = SpellCatalog.starterTreasureCardsFor(school),
                 completedQuestIds = emptyList(),
                 ownedGearIds = listOf("hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp", "pin_none"),
-                discoveredGearIds = listOf("hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp", "pin_none"),
                 ownedCastleIds = listOf("castle_dorm"),
                 ownedFurnitureIds = listOf("furn_rug"),
                 placedFurnitureIds = listOf("furn_rug"),
@@ -249,10 +248,6 @@ class WizardRepository(
                 hairColorIndex = appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex).toLong(),
                 hatStyleIndex = appearance.hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex).toLong(),
                 robeTrimColorIndex = appearance.robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex).toLong(),
-                hatColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(appearance.hatColorIndex).toLong(),
-                robeColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(appearance.robeColorIndex).toLong(),
-                wandColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(appearance.wandColorIndex).toLong(),
-                petColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(appearance.petColorIndex).toLong(),
                 isFemale = appearance.isFemale
             )
 
@@ -503,19 +498,11 @@ class WizardRepository(
                         "equippedRobeId" to wizard.equippedRobeId.ifBlank { "robe_apprentice" }.take(64),
                         "equippedWandId" to wizard.equippedWandId.ifBlank { "wand_ember" }.take(64),
                         "equippedPetId" to wizard.equippedPetId.ifBlank { "pet_imp" }.take(64),
-                        "cosmeticHatId" to wizard.cosmeticHatId.trim().take(64),
-                        "cosmeticRobeId" to wizard.cosmeticRobeId.trim().take(64),
-                        "cosmeticWandId" to wizard.cosmeticWandId.trim().take(64),
-                        "equippedPetName" to wizard.petDisplayName().take(24),
                         "skinToneIndex" to wizard.skinToneIndex.coerceIn(0L, 10L),
                         "hairStyleIndex" to wizard.hairStyleIndex.coerceIn(0L, 10L),
                         "hairColorIndex" to wizard.hairColorIndex.coerceIn(0L, 10L),
                         "hatStyleIndex" to wizard.hatStyleIndex.coerceIn(0L, 10L),
                         "robeTrimColorIndex" to wizard.robeTrimColorIndex.coerceIn(0L, 10L),
-                        "hatColorIndex" to wizard.hatColorIndex.coerceIn(-1L, 15L),
-                        "robeColorIndex" to wizard.robeColorIndex.coerceIn(-1L, 15L),
-                        "wandColorIndex" to wizard.wandColorIndex.coerceIn(-1L, 15L),
-                        "petColorIndex" to wizard.petColorIndex.coerceIn(-1L, 15L),
                         "isFemale" to wizard.isFemale,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -797,19 +784,11 @@ class WizardRepository(
             "equippedRobeId" to wizard.equippedRobeId.ifBlank { "robe_apprentice" }.take(64),
             "equippedWandId" to wizard.equippedWandId.ifBlank { "wand_ember" }.take(64),
             "equippedPetId" to wizard.equippedPetId.ifBlank { "pet_imp" }.take(64),
-            "cosmeticHatId" to wizard.cosmeticHatId.trim().take(64),
-            "cosmeticRobeId" to wizard.cosmeticRobeId.trim().take(64),
-            "cosmeticWandId" to wizard.cosmeticWandId.trim().take(64),
-            "equippedPetName" to wizard.petDisplayName().take(24),
             "skinToneIndex" to wizard.skinToneIndex.coerceIn(0L, 10L),
             "hairStyleIndex" to wizard.hairStyleIndex.coerceIn(0L, 10L),
             "hairColorIndex" to wizard.hairColorIndex.coerceIn(0L, 10L),
             "hatStyleIndex" to wizard.hatStyleIndex.coerceIn(0L, 10L),
             "robeTrimColorIndex" to wizard.robeTrimColorIndex.coerceIn(0L, 10L),
-            "hatColorIndex" to wizard.hatColorIndex.coerceIn(-1L, 15L),
-            "robeColorIndex" to wizard.robeColorIndex.coerceIn(-1L, 15L),
-            "wandColorIndex" to wizard.wandColorIndex.coerceIn(-1L, 15L),
-            "petColorIndex" to wizard.petColorIndex.coerceIn(-1L, 15L),
             "isFemale" to wizard.isFemale
         )
         if (exists) {

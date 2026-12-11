@@ -133,15 +133,7 @@ class SpiralWorldRenderer(
             equippedRobeId = state.previewRobeId,
             equippedWandId = state.previewWandId
         )
-        HumanAvatar3D.drawCompanionPet(
-            ctx = ctx,
-            playerX = 0f,
-            playerZ = 0f,
-            playerYaw = spinYaw,
-            petId = state.previewPetId,
-            t = t,
-            petColorIndex = state.previewAppearance.petColorIndex
-        )
+        HumanAvatar3D.drawCompanionPet(ctx, 0f, 0f, spinYaw, state.previewPetId, t)
         state.projectedNameplates = emptyList()
     }
 
@@ -344,8 +336,7 @@ class SpiralWorldRenderer(
             castReact = petCheer,
             petXOverride = state.petX,
             petZOverride = state.petZ,
-            petYawOverride = state.petYaw,
-            petColorIndex = state.playerAppearance.petColorIndex
+            petYawOverride = state.petYaw
         )
         for (rp in state.remotePlayers) {
             val rpBob = sin(t * 2.5f + rp.renderX) * 0.02f
@@ -383,8 +374,7 @@ class SpiralWorldRenderer(
                 t = t,
                 petXOverride = rp.petX,
                 petZOverride = rp.petZ,
-                petYawOverride = rp.petYaw,
-                petColorIndex = rp.appearance.petColorIndex
+                petYawOverride = rp.petYaw
             )
             val dSq = (rp.renderX - state.playerX) * (rp.renderX - state.playerX) + (rp.renderZ - state.playerZ) * (rp.renderZ - state.playerZ)
             if (dSq <= 26f * 26f) {
@@ -682,8 +672,7 @@ class SpiralWorldRenderer(
                 t = t,
                 castReact = if (isCasting && !state.duelAnimFizzled) casterPose else 0f,
                 isAlive = wiz.isAlive,
-                isPetCasting = isPetCasting && !state.duelAnimFizzled,
-                petColorIndex = wiz.appearance.petColorIndex
+                isPetCasting = isPetCasting && !state.duelAnimFizzled
             )
             projectToScreen(wx, 2.38f, wz)?.let { (sx, sy) ->
                 duelPlates.add(
@@ -751,8 +740,7 @@ class SpiralWorldRenderer(
                     t = t,
                     castReact = if (isOppCasting && !state.duelAnimFizzled) casterPose else 0f,
                     isAlive = opp.isAlive,
-                    isPetCasting = isOppPetCasting && !state.duelAnimFizzled,
-                    petColorIndex = opp.appearance.petColorIndex
+                    isPetCasting = isOppPetCasting && !state.duelAnimFizzled
                 )
                 if (opp.isAlive) {
                     projectToScreen(ex, 2.38f, ez)?.let { (sx, sy) ->

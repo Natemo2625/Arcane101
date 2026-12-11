@@ -130,7 +130,6 @@ class WorldGameState {
     @Volatile var equippedRobeId: String = "robe_apprentice"
     @Volatile var equippedWandId: String = "wand_ember"
     @Volatile var equippedPetId: String = "pet_imp"
-    @Volatile var equippedPetName: String = "Ember Imp"
     @Volatile var equippedCastleId: String = "castle_dorm"
     @Volatile var placedFurnitureIds: List<String> = listOf("furn_rug")
     @Volatile var visitingEstateOwnerId: String = ""

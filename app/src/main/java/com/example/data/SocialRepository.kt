@@ -622,10 +622,6 @@ class SocialRepository(
                     givenGear.forEach { remove(it) }
                     receivedGear.forEach { if (!contains(it) && size < 150) add(it) }
                 }
-                val nextDiscovered = (me.effectiveDiscoveredGearIds + receivedGear)
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .take(200)
                 val nextGold = (me.gold - givenGold + receivedGold).coerceAtLeast(0L)
                 batch.update(
                     wizardSlotRef(uid, me.id),
@@ -633,7 +629,6 @@ class SocialRepository(
                         "gold" to nextGold,
                         "treasureCards" to nextCards,
                         "ownedGearIds" to nextGear,
-                        "discoveredGearIds" to nextDiscovered,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -697,15 +692,6 @@ class SocialRepository(
 
                 @Suppress("UNCHECKED_CAST")
                 val curGear = (wSnap.get("ownedGearIds") as? List<String>).orEmpty().toMutableList()
-                @Suppress("UNCHECKED_CAST")
-                val baseDiscovered = (wSnap.get("discoveredGearIds") as? List<String>).orEmpty()
-                val nextDiscovered = (baseDiscovered + curGear + receivedGear + givenGear + listOf(
-                    wSnap.getString("equippedHatId").orEmpty(),
-                    wSnap.getString("equippedRobeId").orEmpty(),
-                    wSnap.getString("equippedWandId").orEmpty(),
-                    wSnap.getString("equippedPetId").orEmpty(),
-                    wSnap.getString("equippedPinId").orEmpty()
-                )).filter { it.isNotBlank() }.distinct().take(200)
                 givenGear.forEach { curGear.remove(it) }
                 receivedGear.forEach { if (!curGear.contains(it) && curGear.size < 150) curGear.add(it) }
 
@@ -725,7 +711,6 @@ class SocialRepository(
                         "gold" to nextGold,
                         "treasureCards" to curTcs,
                         "ownedGearIds" to curGear,
-                        "discoveredGearIds" to nextDiscovered,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
