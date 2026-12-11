@@ -141,6 +141,10 @@ object CombatEngine {
                     equippedRobeId = robe.id,
                     equippedWandId = wand.id,
                     equippedPetId = pet.id,
+                    cosmeticHatId = wizard.cosmeticHatId,
+                    cosmeticRobeId = wizard.cosmeticRobeId,
+                    cosmeticWandId = wizard.cosmeticWandId,
+                    equippedPetName = wizard.petDisplayName(pet.id),
                     teamIndex = 0,
                     equippedBadgeId = wizard.equippedBadgeId
                 )

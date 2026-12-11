@@ -360,8 +360,11 @@ object WorldData {
             goldReward = 520,
             tcDropId = "tc_frost_giant",
             gearDrops = listOf(
-                EnemyGearDrop("hat_boreal_crown", 30),
+                EnemyGearDrop("hat_boreal_crown", 28),
+                EnemyGearDrop("hat_spec_ice", 22),
+                EnemyGearDrop("wand_spec_ice", 22),
                 EnemyGearDrop("robe_relic_glacier", 24),
+                EnemyGearDrop("robe_spec_ice", 20),
                 EnemyGearDrop("pet_frost_spirit", 24)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_frost_statue", 32)),
@@ -613,6 +616,7 @@ object WorldData {
             gearDrops = listOf(
                 EnemyGearDrop("robe_aether_vestment", 28),
                 EnemyGearDrop("robe_spec_ice", 26),
+                EnemyGearDrop("wand_spec_ice", 24),
                 EnemyGearDrop("robe_relic_glacier", 22)
             ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_aether_altar", 32)),
@@ -702,7 +706,11 @@ object WorldData {
             xpReward = 400,
             goldReward = 370,
             tcDropId = "tc_frost_giant",
-            gearDrops = listOf(EnemyGearDrop("hat_boreal", 22), EnemyGearDrop("robe_glacier", 18)),
+            gearDrops = listOf(
+                EnemyGearDrop("hat_boreal", 22),
+                EnemyGearDrop("robe_glacier", 18),
+                EnemyGearDrop("hat_spec_ice", 16)
+            ),
             furnitureDrops = listOf(EnemyBonusDrop("furn_frost_statue", 24))
         ),
         EnemyTemplate(
@@ -844,7 +852,7 @@ object WorldData {
                     school = MagicSchool.MYTH,
                     x = -9.5f,
                     z = 5.5f,
-                    dialogue = "Buy School-Specific Sovereign Gear, cross-school Mastery Pins, Castles, Furniture—or sell extra Treasure Cards & drops!",
+                    dialogue = "Buy apprentice & enchanted gear, Mastery Pins, Castles, Furniture—or hunt Realm Bosses for Sovereign & Mythic drops!",
                     opensShop = true,
                     appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 2, hairColorIndex = 3, hatStyleIndex = 2, robeTrimColorIndex = 0)
                 ),
@@ -857,7 +865,7 @@ object WorldData {
                     z = 5.5f,
                     dialogue = "Step into the Social Hub to chat in Starfall Plaza, add Wizards to your friends list, or trade Treasure Cards!",
                     opensSocial = true,
-                    appearance = WizardAppearance(skinToneIndex = 3, hairStyleIndex = 3, hairColorIndex = 2, hatStyleIndex = 1, robeTrimColorIndex = 3)
+                    appearance = WizardAppearance(skinToneIndex = 3, hairStyleIndex = 3, hairColorIndex = 2, hatStyleIndex = 1, robeTrimColorIndex = 3, isFemale = true)
                 )
             ),
             enemies = listOf(
@@ -920,7 +928,7 @@ object WorldData {
                     x = -4.5f,
                     z = -12f,
                     dialogue = "Silverhorn Glade stretches far wider now! Gloom Pixies, Blighted Husks, and Meadow Spriggans roam the meadows.",
-                    appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 1, hairColorIndex = 5, hatStyleIndex = 0, robeTrimColorIndex = 1)
+                    appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 1, hairColorIndex = 5, hatStyleIndex = 0, robeTrimColorIndex = 1, isFemale = true)
                 )
             ),
             enemies = listOf(
@@ -1046,7 +1054,7 @@ object WorldData {
                     z = -12f,
                     dialogue = "Chill winds sweep the expanded glacier plaza! Beware Glacier Wisps and Rime Stalkers before challenging the Boreal Archon.",
                     opensSpellTrainer = true,
-                    appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 1)
+                    appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 1, isFemale = true)
                 )
             ),
             enemies = listOf(
@@ -1087,7 +1095,7 @@ object WorldData {
                     z = -12f,
                     dialogue = "Void Acolytes and Starforged Sentinels guard the grand observatory floor before the Eclipse Wyrm's perch.",
                     opensSpellTrainer = true,
-                    appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 3, hairColorIndex = 5, hatStyleIndex = 0, robeTrimColorIndex = 0)
+                    appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 3, hairColorIndex = 5, hatStyleIndex = 0, robeTrimColorIndex = 0, isFemale = true)
                 )
             ),
             enemies = listOf(
@@ -1129,7 +1137,7 @@ object WorldData {
                     z = -12f,
                     dialogue = "The ancient boughs sprawl across the jungle! Beware Thorny Dryads, Canopy Stalkers, and the Elder Mossback.",
                     opensSpellTrainer = true,
-                    appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 1, hairColorIndex = 2, hatStyleIndex = 1, robeTrimColorIndex = 3)
+                    appearance = WizardAppearance(skinToneIndex = 2, hairStyleIndex = 1, hairColorIndex = 2, hatStyleIndex = 1, robeTrimColorIndex = 3, isFemale = true)
                 )
             ),
             enemies = listOf(
@@ -1252,7 +1260,7 @@ object WorldData {
                     z = -12f,
                     dialogue = "Marsh Banshees and Bog Reapers haunt Gloommarsh Keep before the Dread Lich's sanctum.",
                     opensSpellTrainer = true,
-                    appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 4, hairColorIndex = 0, hatStyleIndex = 0, robeTrimColorIndex = 4)
+                    appearance = WizardAppearance(skinToneIndex = 0, hairStyleIndex = 4, hairColorIndex = 0, hatStyleIndex = 0, robeTrimColorIndex = 4, isFemale = true)
                 )
             ),
             enemies = listOf(
@@ -1334,7 +1342,7 @@ object WorldData {
                     z = -12f,
                     dialogue = "Eclipse Weavers, Comet Colossi, and the Astral Archon guard the path to the supreme Celestial Titan!",
                     opensSpellTrainer = true,
-                    appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 0)
+                    appearance = WizardAppearance(skinToneIndex = 1, hairStyleIndex = 1, hairColorIndex = 4, hatStyleIndex = 1, robeTrimColorIndex = 0, isFemale = true)
                 )
             ),
             enemies = listOf(

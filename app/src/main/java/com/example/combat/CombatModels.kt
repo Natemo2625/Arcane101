@@ -94,9 +94,17 @@ data class TeammateUiState(
     val equippedRobeId: String = "robe_apprentice",
     val equippedWandId: String = "wand_ember",
     val equippedPetId: String = "pet_imp",
+    val cosmeticHatId: String = "",
+    val cosmeticRobeId: String = "",
+    val cosmeticWandId: String = "",
+    val equippedPetName: String = "",
     val teamIndex: Int = 0,
     val equippedBadgeId: String = ""
-)
+) {
+    val visualHatId: String get() = cosmeticHatId.ifBlank { equippedHatId }.ifBlank { "hat_apprentice" }
+    val visualRobeId: String get() = cosmeticRobeId.ifBlank { equippedRobeId }.ifBlank { "robe_apprentice" }
+    val visualWandId: String get() = cosmeticWandId.ifBlank { equippedWandId }.ifBlank { "wand_ember" }
+}
 
 data class WillCastSlotState(
     val id: String,

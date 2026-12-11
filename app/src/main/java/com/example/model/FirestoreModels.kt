@@ -5,6 +5,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 @Keep
@@ -108,6 +109,7 @@ data class WizardSave(
     val treasureCards: List<String> = emptyList(),
     val completedQuestIds: List<String> = emptyList(),
     val ownedGearIds: List<String> = emptyList(),
+    val discoveredGearIds: List<String> = emptyList(),
     val ownedCastleIds: List<String> = listOf("castle_dorm"),
     val ownedFurnitureIds: List<String> = listOf("furn_rug"),
     val placedFurnitureIds: List<String> = listOf("furn_rug"),
@@ -116,6 +118,17 @@ data class WizardSave(
     val hairColorIndex: Long = 1L,
     val hatStyleIndex: Long = 0L,
     val robeTrimColorIndex: Long = 0L,
+    @get:PropertyName("isFemale")
+    @PropertyName("isFemale")
+    val isFemale: Boolean = false,
+    val cosmeticHatId: String = "",
+    val cosmeticRobeId: String = "",
+    val cosmeticWandId: String = "",
+    val hatColorIndex: Long = -1L,
+    val robeColorIndex: Long = -1L,
+    val wandColorIndex: Long = -1L,
+    val petColorIndex: Long = -1L,
+    val petNames: Map<String, String> = emptyMap(),
     val petAffinities: Map<String, Long> = emptyMap(),
     val hatchedPetTraits: Map<String, Map<String, Any>> = emptyMap(),
     val reagents: Map<String, Long> = emptyMap(),
@@ -127,6 +140,38 @@ data class WizardSave(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+
+    val effectiveDiscoveredGearIds: List<String>
+        get() = (discoveredGearIds + ownedGearIds + listOf(
+            equippedHatId,
+            equippedRobeId,
+            equippedWandId,
+            equippedPetId,
+            equippedPinId,
+            cosmeticHatId,
+            cosmeticRobeId,
+            cosmeticWandId,
+            "hat_apprentice",
+            "robe_apprentice",
+            "wand_ember",
+            "pet_imp",
+            "pin_none"
+        )).filter { it.isNotBlank() }.distinct()
+
+    val visualHatId: String
+        get() = cosmeticHatId.ifBlank { equippedHatId }.ifBlank { "hat_apprentice" }
+
+    val visualRobeId: String
+        get() = cosmeticRobeId.ifBlank { equippedRobeId }.ifBlank { "robe_apprentice" }
+
+    val visualWandId: String
+        get() = cosmeticWandId.ifBlank { equippedWandId }.ifBlank { "wand_ember" }
+
+    fun petDisplayName(petId: String = equippedPetId): String {
+        val targetId = petId.ifBlank { "pet_imp" }
+        return petNames[targetId]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: SpellCatalog.getGear(targetId).name
+    }
 
     fun petAffinityFor(petId: String): Int =
         (petAffinities[petId] ?: 0L).toInt().coerceIn(0, SpellCatalog.MAX_PET_AFFINITY)
@@ -140,7 +185,12 @@ data class WizardSave(
             hairStyleIndex = hairStyleIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex),
             hairColorIndex = hairColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex),
             hatStyleIndex = hatStyleIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex),
-            robeTrimColorIndex = robeTrimColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex)
+            robeTrimColorIndex = robeTrimColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex),
+            isFemale = isFemale,
+            hatColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(hatColorIndex.toInt()),
+            robeColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(robeColorIndex.toInt()),
+            wandColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(wandColorIndex.toInt()),
+            petColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(petColorIndex.toInt())
         )
 
     fun toCreateMap(): Map<String, Any> = mapOf(
@@ -168,6 +218,7 @@ data class WizardSave(
         "treasureCards" to treasureCards,
         "completedQuestIds" to completedQuestIds,
         "ownedGearIds" to ownedGearIds,
+        "discoveredGearIds" to effectiveDiscoveredGearIds.take(200),
         "ownedCastleIds" to ownedCastleIds,
         "ownedFurnitureIds" to ownedFurnitureIds,
         "placedFurnitureIds" to placedFurnitureIds,
@@ -176,6 +227,15 @@ data class WizardSave(
         "hairColorIndex" to hairColorIndex,
         "hatStyleIndex" to hatStyleIndex,
         "robeTrimColorIndex" to robeTrimColorIndex,
+        "isFemale" to isFemale,
+        "cosmeticHatId" to cosmeticHatId,
+        "cosmeticRobeId" to cosmeticRobeId,
+        "cosmeticWandId" to cosmeticWandId,
+        "hatColorIndex" to hatColorIndex,
+        "robeColorIndex" to robeColorIndex,
+        "wandColorIndex" to wandColorIndex,
+        "petColorIndex" to petColorIndex,
+        "petNames" to petNames,
         "petAffinities" to petAffinities,
         "hatchedPetTraits" to hatchedPetTraits,
         "reagents" to reagents,
@@ -209,16 +269,36 @@ data class PublicWizard(
     val equippedRobeId: String = "robe_apprentice",
     val equippedWandId: String = "wand_ember",
     val equippedPetId: String = "pet_imp",
+    val cosmeticHatId: String = "",
+    val cosmeticRobeId: String = "",
+    val cosmeticWandId: String = "",
     val skinToneIndex: Long = 1L,
     val hairStyleIndex: Long = 0L,
     val hairColorIndex: Long = 1L,
     val hatStyleIndex: Long = 0L,
     val robeTrimColorIndex: Long = 0L,
+    @get:PropertyName("isFemale")
+    @PropertyName("isFemale")
+    val isFemale: Boolean = false,
+    val hatColorIndex: Long = -1L,
+    val robeColorIndex: Long = -1L,
+    val wandColorIndex: Long = -1L,
+    val petColorIndex: Long = -1L,
+    val equippedPetName: String = "",
     val estateOwnerId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
+
+    val visualHatId: String
+        get() = cosmeticHatId.ifBlank { equippedHatId }.ifBlank { "hat_apprentice" }
+
+    val visualRobeId: String
+        get() = cosmeticRobeId.ifBlank { equippedRobeId }.ifBlank { "robe_apprentice" }
+
+    val visualWandId: String
+        get() = cosmeticWandId.ifBlank { equippedWandId }.ifBlank { "wand_ember" }
 
     val appearance: WizardAppearance
         get() = WizardAppearance(
@@ -226,7 +306,12 @@ data class PublicWizard(
             hairStyleIndex = hairStyleIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex),
             hairColorIndex = hairColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex),
             hatStyleIndex = hatStyleIndex.toInt().coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex),
-            robeTrimColorIndex = robeTrimColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex)
+            robeTrimColorIndex = robeTrimColorIndex.toInt().coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex),
+            isFemale = isFemale,
+            hatColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(hatColorIndex.toInt()),
+            robeColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(robeColorIndex.toInt()),
+            wandColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(wandColorIndex.toInt()),
+            petColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(petColorIndex.toInt())
         )
 
     fun isOnlineRecently(

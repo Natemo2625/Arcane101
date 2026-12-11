@@ -119,6 +119,93 @@ internal object HumanMeshes3D {
     }
 
     /**
+     * Sculpted feminine head + slender neck + softer brow + higher cheekbones + fuller lips + tapered jawline.
+     */
+    fun createFemaleHumanHead(): FloatArray {
+        val mb = SmoothMeshBuilder()
+        val slices = 36
+        val stacks = 26
+        val rings = ArrayList<List<LoftVertex>>(stacks + 1)
+
+        for (st in 0..stacks) {
+            val v = st / stacks.toFloat()
+            val row = ArrayList<LoftVertex>(slices)
+            for (sl in 0 until slices) {
+                val th = (2.0 * PI * sl / slices).toFloat()
+                val front = cos(th)
+                val side = sin(th)
+
+                if (v <= 0.78f) {
+                    val hv = v / 0.78f
+                    val phi = (hv * PI).toFloat()
+                    var y = cos(phi) * 0.96f
+                    val baseR = sin(phi).coerceAtLeast(0.025f)
+
+                    val lowerMask = (-y).coerceIn(0f, 1f)
+                    val jawTaper = 1f - lowerMask * 0.36f
+                    val rx = baseR * 0.87f * jawTaper
+                    val rz = baseR * (1.00f - lowerMask * 0.16f)
+
+                    val cheek = gauss(y - (-0.03f), 0.20f) * gauss(abs(side) - 0.54f, 0.24f) * max(0f, front) * 0.105f
+                    val brow = gauss(y - 0.25f, 0.09f) * max(0f, front - 0.38f) * 0.055f
+                    val socketHollow = if (front > 0.45f) {
+                        gauss(y - 0.10f, 0.11f) * gauss(abs(side) - 0.34f, 0.15f) * (front - 0.45f) * 0.13f
+                    } else 0f
+                    val noseBridge = if (front > 0.5f) {
+                        gauss(side, 0.10f) * gauss(y - 0.03f, 0.17f) * ((y + 0.18f).coerceIn(0f, 0.36f) / 0.36f) * 0.16f
+                    } else 0f
+                    val noseTip = if (front > 0.5f) {
+                        gauss(side, 0.095f) * gauss(y - (-0.11f), 0.06f) * 0.115f
+                    } else 0f
+                    val nostrils = if (front > 0.5f) {
+                        gauss(abs(side) - 0.085f, 0.05f) * gauss(y - (-0.14f), 0.04f) * 0.048f
+                    } else 0f
+                    val upperLip = if (front > 0.5f) {
+                        gauss(side, 0.20f) * gauss(y - (-0.33f), 0.036f) * 0.075f
+                    } else 0f
+                    val lipCrease = if (front > 0.5f) {
+                        gauss(side, 0.18f) * gauss(y - (-0.38f), 0.020f) * 0.042f
+                    } else 0f
+                    val lowerLip = if (front > 0.5f) {
+                        gauss(side, 0.17f) * gauss(y - (-0.43f), 0.040f) * 0.075f
+                    } else 0f
+                    val chinBump = if (front > 0.25f) {
+                        gauss(side, 0.19f) * gauss(y - (-0.68f), 0.15f) * front * 0.085f
+                    } else 0f
+                    val earRidge = gauss(abs(side) - 0.94f, 0.11f) * gauss(front - (-0.06f), 0.15f) * gauss(y - (-0.02f), 0.18f) * 0.13f
+
+                    val x = side * rx + side * (cheek + earRidge)
+                    val z = front * rz + brow - socketHollow + noseBridge + noseTip + nostrils + upperLip - lipCrease + lowerLip + chinBump
+                    if (hv > 0.86f) {
+                        val blend = ((hv - 0.86f) / 0.14f).coerceIn(0f, 1f)
+                        y *= (1f - blend * 0.18f)
+                    }
+
+                    val lipMask = (gauss(y - (-0.33f), 0.048f) + gauss(y - (-0.43f), 0.048f)).coerceAtMost(1f) *
+                        gauss(side, 0.19f) * max(0f, front - 0.45f)
+                    val cheekFlush = cheek * 4.5f
+                    val socketShade = (socketHollow * 1.3f + lipCrease * 1.6f).coerceIn(0f, 0.20f)
+                    val cr = (1f - socketShade * 0.40f + cheekFlush * 0.05f).coerceIn(0.78f, 1.05f)
+                    val cg = (1f - lipMask * 0.30f - socketShade * 0.60f).coerceIn(0.60f, 1.0f)
+                    val cb = (1f - lipMask * 0.26f - socketShade * 0.56f).coerceIn(0.60f, 1.0f)
+                    row.add(LoftVertex(x, y, z, cr, cg, cb))
+                } else {
+                    val nv = (v - 0.78f) / 0.22f
+                    val y = -0.82f - nv * 0.88f
+                    val neckR = 0.35f + nv * nv * 0.10f
+                    val cr = 0.96f - (1f - nv) * 0.04f
+                    val cg = 0.94f - (1f - nv) * 0.05f
+                    val cb = 0.93f - (1f - nv) * 0.05f
+                    row.add(LoftVertex(side * neckR, y, front * (neckR * 0.94f) - 0.08f, cr, cg, cb))
+                }
+            }
+            rings.add(row)
+        }
+        mb.addLoftRings(rings, closeStart = true, closeEnd = true)
+        return mb.buildFloatArray()
+    }
+
+    /**
      * Flush almond-shaped eye plate seated cleanly inside the head's orbital socket.
      * Local front (+Z) curves gently with sclera white + darker upper lash shadow rim.
      */
@@ -526,31 +613,115 @@ internal object HumanMeshes3D {
     }
 
     /**
-     * Continuous sculpted natural hair styles 0..4 plus tucked cap for wearing hats.
-     * Sized to hug [createNaturalHumanHead] without floating balls or cones.
+     * Sculpted feminine upper body + fitted robe bodice with narrower shoulders, contoured bust,
+     * cinched waist, and hip flare.
+     */
+    fun createFemaleHumanTorsoGarment(): FloatArray {
+        val mb = SmoothMeshBuilder()
+        val slices = 32
+        val stacks = 16
+        val rings = ArrayList<List<LoftVertex>>(stacks + 1)
+        for (st in 0..stacks) {
+            val t = st / stacks.toFloat()
+            val y = 1.0f - t
+            val row = ArrayList<LoftVertex>(slices)
+            for (sl in 0 until slices) {
+                val th = (2.0 * PI * sl / slices).toFloat()
+                val front = cos(th)
+                val side = sin(th)
+                val shoulderW = when {
+                    t < 0.14f -> 0.40f + (t / 0.14f) * 0.56f
+                    t < 0.80f -> 0.96f - (t - 0.14f) * 0.36f
+                    else -> 0.72f + (t - 0.80f) * 0.75f
+                }
+                val waistCinch = exp(-((t - 0.76f) * (t - 0.76f)) / 0.020f) * 0.17f
+                val beltRidge = exp(-((t - 0.82f) * (t - 0.82f)) / 0.004f) * 0.08f
+                val collarRim = exp(-((t - 0.06f) * (t - 0.06f)) / 0.004f) * 0.06f
+                val bustLift = max(0f, front) * exp(-((t - 0.36f) * (t - 0.36f)) / 0.022f) *
+                    (0.18f + 0.06f * gauss(abs(side) - 0.38f, 0.24f))
+                val chestDepth = 0.68f + sin(t * PI.toFloat()) * 0.12f + bustLift + (if (t > 0.80f) (t - 0.80f) * 0.32f else 0f)
+                val rx = (shoulderW - waistCinch + beltRidge + collarRim).coerceAtLeast(0.30f)
+                val rz = (chestDepth - waistCinch + beltRidge + collarRim).coerceAtLeast(0.28f)
+
+                val onLapel = front > 0.72f && abs(side) < 0.22f && t > 0.08f && t < 0.80f
+                val onBelt = t in 0.78f..0.87f
+                val onCollar = t < 0.11f
+                val cr = when {
+                    onBelt -> 0.58f
+                    onLapel || onCollar -> 0.90f
+                    else -> 1.0f
+                }
+                val cg = when {
+                    onBelt -> 0.48f
+                    onLapel || onCollar -> 0.88f
+                    else -> 1.0f
+                }
+                val cb = when {
+                    onBelt -> 0.42f
+                    onLapel || onCollar -> 0.86f
+                    else -> 1.0f
+                }
+                row.add(LoftVertex(side * rx, y, front * rz, cr, cg, cb))
+            }
+            rings.add(row)
+        }
+        mb.addLoftRings(rings, closeStart = true, closeEnd = true)
+        return mb.buildFloatArray()
+    }
+
+    /**
+     * Graceful flared A-line pleated skirt matching the waist of [createFemaleHumanTorsoGarment].
+     */
+    fun createFemaleHumanCoatSkirt(): FloatArray {
+        val mb = SmoothMeshBuilder()
+        val slices = 32
+        val stacks = 10
+        val rings = ArrayList<List<LoftVertex>>(stacks + 1)
+        for (st in 0..stacks) {
+            val f = st / stacks.toFloat()
+            val y = 0.04f - f * 1.06f
+            val row = ArrayList<LoftVertex>(slices)
+            for (sl in 0 until slices) {
+                val th = (2.0 * PI * sl / slices).toFloat()
+                val front = cos(th)
+                val side = sin(th)
+                val fold = sin(th * 9f) * 0.06f * f
+                val frontOpening = if (front > 0.84f) (front - 0.84f) * 0.07f * f else 0f
+                val rx = 0.82f + f * 0.48f + fold
+                val rz = 0.74f + f * 0.42f + fold - frontOpening
+                val hemShade = if (f > 0.88f) 0.84f else 1.0f - abs(fold) * 0.8f
+                row.add(LoftVertex(side * rx, y, front * rz, hemShade, hemShade, hemShade))
+            }
+            rings.add(row)
+        }
+        mb.addLoftRings(rings, closeStart = true, closeEnd = false)
+        return mb.buildFloatArray()
+    }
+
+    /**
+     * Continuous sculpted natural hair styles 0..4 plus tucked versions that preserve
+     * each hairstyle's signature silhouette beneath the hat brim without poking upward.
      */
     fun createHairStyle(styleIndex: Int, tuckedUnderHat: Boolean): FloatArray {
         val mb = SmoothMeshBuilder()
         val slices = 28
         val stacks = 14
-        // Base smooth cranial hair cap covering crown, temples, and nape
         val capRings = ArrayList<List<LoftVertex>>(stacks + 1)
         for (st in 0..stacks) {
-            val f = st / stacks.toFloat() // 0 crown .. 1 hairline/nape
-            val phi = (f * PI * (if (tuckedUnderHat) 0.56 else 0.72)).toFloat()
-            val y = cos(phi) * 1.02f + 0.04f
+            val f = st / stacks.toFloat()
+            val phi = (f * PI * (if (tuckedUnderHat) 0.54 else 0.72)).toFloat()
+            val y = cos(phi) * 1.02f + (if (tuckedUnderHat) 0.01f else 0.04f)
             val rBase = sin(phi).coerceAtLeast(0.03f)
             val row = ArrayList<LoftVertex>(slices)
             for (sl in 0 until slices) {
                 val th = (2.0 * PI * sl / slices).toFloat()
                 val front = cos(th)
                 val side = sin(th)
-                // Raise front hairline over forehead while draping lower down the back nape
                 val frontLift = if (front > 0.35f) (front - 0.35f) * f * 0.42f else 0f
-                val backDrape = if (front < -0.15f) (-front - 0.15f) * f * (if (tuckedUnderHat) 0.18f else 0.38f) else 0f
-                val strandWave = 1f + sin(th * 12f) * 0.032f * f
-                val rx = (rBase * 0.97f + 0.04f) * strandWave
-                val rz = (rBase * 1.06f + 0.04f) * strandWave
+                val backDrape = if (front < -0.15f) (-front - 0.15f) * f * (if (tuckedUnderHat) 0.22f else 0.38f) else 0f
+                val strandWave = 1f + sin(th * 12f) * (if (tuckedUnderHat) 0.018f else 0.032f) * f
+                val rx = (rBase * (if (tuckedUnderHat) 0.96f else 0.97f) + 0.035f) * strandWave
+                val rz = (rBase * (if (tuckedUnderHat) 1.04f else 1.06f) + 0.035f) * strandWave
                 val shade = 0.86f + 0.14f * (1f - f)
                 row.add(LoftVertex(side * rx, y + frontLift - backDrape, front * rz - 0.02f, shade, shade, shade))
             }
@@ -558,100 +729,125 @@ internal object HumanMeshes3D {
         }
         mb.addLoftRings(capRings, closeStart = true, closeEnd = true)
 
-        if (!tuckedUnderHat) {
-            when (styleIndex) {
-                0 -> {
-                    // Swept bangs + layered nape locks
-                    for (side in listOf(-1f, 1f)) {
-                        val lock = (0..5).map { st ->
-                            val u = st / 5f
-                            val lx = side * (0.88f - u * 0.10f)
-                            val ly = 0.30f - u * 0.86f
-                            val lz = 0.30f - u * 0.18f
-                            val lr = 0.22f * (1f - u * 0.55f)
-                            (0 until 10).map { sl ->
-                                val th = (2.0 * PI * sl / 10).toFloat()
-                                LoftVertex(lx + cos(th) * lr * 0.65f, ly, lz + sin(th) * lr, 0.95f, 0.95f, 0.95f)
-                            }
+        when (styleIndex) {
+            0 -> {
+                // Short Tapered: layered cheek & nape locks (lowered under hats so temples stay tidy)
+                val startY = if (tuckedUnderHat) 0.20f else 0.30f
+                val dropY = if (tuckedUnderHat) 0.72f else 0.86f
+                for (side in listOf(-1f, 1f)) {
+                    val lock = (0..5).map { st ->
+                        val u = st / 5f
+                        val lx = side * (0.86f - u * 0.10f)
+                        val ly = startY - u * dropY
+                        val lz = 0.26f - u * 0.20f
+                        val lr = (if (tuckedUnderHat) 0.19f else 0.22f) * (1f - u * 0.55f)
+                        (0 until 10).map { sl ->
+                            val th = (2.0 * PI * sl / 10).toFloat()
+                            LoftVertex(lx + cos(th) * lr * 0.65f, ly, lz + sin(th) * lr, 0.95f, 0.95f, 0.95f)
                         }
-                        mb.addLoftRings(lock, closeStart = true, closeEnd = true)
                     }
+                    mb.addLoftRings(lock, closeStart = true, closeEnd = true)
                 }
-                1 -> {
-                    // Long flowing wavy hair draped naturally down past the shoulders
-                    val capeRows = 10
-                    val capeCols = 14
-                    val longRings = ArrayList<List<LoftVertex>>(capeRows + 1)
-                    for (r in 0..capeRows) {
-                        val u = r / capeRows.toFloat()
-                        val y = 0.32f - u * 2.15f
-                        val spread = 0.88f + u * 0.38f
-                        val thick = (0.20f * (1f - u * 0.45f)).coerceAtLeast(0.06f)
-                        val backZ = -0.62f - sin(u * PI.toFloat() * 0.7f) * 0.34f
-                        val row = ArrayList<LoftVertex>(capeCols * 2)
-                        for (c in 0 until capeCols) {
-                            val a = -PI.toFloat() * 0.5f + (c / (capeCols - 1f)) * PI.toFloat()
-                            val wave = sin(a * 6f + u * 3f) * 0.04f
-                            row.add(LoftVertex(sin(a) * spread, y, backZ + cos(a) * 0.28f + thick + wave, 0.94f, 0.94f, 0.94f))
-                        }
-                        for (c in capeCols - 1 downTo 0) {
-                            val a = -PI.toFloat() * 0.5f + (c / (capeCols - 1f)) * PI.toFloat()
-                            row.add(LoftVertex(sin(a) * spread, y, backZ + cos(a) * 0.28f - thick, 0.84f, 0.84f, 0.84f))
-                        }
-                        longRings.add(row)
+            }
+            1 -> {
+                // Long Flowing: flowing back mane draping smoothly from below the hat rim
+                val capeRows = 10
+                val capeCols = 14
+                val topY = if (tuckedUnderHat) 0.20f else 0.32f
+                val totalDrop = if (tuckedUnderHat) 2.02f else 2.15f
+                val longRings = ArrayList<List<LoftVertex>>(capeRows + 1)
+                for (r in 0..capeRows) {
+                    val u = r / capeRows.toFloat()
+                    val y = topY - u * totalDrop
+                    val spread = 0.88f + u * 0.38f
+                    val thick = (0.20f * (1f - u * 0.45f)).coerceAtLeast(0.06f)
+                    val backZ = -0.62f - sin(u * PI.toFloat() * 0.7f) * 0.34f
+                    val row = ArrayList<LoftVertex>(capeCols * 2)
+                    for (c in 0 until capeCols) {
+                        val a = -PI.toFloat() * 0.5f + (c / (capeCols - 1f)) * PI.toFloat()
+                        val wave = sin(a * 6f + u * 3f) * 0.04f
+                        row.add(LoftVertex(sin(a) * spread, y, backZ + cos(a) * 0.28f + thick + wave, 0.94f, 0.94f, 0.94f))
                     }
-                    mb.addLoftRings(longRings, closeStart = true, closeEnd = true)
+                    for (c in capeCols - 1 downTo 0) {
+                        val a = -PI.toFloat() * 0.5f + (c / (capeCols - 1f)) * PI.toFloat()
+                        row.add(LoftVertex(sin(a) * spread, y, backZ + cos(a) * 0.28f - thick, 0.84f, 0.84f, 0.84f))
+                    }
+                    longRings.add(row)
                 }
-                2 -> {
-                    // Wind-swept layered hair tufts curving seamlessly from crown
+                mb.addLoftRings(longRings, closeStart = true, closeEnd = true)
+            }
+            2 -> {
+                // Spiky Crest: crown wind tufts when hatless, flared temple/nape spikes below hat band
+                if (!tuckedUnderHat) {
                     for (i in -2..2) {
                         val baseAngle = i * 0.32f
                         val tuft = (0..6).map { st ->
                             val u = st / 6f
-                            val tx = sin(baseAngle) * (0.30f + u * 0.42f)
-                            val ty = 0.84f + sin(u * PI.toFloat() * 0.65f) * 0.44f - abs(i) * 0.07f
-                            val tz = 0.16f - u * 0.78f
-                            val tr = 0.24f * (1f - u * 0.78f)
+                            val tx = sin(baseAngle) * (0.28f + u * 0.44f)
+                            val ty = 0.78f + sin(u * PI.toFloat() * 0.65f) * 0.24f - abs(i) * 0.06f
+                            val tz = 0.14f - u * 0.76f
+                            val tr = 0.21f * (1f - u * 0.78f)
                             (0 until 10).map { sl ->
                                 val th = (2.0 * PI * sl / 10).toFloat()
-                                LoftVertex(tx + cos(th) * tr, ty + sin(th) * tr * 0.7f, tz, 0.98f - u * 0.1f, 0.98f - u * 0.1f, 0.98f - u * 0.1f)
+                                LoftVertex(tx + cos(th) * tr, ty + sin(th) * tr * 0.65f, tz, 0.98f - u * 0.1f, 0.98f - u * 0.1f, 0.98f - u * 0.1f)
                             }
                         }
                         mb.addLoftRings(tuft, closeStart = true, closeEnd = true)
                     }
-                }
-                3 -> {
-                    // Twin sculpted side braids curving naturally past cheeks & shoulders
+                } else {
                     for (side in listOf(-1f, 1f)) {
-                        val braid = (0..9).map { st ->
-                            val u = st / 9f
-                            val bx = side * (0.94f + sin(u * PI.toFloat()) * 0.12f)
-                            val by = 0.25f - u * 1.90f
-                            val bz = -0.18f + u * 0.10f
-                            val br = (0.20f + sin(u * 22f) * 0.035f) * (1f - u * 0.48f)
-                            (0 until 10).map { sl ->
-                                val th = (2.0 * PI * sl / 10).toFloat()
-                                LoftVertex(bx + cos(th) * br, by, bz + sin(th) * br, 0.92f, 0.92f, 0.92f)
+                        for (tier in 0..1) {
+                            val spike = (0..5).map { st ->
+                                val u = st / 5f
+                                val lx = side * (0.86f + u * (0.22f - tier * 0.06f))
+                                val ly = (0.30f - tier * 0.24f) - u * 0.22f
+                                val lz = (0.14f - tier * 0.32f) - u * 0.24f
+                                val lr = 0.18f * (1f - u * 0.82f)
+                                (0 until 8).map { sl ->
+                                    val th = (2.0 * PI * sl / 8).toFloat()
+                                    LoftVertex(lx + cos(th) * lr * 0.6f, ly + sin(th) * lr * 0.7f, lz, 0.94f, 0.94f, 0.94f)
+                                }
                             }
+                            mb.addLoftRings(spike, closeStart = true, closeEnd = true)
                         }
-                        mb.addLoftRings(braid, closeStart = true, closeEnd = true)
                     }
                 }
-                else -> {
-                    // Side-swept scholarly fringe curving naturally across brow
-                    val fringe = (0..6).map { st ->
-                        val u = st / 6f
-                        val fx = -0.45f + u * 1.25f
-                        val fy = 0.78f - u * 0.42f
-                        val fz = 0.74f - abs(u - 0.4f) * 0.28f
-                        val fr = 0.24f * sin(u * PI.toFloat()).coerceAtLeast(0.22f)
+            }
+            3 -> {
+                // Twin Braids: always drape cleanly past cheeks & shoulders even under a hat!
+                val startY = if (tuckedUnderHat) 0.16f else 0.25f
+                val dropY = if (tuckedUnderHat) 1.80f else 1.90f
+                for (side in listOf(-1f, 1f)) {
+                    val braid = (0..9).map { st ->
+                        val u = st / 9f
+                        val bx = side * (0.94f + sin(u * PI.toFloat()) * 0.12f)
+                        val by = startY - u * dropY
+                        val bz = -0.18f + u * 0.10f
+                        val br = (0.20f + sin(u * 22f) * 0.035f) * (1f - u * 0.48f)
                         (0 until 10).map { sl ->
                             val th = (2.0 * PI * sl / 10).toFloat()
-                            LoftVertex(fx, fy + cos(th) * fr, fz + sin(th) * fr * 0.65f, 0.96f, 0.96f, 0.96f)
+                            LoftVertex(bx + cos(th) * br, by, bz + sin(th) * br, 0.92f, 0.92f, 0.92f)
                         }
                     }
-                    mb.addLoftRings(fringe, closeStart = true, closeEnd = true)
+                    mb.addLoftRings(braid, closeStart = true, closeEnd = true)
                 }
+            }
+            else -> {
+                // Side Swept: scholarly fringe curving across the brow (tucked just below brim when wearing hat)
+                val baseY = if (tuckedUnderHat) 0.44f else 0.78f
+                val slopeY = if (tuckedUnderHat) 0.30f else 0.42f
+                val fringe = (0..6).map { st ->
+                    val u = st / 6f
+                    val fx = -0.44f + u * 1.22f
+                    val fy = baseY - u * slopeY
+                    val fz = (if (tuckedUnderHat) 0.78f else 0.74f) - abs(u - 0.4f) * 0.28f
+                    val fr = (if (tuckedUnderHat) 0.17f else 0.24f) * sin(u * PI.toFloat()).coerceAtLeast(0.22f)
+                    (0 until 10).map { sl ->
+                        val th = (2.0 * PI * sl / 10).toFloat()
+                        LoftVertex(fx, fy + cos(th) * fr, fz + sin(th) * fr * 0.65f, 0.96f, 0.96f, 0.96f)
+                    }
+                }
+                mb.addLoftRings(fringe, closeStart = true, closeEnd = true)
             }
         }
         return mb.buildFloatArray()
@@ -768,28 +964,115 @@ internal object HumanMeshes3D {
 
     /**
      * Continuous draped Necromancer / Cultist Hood + Shoulder Cowl.
+     * Sculpted with a full domed hood roof + overhanging brow peak and a thick
+     * double-walled open-front cowl framing the cheeks and shoulders without face clipping.
      */
     fun createHoodCowl(): FloatArray {
         val mb = SmoothMeshBuilder()
         val slices = 26
-        val stacks = 14
-        val rings = ArrayList<List<LoftVertex>>(stacks + 1)
-        for (st in 0..stacks) {
-            val t = st / stacks.toFloat() // 0 = pointed hood tail back, 1 = shoulder mantle rim
-            val y = 0.85f - t * 1.45f
-            val r = 0.10f + sin(t * PI.toFloat() * 0.65f) * 0.62f + (if (t > 0.72f) (t - 0.72f) * 1.3f else 0f)
-            val offZ = -0.62f + sin(t * PI.toFloat() * 0.7f) * 0.60f
+
+        // Part A: Full hood dome from pointed back peak down to brow rim (z in front of forehead)
+        val domeStacks = 9
+        val domeRings = ArrayList<List<LoftVertex>>(domeStacks + 1)
+        for (st in 0..domeStacks) {
+            val u = st / domeStacks.toFloat() // 0 = pointed back tip -> 1 = lower brow/temple rim
+            val phi = (u * PI * 0.56).toFloat()
+            val yCenter = 0.94f - u * 0.56f
+            val rx = (0.06f + sin(phi) * 0.72f).coerceAtLeast(0.04f)
+            val rz = (0.06f + sin(phi) * 0.76f).coerceAtLeast(0.04f)
+            val offZ = -0.58f * (1f - u) * (1f - u)
             val row = (0 until slices).map { sl ->
                 val th = (2.0 * PI * sl / slices).toFloat()
                 val front = cos(th)
-                // Open front face cutout on middle rings
-                val pullBack = if (front > 0.4f && t in 0.25f..0.75f) (front - 0.4f) * 0.35f else 0f
-                val tint = 0.85f + 0.15f * (1f - t)
-                LoftVertex(sin(th) * r, y, offZ + front * r - pullBack, tint, tint, tint)
+                val side = sin(th)
+                val browDip = if (front > 0f) -front * front * u * 0.16f else -(-front) * u * 0.10f
+                val browPush = if (front > 0.35f) (front - 0.35f) * u * 0.14f else 0f
+                val tint = 0.88f + 0.12f * (1f - u)
+                LoftVertex(side * rx, yCenter + browDip, offZ + front * rz + browPush, tint, tint, tint)
+            }
+            domeRings.add(row)
+        }
+        mb.addLoftRings(domeRings, closeStart = true, closeEnd = false)
+
+        // Part B: Thick double-walled open-front cowl framing temples, cheeks, nape, and chest collar
+        val cowlStacks = 9
+        val arcCols = 16
+        val cowlRings = ArrayList<List<LoftVertex>>(cowlStacks + 1)
+        for (st in 0..cowlStacks) {
+            val u = st / cowlStacks.toFloat() // 0 = upper temple edge -> 1 = flared shoulder mantle
+            val y = 0.44f - u * 1.06f
+            val rOuterX = 0.78f + u * 0.18f + (if (u > 0.65f) (u - 0.65f) * 0.55f else 0f)
+            val rOuterZ = 0.80f + u * 0.10f + (if (u > 0.65f) (u - 0.65f) * 0.40f else 0f)
+            val rInnerX = rOuterX - 0.10f
+            val rInnerZ = rOuterZ - 0.10f
+            val openHalfAngle = (0.31f * PI.toFloat()) - u * 0.04f // ~56 deg opening in front of face
+            val row = ArrayList<LoftVertex>(arcCols * 2)
+            for (c in 0 until arcCols) {
+                val frac = c / (arcCols - 1f)
+                val th = openHalfAngle + frac * (2f * PI.toFloat() - 2f * openHalfAngle)
+                val shade = 0.90f - u * 0.08f
+                row.add(LoftVertex(sin(th) * rOuterX, y, cos(th) * rOuterZ, shade, shade, shade))
+            }
+            for (c in arcCols - 1 downTo 0) {
+                val frac = c / (arcCols - 1f)
+                val th = openHalfAngle + frac * (2f * PI.toFloat() - 2f * openHalfAngle)
+                row.add(LoftVertex(sin(th) * rInnerX, y, cos(th) * rInnerZ, 0.68f, 0.68f, 0.68f))
+            }
+            cowlRings.add(row)
+        }
+        mb.addLoftRings(cowlRings, closeStart = true, closeEnd = true)
+        return mb.buildFloatArray()
+    }
+
+    /**
+     * Sculpted puffed Scholar Beret with tucked headband seated cleanly around the upper hair dome
+     * so the crown puff clears the skull and hair apex with zero clipping.
+     */
+    fun createScholarBeret(): FloatArray {
+        val mb = SmoothMeshBuilder()
+        val slices = 28
+        val stacks = 12
+        val rings = ArrayList<List<LoftVertex>>(stacks + 1)
+        for (st in 0..stacks) {
+            val t = st / stacks.toFloat() // 0 = fitted headband rim -> 1 = puffy beret stem
+            val y: Float
+            val r: Float
+            val offX: Float
+            val offZ: Float
+            val tint: Float
+            when {
+                t < 0.22f -> {
+                    val u = t / 0.22f
+                    y = 0.78f + u * 0.16f
+                    r = 0.76f + u * 0.16f
+                    offX = 0.02f * u
+                    offZ = -0.02f * u
+                    tint = 0.72f
+                }
+                t < 0.85f -> {
+                    val u = (t - 0.22f) / 0.63f
+                    y = 0.94f + sin(u * PI.toFloat() * 0.5f) * 0.44f
+                    r = 0.92f + sin(u * PI.toFloat() * 0.68f) * 0.34f - u * u * 0.76f
+                    offX = 0.02f + u * 0.09f
+                    offZ = -0.02f - u * 0.05f
+                    tint = 0.96f + 0.04f * u
+                }
+                else -> {
+                    val u = (t - 0.85f) / 0.15f
+                    y = 1.38f + u * 0.10f
+                    r = (0.18f * (1f - u * 0.78f)).coerceAtLeast(0.03f)
+                    offX = 0.11f
+                    offZ = -0.07f
+                    tint = 0.78f
+                }
+            }
+            val row = (0 until slices).map { sl ->
+                val th = (2.0 * PI * sl / slices).toFloat()
+                LoftVertex(offX + cos(th) * r, y, offZ + sin(th) * r, tint, tint, tint)
             }
             rings.add(row)
         }
-        mb.addLoftRings(rings, closeStart = true, closeEnd = false)
+        mb.addLoftRings(rings, closeStart = true, closeEnd = true)
         return mb.buildFloatArray()
     }
 }

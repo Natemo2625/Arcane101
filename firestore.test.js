@@ -238,6 +238,14 @@ test("Legacy WizardSave (/users/{uid}): owner CRUD & delete succeed; cross-user,
       wins: 5,
       hairStyleIndex: 3,
       hatStyleIndex: 1,
+      isFemale: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      isFemale: "yes",
       updatedAt: new Date(Date.now() - 500),
     })
   );
@@ -283,7 +291,13 @@ test("PublicWizard (/public_wizards/{uid}): filtered list succeeds; unfiltered l
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
   await assertSucceeds(
-    aliceDb.collection("public_wizards").doc(ALICE_UID).set(validPublicWizard(ALICE_UID))
+    aliceDb.collection("public_wizards").doc(ALICE_UID).set(validPublicWizard(ALICE_UID, { isFemale: true }))
+  );
+  await assertFails(
+    aliceDb.collection("public_wizards").doc(ALICE_UID).update({
+      isFemale: 123,
+      updatedAt: new Date(Date.now() - 400),
+    })
   );
   await assertSucceeds(
     bobDb.collection("public_wizards").where("lookingForSocial", "==", true).get()
@@ -340,6 +354,9 @@ test("Friendship (/friendships): create, recipient accept, participant list succ
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
   const now = new Date(Date.now() - 2000);
 
+  // Checking a deterministic friendship doc ID before creation must succeed (resource == null guard)
+  await assertSucceeds(aliceDb.collection("friendships").doc("nonexistent_pair").get());
+
   await assertSucceeds(
     aliceDb.collection("friendships").doc("fr_1").set({
       requesterId: ALICE_UID,
@@ -370,6 +387,7 @@ test("Friendship (/friendships): create, recipient accept, participant list succ
       updatedAt: new Date(Date.now() - 200),
     })
   );
+  await assertSucceeds(aliceDb.collection("friendships").doc("fr_1").delete());
 });
 
 test("BazaarOffer (/bazaar_offers): create, active query, non-seller claim succeed; self-claim and post-claim hijack fail", async () => {
@@ -1352,6 +1370,102 @@ test("PublicWizard (/public_wizards): 3D world presence coordinates, gear visual
     })
   );
 });
+
+test("Wizard customization anytime: rename, gear stitching, discoveredGearIds after selling, dyes, petNames & public sync", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const wizRef = aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_1");
+  const pubRef = aliceDb.collection("public_wizards").doc(ALICE_UID);
+
+  await assertSucceeds(
+    wizRef.set(
+      validWizardSave(ALICE_UID, {
+        ownedGearIds: ["hat_apprentice", "hat_emberforge", "robe_apprentice", "wand_ember", "pet_imp"],
+        discoveredGearIds: ["hat_apprentice", "hat_emberforge", "robe_apprentice", "wand_ember", "pet_imp"],
+        cosmeticHatId: "",
+        cosmeticRobeId: "",
+        cosmeticWandId: "",
+        hatColorIndex: -1,
+        robeColorIndex: -1,
+        wandColorIndex: -1,
+        petColorIndex: -1,
+        petNames: {},
+      })
+    )
+  );
+  await assertSucceeds(
+    pubRef.set(
+      validPublicWizard(ALICE_UID, {
+        cosmeticHatId: "",
+        cosmeticRobeId: "",
+        cosmeticWandId: "",
+        equippedPetName: "Ember Imp",
+        hatColorIndex: -1,
+        robeColorIndex: -1,
+        wandColorIndex: -1,
+        petColorIndex: -1,
+      })
+    )
+  );
+
+  // Rename wizard, stitch sold/discovered hat, dye gear + pet, and name pet
+  await assertSucceeds(
+    wizRef.update({
+      wizardName: "Seraphina Ash",
+      ownedGearIds: ["hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp"],
+      discoveredGearIds: ["hat_apprentice", "hat_emberforge", "robe_apprentice", "wand_ember", "pet_imp"],
+      cosmeticHatId: "hat_emberforge",
+      cosmeticRobeId: "robe_apprentice",
+      cosmeticWandId: "wand_ember",
+      hatColorIndex: 4,
+      robeColorIndex: 7,
+      wandColorIndex: 10,
+      petColorIndex: 2,
+      petNames: { pet_imp: "Cinderpaw" },
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Sync updated cosmetics and pet name to public_wizards
+  await assertSucceeds(
+    pubRef.update({
+      wizardName: "Seraphina Ash",
+      cosmeticHatId: "hat_emberforge",
+      cosmeticRobeId: "robe_apprentice",
+      cosmeticWandId: "wand_ember",
+      equippedPetName: "Cinderpaw",
+      hatColorIndex: 4,
+      robeColorIndex: 7,
+      wandColorIndex: 10,
+      petColorIndex: 2,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Out-of-range dye index must fail
+  await assertFails(
+    wizRef.update({
+      hatColorIndex: 99,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // Too-short wizard name must fail
+  await assertFails(
+    wizRef.update({
+      wizardName: "A",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Too-long pet name on public_wizards must fail
+  await assertFails(
+    pubRef.update({
+      equippedPetName: "ThisPetNameIsWayTooLongForValidationLimit",
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+});
+
 
 
 

@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
 import com.example.model.MagicSchool
+import com.example.model.SpellKind
 import com.example.model.SpiralZone
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +38,10 @@ object ArcaneAudioManager {
         val delaySamples: Int,
         val durationSamples: Int,
         val amplitude: Float,
-        val timbre: SynthTimbre
+        val timbre: SynthTimbre,
+        val noiseMix: Float = 0f,
+        val attack: Float = 0.08f,
+        val release: Float = 0.32f
     )
 
     private data class ActiveVoice(
@@ -47,7 +51,10 @@ object ArcaneAudioManager {
         var ageSamples: Int = 0,
         val durationSamples: Int,
         val amplitude: Float,
-        val timbre: SynthTimbre
+        val timbre: SynthTimbre,
+        val noiseMix: Float = 0f,
+        val attack: Float = 0.08f,
+        val release: Float = 0.32f
     )
 
     private val lock = Object()
@@ -203,6 +210,232 @@ object ArcaneAudioManager {
         )
     }
 
+    private fun queueGrain(
+        freqHz: Float,
+        endFreqHz: Float,
+        delayMs: Int,
+        durationMs: Int,
+        amplitude: Float,
+        timbre: SynthTimbre,
+        noiseMix: Float = 0f,
+        attack: Float = 0.06f,
+        release: Float = 0.35f
+    ) {
+        pendingGrains.add(
+            DialogueGrain(
+                freqHz = freqHz.coerceAtLeast(35f),
+                endFreqHz = endFreqHz.coerceAtLeast(35f),
+                delaySamples = ((SAMPLE_RATE * delayMs) / 1000).coerceAtLeast(0),
+                durationSamples = ((SAMPLE_RATE * durationMs) / 1000).coerceAtLeast(180),
+                amplitude = amplitude.coerceIn(0.02f, 0.45f),
+                timbre = timbre,
+                noiseMix = noiseMix.coerceIn(0f, 0.95f),
+                attack = attack.coerceIn(0.01f, 0.45f),
+                release = release.coerceIn(0.05f, 0.85f)
+            )
+        )
+    }
+
+    fun playSpellCastSound(
+        spellId: String,
+        school: MagicSchool,
+        spellKind: SpellKind,
+        pipCost: Int,
+        fizzled: Boolean
+    ) {
+        if (_isMuted.value || !appInForeground || spellId == "pass" || spellId.isBlank()) return
+        val bias = ArcaneMusicThemes.pitchBiasForSchool(school)
+        val castTimbre = when (school) {
+            MagicSchool.FIRE -> SynthTimbre.BRASS
+            MagicSchool.ICE -> SynthTimbre.BELL
+            MagicSchool.STORM -> SynthTimbre.SYNTH_ELECTRIC
+            MagicSchool.MYTH -> SynthTimbre.LUTE
+            MagicSchool.LIFE -> SynthTimbre.FLUTE
+            MagicSchool.DEATH -> SynthTimbre.DARK_CHOIR
+            MagicSchool.BALANCE -> SynthTimbre.OUD
+        }
+
+        if (fizzled) {
+            queueGrain(310f * bias, 420f * bias, delayMs = 0, durationMs = 150, amplitude = 0.20f, timbre = castTimbre, noiseMix = 0.28f, attack = 0.08f, release = 0.40f)
+            queueGrain(360f * bias, 150f * bias, delayMs = 135, durationMs = 190, amplitude = 0.22f, timbre = SynthTimbre.OUD, noiseMix = 0.42f, attack = 0.04f, release = 0.60f)
+            return
+        }
+
+        val baseMidi = when (school) {
+            MagicSchool.FIRE -> 62
+            MagicSchool.ICE -> 72
+            MagicSchool.STORM -> 67
+            MagicSchool.MYTH -> 64
+            MagicSchool.LIFE -> 69
+            MagicSchool.DEATH -> 57
+            MagicSchool.BALANCE -> 65
+        }
+        val intervals = when {
+            spellKind == SpellKind.HEAL || spellKind == SpellKind.HOT -> intArrayOf(0, 4, 7, 11)
+            spellKind == SpellKind.BLADE || spellKind == SpellKind.SHIELD -> intArrayOf(0, 7, 12)
+            school == MagicSchool.DEATH -> intArrayOf(0, 3, 6, 11)
+            school == MagicSchool.BALANCE -> intArrayOf(0, 1, 5, 7)
+            else -> intArrayOf(0, 4, 7, 12)
+        }
+        intervals.forEachIndexed { idx, semi ->
+            val f = midiToFreq(baseMidi + semi) * bias
+            queueGrain(
+                freqHz = f,
+                endFreqHz = f * if (school == MagicSchool.DEATH) 0.96f else 1.05f,
+                delayMs = idx * 55,
+                durationMs = 160 + idx * 15,
+                amplitude = 0.17f,
+                timbre = castTimbre,
+                noiseMix = if (idx == 0) 0.22f else 0.08f,
+                attack = 0.05f,
+                release = 0.42f
+            )
+        }
+
+        val noiseColor = when (school) {
+            MagicSchool.FIRE -> 0.46f
+            MagicSchool.STORM -> 0.54f
+            MagicSchool.ICE -> 0.30f
+            MagicSchool.DEATH -> 0.36f
+            else -> 0.22f
+        }
+        val sweepStart = when (school) {
+            MagicSchool.STORM -> 420f
+            MagicSchool.ICE -> 880f
+            MagicSchool.DEATH -> 185f
+            else -> 260f
+        } * bias
+        val sweepEnd = if (spellKind.isFriendlySupport) sweepStart * 1.45f else sweepStart * 1.85f
+        queueGrain(
+            freqHz = sweepStart,
+            endFreqHz = sweepEnd,
+            delayMs = 160,
+            durationMs = if (pipCost >= 5) 460 else 340,
+            amplitude = 0.18f,
+            timbre = if (school == MagicSchool.LIFE) SynthTimbre.HARP else castTimbre,
+            noiseMix = noiseColor,
+            attack = 0.18f,
+            release = 0.48f
+        )
+
+        if (pipCost >= 6) {
+            queueGrain(
+                freqHz = 98f * bias,
+                endFreqHz = 130f * bias,
+                delayMs = 110,
+                durationMs = 420,
+                amplitude = 0.22f,
+                timbre = SynthTimbre.ORGAN,
+                noiseMix = 0.12f,
+                attack = 0.15f,
+                release = 0.55f
+            )
+        }
+    }
+
+    fun playSpellImpactSound(
+        spellId: String,
+        school: MagicSchool,
+        spellKind: SpellKind,
+        isHeal: Boolean,
+        fizzled: Boolean
+    ) {
+        if (_isMuted.value || !appInForeground || spellId == "pass" || spellId.isBlank()) return
+        val bias = ArcaneMusicThemes.pitchBiasForSchool(school)
+
+        if (fizzled) {
+            queueGrain(230f, 75f, delayMs = 0, durationMs = 240, amplitude = 0.24f, timbre = SynthTimbre.OUD, noiseMix = 0.55f, attack = 0.02f, release = 0.65f)
+            return
+        }
+
+        if (isHeal || spellKind == SpellKind.HEAL || spellKind == SpellKind.HOT) {
+            val chord = intArrayOf(0, 4, 7, 11, 14)
+            chord.forEachIndexed { i, s ->
+                val f = midiToFreq(69 + s)
+                queueGrain(f, f * 1.015f, delayMs = i * 48, durationMs = 280, amplitude = 0.19f, timbre = if (i % 2 == 0) SynthTimbre.HARP else SynthTimbre.BELL, attack = 0.03f, release = 0.62f)
+            }
+            return
+        }
+
+        when (spellKind) {
+            SpellKind.BLADE -> {
+                val f = midiToFreq(72) * bias
+                queueGrain(f * 0.8f, f * 1.5f, delayMs = 0, durationMs = 190, amplitude = 0.22f, timbre = SynthTimbre.BELL, noiseMix = 0.16f, attack = 0.02f, release = 0.55f)
+                queueGrain(f * 1.5f, f * 1.52f, delayMs = 60, durationMs = 260, amplitude = 0.18f, timbre = SynthTimbre.HARP, attack = 0.03f, release = 0.65f)
+                return
+            }
+            SpellKind.SHIELD -> {
+                val f = midiToFreq(60) * bias
+                queueGrain(f * 1.2f, f, delayMs = 0, durationMs = 220, amplitude = 0.25f, timbre = SynthTimbre.ORGAN, noiseMix = 0.12f, attack = 0.02f, release = 0.60f)
+                queueGrain(f * 2.0f, f * 1.98f, delayMs = 30, durationMs = 300, amplitude = 0.20f, timbre = SynthTimbre.BELL, attack = 0.02f, release = 0.68f)
+                return
+            }
+            SpellKind.TRAP, SpellKind.WEAKNESS -> {
+                val f = midiToFreq(58) * bias
+                queueGrain(f * 1.35f, f * 0.72f, delayMs = 0, durationMs = 160, amplitude = 0.24f, timbre = SynthTimbre.MARIMBA, noiseMix = 0.20f, attack = 0.01f, release = 0.50f)
+                queueGrain(f, f * 0.94f, delayMs = 55, durationMs = 250, amplitude = 0.20f, timbre = SynthTimbre.DARK_CHOIR, attack = 0.04f, release = 0.62f)
+                return
+            }
+            else -> Unit
+        }
+
+        queueGrain(138f, 44f, delayMs = 0, durationMs = 250, amplitude = 0.34f, timbre = SynthTimbre.MARIMBA, noiseMix = 0.25f, attack = 0.01f, release = 0.72f)
+        when (school) {
+            MagicSchool.FIRE -> {
+                queueGrain(280f, 110f, delayMs = 10, durationMs = 310, amplitude = 0.28f, timbre = SynthTimbre.BRASS, noiseMix = 0.62f, attack = 0.02f, release = 0.68f)
+            }
+            MagicSchool.ICE -> {
+                queueGrain(1320f, 920f, delayMs = 0, durationMs = 210, amplitude = 0.22f, timbre = SynthTimbre.BELL, noiseMix = 0.34f, attack = 0.01f, release = 0.58f)
+                queueGrain(1760f, 1480f, delayMs = 45, durationMs = 220, amplitude = 0.18f, timbre = SynthTimbre.MUSIC_BOX, attack = 0.01f, release = 0.62f)
+            }
+            MagicSchool.STORM -> {
+                queueGrain(740f, 120f, delayMs = 0, durationMs = 290, amplitude = 0.30f, timbre = SynthTimbre.SYNTH_ELECTRIC, noiseMix = 0.72f, attack = 0.01f, release = 0.68f)
+            }
+            MagicSchool.MYTH -> {
+                queueGrain(196f, 92f, delayMs = 15, durationMs = 280, amplitude = 0.26f, timbre = SynthTimbre.BRASS, noiseMix = 0.35f, attack = 0.02f, release = 0.65f)
+            }
+            MagicSchool.LIFE -> {
+                queueGrain(520f, 780f, delayMs = 15, durationMs = 240, amplitude = 0.22f, timbre = SynthTimbre.HARP, noiseMix = 0.20f, attack = 0.02f, release = 0.62f)
+            }
+            MagicSchool.DEATH -> {
+                queueGrain(185f, 98f, delayMs = 10, durationMs = 320, amplitude = 0.26f, timbre = SynthTimbre.DARK_CHOIR, noiseMix = 0.45f, attack = 0.03f, release = 0.70f)
+            }
+            MagicSchool.BALANCE -> {
+                queueGrain(660f, 440f, delayMs = 0, durationMs = 250, amplitude = 0.24f, timbre = SynthTimbre.BELL, noiseMix = 0.32f, attack = 0.02f, release = 0.64f)
+            }
+        }
+
+        if (spellKind == SpellKind.AOE_DAMAGE) {
+            queueGrain(120f, 42f, delayMs = 140, durationMs = 280, amplitude = 0.26f, timbre = SynthTimbre.ORGAN, noiseMix = 0.48f, attack = 0.02f, release = 0.70f)
+        }
+        if (spellKind == SpellKind.DRAIN) {
+            queueGrain(440f, 880f, delayMs = 165, durationMs = 260, amplitude = 0.21f, timbre = SynthTimbre.FLUTE, attack = 0.04f, release = 0.60f)
+            queueGrain(660f, 990f, delayMs = 225, durationMs = 240, amplitude = 0.18f, timbre = SynthTimbre.BELL, attack = 0.04f, release = 0.60f)
+        }
+
+        // Signature acoustic flourishes for iconic named spells
+        when (spellId.lowercase().removePrefix("tc_")) {
+            "hephaestus" -> {
+                queueGrain(1040f, 1020f, delayMs = 20, durationMs = 150, amplitude = 0.22f, timbre = SynthTimbre.BELL, attack = 0.01f, release = 0.70f)
+                queueGrain(1280f, 1260f, delayMs = 140, durationMs = 180, amplitude = 0.20f, timbre = SynthTimbre.BELL, attack = 0.01f, release = 0.70f)
+            }
+            "item_chronos_strike" -> {
+                for (tick in 0..3) {
+                    queueGrain(if (tick % 2 == 0) 1420f else 1080f, 1080f, delayMs = tick * 55, durationMs = 70, amplitude = 0.18f, timbre = SynthTimbre.MUSIC_BOX, attack = 0.01f, release = 0.45f)
+                }
+            }
+            "snow_angel", "seraph" -> {
+                queueGrain(988f, 1318f, delayMs = 40, durationMs = 240, amplitude = 0.19f, timbre = SynthTimbre.HARP, attack = 0.02f, release = 0.65f)
+            }
+            "orthrus", "sabertooth", "fire_cat" -> {
+                queueGrain(390f, 240f, delayMs = 25, durationMs = 220, amplitude = 0.22f, timbre = SynthTimbre.BRASS, noiseMix = 0.30f, attack = 0.03f, release = 0.60f)
+            }
+            "ra", "item_helios_nova", "item_astral_cataclysm" -> {
+                queueGrain(523f, 784f, delayMs = 30, durationMs = 320, amplitude = 0.22f, timbre = SynthTimbre.BRASS, attack = 0.04f, release = 0.68f)
+            }
+        }
+    }
+
     private fun startAudioLoop() {
         workerThread = Thread({
             var track: AudioTrack? = null
@@ -275,10 +508,10 @@ object ArcaneAudioManager {
                         track.play()
                     }
 
-                    // Drain newly queued dialogue syllables
+                    // Drain newly queued dialogue syllables & spell SFX
                     while (true) {
                         val g = pendingGrains.poll() ?: break
-                        if (delayedGrains.size < 24) {
+                        if (delayedGrains.size < 64) {
                             delayedGrains.add(g)
                         }
                     }
@@ -355,11 +588,11 @@ object ArcaneAudioManager {
                             bassSample = (fastSin(bassPhase) * 0.8f + fastSin(bassPhase * 2f) * 0.2f) * bEnv * 0.24f
                         }
 
-                        // 5. Light Percussion Pulse
+                        // 5. Noise generator (shared for percussion & spell SFX) + Light Percussion Pulse
+                        noiseState = noiseState * 1664525 + 1013904223
+                        val white = ((noiseState ushr 16) and 0xFFFF) / 32768f - 1f
                         var percSample = 0f
                         if (activeScore.percussionFlavor > 0) {
-                            noiseState = noiseState * 1664525 + 1013904223
-                            val white = ((noiseState ushr 16) and 0xFFFF) / 32768f - 1f
                             when (activeScore.percussionFlavor) {
                                 1 -> { // March drum / soft hi-hat on 8ths
                                     if (stepIndex % 4 == 0) {
@@ -399,7 +632,10 @@ object ArcaneAudioManager {
                                             endFreqHz = g.endFreqHz,
                                             durationSamples = g.durationSamples,
                                             amplitude = g.amplitude,
-                                            timbre = g.timbre
+                                            timbre = g.timbre,
+                                            noiseMix = g.noiseMix,
+                                            attack = g.attack,
+                                            release = g.release
                                         )
                                     )
                                     iter.remove()
@@ -421,8 +657,12 @@ object ArcaneAudioManager {
                                 }
                                 val curFreq = v.freqHz + (v.endFreqHz - v.freqHz) * progress
                                 v.phase = advancePhase(v.phase, curFreq)
-                                val env = adsrEnvelope(progress, attack = 0.08f, release = 0.32f)
-                                sfxMix += sampleTimbre(v.timbre, v.phase) * env * v.amplitude
+                                val env = adsrEnvelope(progress, attack = v.attack, release = v.release)
+                                val tone = sampleTimbre(v.timbre, v.phase)
+                                val sample = if (v.noiseMix > 0f) {
+                                    tone * (1f - v.noiseMix) + white * v.noiseMix
+                                } else tone
+                                sfxMix += sample * env * v.amplitude
                                 v.ageSamples++
                             }
                         }

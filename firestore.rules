@@ -52,6 +52,7 @@ service cloud.firestore {
              req.gold <= cur.gold + 50000 &&
              req.xp <= cur.xp + 30000 &&
              req.get('ownedGearIds', []).size() <= cur.get('ownedGearIds', []).size() + 8 &&
+             req.get('discoveredGearIds', []).size() <= cur.get('discoveredGearIds', []).size() + 200 &&
              req.get('ownedCastleIds', []).size() <= cur.get('ownedCastleIds', []).size() + 3 &&
              req.treasureCards.size() <= cur.treasureCards.size() + 6;
     }
@@ -81,14 +82,24 @@ service cloud.firestore {
              d.treasureCards is list && d.treasureCards.size() <= 50 &&
              d.completedQuestIds is list && d.completedQuestIds.size() <= 150 &&
              d.get('ownedGearIds', []) is list && d.get('ownedGearIds', []).size() <= 150 &&
+             d.get('discoveredGearIds', []) is list && d.get('discoveredGearIds', []).size() <= 200 &&
              d.get('ownedCastleIds', []) is list && d.get('ownedCastleIds', []).size() <= 20 &&
              d.get('ownedFurnitureIds', []) is list && d.get('ownedFurnitureIds', []).size() <= 60 &&
              d.get('placedFurnitureIds', []) is list && d.get('placedFurnitureIds', []).size() <= 20 &&
+             d.get('cosmeticHatId', '') is string && d.get('cosmeticHatId', '').size() <= 64 &&
+             d.get('cosmeticRobeId', '') is string && d.get('cosmeticRobeId', '').size() <= 64 &&
+             d.get('cosmeticWandId', '') is string && d.get('cosmeticWandId', '').size() <= 64 &&
              d.get('skinToneIndex', 0) in [0, 1, 2, 3, 4, 5] &&
              d.get('hairStyleIndex', 0) in [0, 1, 2, 3, 4] &&
              d.get('hairColorIndex', 0) in [0, 1, 2, 3, 4, 5, 6] &&
              d.get('hatStyleIndex', 0) in [0, 1, 2, 3] &&
              d.get('robeTrimColorIndex', 0) in [0, 1, 2, 3, 4, 5] &&
+             d.get('hatColorIndex', -1) is int && d.get('hatColorIndex', -1) >= -1 && d.get('hatColorIndex', -1) <= 15 &&
+             d.get('robeColorIndex', -1) is int && d.get('robeColorIndex', -1) >= -1 && d.get('robeColorIndex', -1) <= 15 &&
+             d.get('wandColorIndex', -1) is int && d.get('wandColorIndex', -1) >= -1 && d.get('wandColorIndex', -1) <= 15 &&
+             d.get('petColorIndex', -1) is int && d.get('petColorIndex', -1) >= -1 && d.get('petColorIndex', -1) <= 15 &&
+             d.get('isFemale', false) is bool &&
+             d.get('petNames', {}) is map && d.get('petNames', {}).size() <= 40 &&
              d.get('petAffinities', {}) is map && d.get('petAffinities', {}).size() <= 40 &&
              d.get('hatchedPetTraits', {}) is map && d.get('hatchedPetTraits', {}).size() <= 40 &&
              d.get('reagents', {}) is map && d.get('reagents', {}).size() <= 20 &&
@@ -118,11 +129,20 @@ service cloud.firestore {
              (!('equippedRobeId' in data) || (data.equippedRobeId is string && data.equippedRobeId.size() <= 64)) &&
              (!('equippedWandId' in data) || (data.equippedWandId is string && data.equippedWandId.size() <= 64)) &&
              (!('equippedPetId' in data) || (data.equippedPetId is string && data.equippedPetId.size() <= 64)) &&
+             (!('cosmeticHatId' in data) || (data.cosmeticHatId is string && data.cosmeticHatId.size() <= 64)) &&
+             (!('cosmeticRobeId' in data) || (data.cosmeticRobeId is string && data.cosmeticRobeId.size() <= 64)) &&
+             (!('cosmeticWandId' in data) || (data.cosmeticWandId is string && data.cosmeticWandId.size() <= 64)) &&
+             (!('equippedPetName' in data) || (data.equippedPetName is string && data.equippedPetName.size() <= 24)) &&
              (!('skinToneIndex' in data) || (data.skinToneIndex is int && data.skinToneIndex >= 0 && data.skinToneIndex <= 10)) &&
              (!('hairStyleIndex' in data) || (data.hairStyleIndex is int && data.hairStyleIndex >= 0 && data.hairStyleIndex <= 10)) &&
              (!('hairColorIndex' in data) || (data.hairColorIndex is int && data.hairColorIndex >= 0 && data.hairColorIndex <= 10)) &&
              (!('hatStyleIndex' in data) || (data.hatStyleIndex is int && data.hatStyleIndex >= 0 && data.hatStyleIndex <= 10)) &&
              (!('robeTrimColorIndex' in data) || (data.robeTrimColorIndex is int && data.robeTrimColorIndex >= 0 && data.robeTrimColorIndex <= 10)) &&
+             (!('hatColorIndex' in data) || (data.hatColorIndex is int && data.hatColorIndex >= -1 && data.hatColorIndex <= 15)) &&
+             (!('robeColorIndex' in data) || (data.robeColorIndex is int && data.robeColorIndex >= -1 && data.robeColorIndex <= 15)) &&
+             (!('wandColorIndex' in data) || (data.wandColorIndex is int && data.wandColorIndex >= -1 && data.wandColorIndex <= 15)) &&
+             (!('petColorIndex' in data) || (data.petColorIndex is int && data.petColorIndex >= -1 && data.petColorIndex <= 15)) &&
+             (!('isFemale' in data) || data.isFemale is bool) &&
              (!('estateOwnerId' in data) || (data.estateOwnerId is string && data.estateOwnerId.size() <= 128)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -373,9 +393,11 @@ service cloud.firestore {
                          'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
                          'equippedPinId', 'equippedCastleId',
                          'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
-                         'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                         'ownedGearIds', 'discoveredGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                         'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
-                         'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                         'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
+                         'petNames', 'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
                          'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                          'createdAt', 'updatedAt'
                        ]) &&
@@ -394,9 +416,11 @@ service cloud.firestore {
                          'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
                          'equippedPinId', 'equippedCastleId',
                          'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
-                         'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                         'ownedGearIds', 'discoveredGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                         'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
-                         'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                         'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
+                         'petNames', 'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
                          'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                          'updatedAt'
                        ]);
@@ -461,9 +485,11 @@ service cloud.firestore {
                            'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
                            'equippedPinId', 'equippedCastleId',
                            'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
-                           'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                           'ownedGearIds', 'discoveredGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                           'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
                            'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
-                           'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                           'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
+                           'petNames', 'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
                            'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                            'createdAt', 'updatedAt'
                          ]) &&
@@ -482,9 +508,11 @@ service cloud.firestore {
                            'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
                            'equippedPinId', 'equippedCastleId',
                            'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
-                           'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                           'ownedGearIds', 'discoveredGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                           'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
                            'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
-                           'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                           'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
+                           'petNames', 'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
                            'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                            'updatedAt'
                          ]);
@@ -512,7 +540,9 @@ service cloud.firestore {
                          'statusText', 'currentZone', 'lookingForSocial', 'featuredTcCount',
                          'posX', 'posZ', 'posYaw', 'walkSpeed',
                          'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                         'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId', 'equippedPetName',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
                          'estateOwnerId',
                          'createdAt', 'updatedAt'
                        ]) &&
@@ -529,7 +559,9 @@ service cloud.firestore {
                          'statusText', 'currentZone', 'lookingForSocial', 'featuredTcCount',
                          'posX', 'posZ', 'posYaw', 'walkSpeed',
                          'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
+                         'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId', 'equippedPetName',
                          'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
                          'estateOwnerId',
                          'updatedAt'
                        ]);
@@ -539,7 +571,7 @@ service cloud.firestore {
 
     // --- 3. WIZARD COMMONS SOCIAL CHAT ---
     match /commons_messages/{messageId} {
-      allow get: if isSignedIn() && isValidId(messageId) && (resource.data.channel == 'commons' || resource.data.authorId == request.auth.uid);
+      allow get: if isSignedIn() && isValidId(messageId) && (resource == null || resource.data.channel == 'commons' || resource.data.authorId == request.auth.uid);
       allow list: if isSignedIn() && (resource.data.channel == 'commons' || resource.data.authorId == request.auth.uid);
 
       allow create: if isSignedIn() &&
@@ -555,7 +587,7 @@ service cloud.firestore {
 
     // --- 4. FRIENDSHIPS & FRIEND REQUESTS ---
     match /friendships/{friendshipId} {
-      allow get: if isSignedIn() && isValidId(friendshipId) && (request.auth.uid in resource.data.participantIds);
+      allow get: if isSignedIn() && isValidId(friendshipId) && (resource == null || request.auth.uid in resource.data.participantIds);
       allow list: if isSignedIn() && (request.auth.uid in resource.data.participantIds);
 
       allow create: if isSignedIn() &&
@@ -635,7 +667,7 @@ service cloud.firestore {
 
     // --- 6. LIVE TWO-PLAYER LEVEL-GATED GEAR & TC TRADE SESSIONS ---
     match /trades/{tradeId} {
-      allow get: if isSignedIn() && isValidId(tradeId) && (request.auth.uid in resource.data.participantIds);
+      allow get: if isSignedIn() && isValidId(tradeId) && (resource == null || request.auth.uid in resource.data.participantIds);
       allow list: if isSignedIn() && (request.auth.uid in resource.data.participantIds);
 
       allow create: if isSignedIn() &&
@@ -749,7 +781,7 @@ service cloud.firestore {
 
     // --- 8. PET HATCHING SESSIONS (Max Affinity 100/100 Required, Any Wizard Level) ---
     match /pet_hatch_sessions/{hatchId} {
-      allow get: if isSignedIn() && isValidId(hatchId) && (request.auth.uid in resource.data.participantIds);
+      allow get: if isSignedIn() && isValidId(hatchId) && (resource == null || request.auth.uid in resource.data.participantIds);
       allow list: if isSignedIn() && (request.auth.uid in resource.data.participantIds);
 
       allow create: if isSignedIn() &&

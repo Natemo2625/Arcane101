@@ -30,8 +30,15 @@ import kotlinx.coroutines.tasks.await
 
 class SocialViewModel(
     private val repository: SocialRepository,
-    val currentUserId: String
+    val currentUserId: String,
+    private val loginSessionStartMs: Long = System.currentTimeMillis() - 5_000L
 ) : ViewModel() {
+
+    init {
+        viewModelScope.launch {
+            repository.cleanupStaleSocialDocs(currentUserId)
+        }
+    }
 
     private fun <T> Flow<T>.toUiStateFlow(tagLabel: String): StateFlow<UiState<T>> =
         map<T, UiState<T>> { UiState.Success(it) }
@@ -78,7 +85,7 @@ class SocialViewModel(
         repository.observePublicWizards().toUiStateFlow("wizards")
 
     val commonsMessages: StateFlow<UiState<List<CommonsMessage>>> =
-        repository.observeCommonsMessages().toUiStateFlow("plaza chat")
+        repository.observeCommonsMessages(minCreatedAtMs = loginSessionStartMs).toUiStateFlow("plaza chat")
 
     val friendships: StateFlow<UiState<List<Friendship>>> =
         repository.observeFriendships(currentUserId).toUiStateFlow("friends")

@@ -134,12 +134,13 @@ fun DuelCombatScreen(
 
     val selectedCard = duel.selectedHandIndex?.let { duel.hand.getOrNull(it) }
     val selectedWillCast = selectedWillCastId?.let { wcId -> duel.willCastSlots.firstOrNull { it.id == wcId } }
-    val activeSelectionKind: SpellKind? = when {
+    val previewSpell: SpellDef? = when {
         duel.phase != DuelPhase.PLANNING || duel.discardMode -> null
-        selectedCard != null -> selectedCard.kind
-        selectedWillCast != null -> selectedWillCast.spell.kind
+        selectedWillCast != null -> selectedWillCast.spell
+        selectedCard != null -> selectedCard
         else -> null
     }
+    val activeSelectionKind: SpellKind? = previewSpell?.kind
     val selectingSupport = activeSelectionKind?.isFriendlySupport == true
     val selectingOffensive = activeSelectionKind?.isOffensiveOrDebuff == true
 
@@ -274,18 +275,55 @@ fun DuelCombatScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    Text(
-                        text = "Rd ${duel.round}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = "Rd ${duel.round}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                    if (duel.phase == DuelPhase.PLANNING || duel.phase == DuelPhase.WAITING_TEAMMATES) {
+                        val timerSec = duel.turnSecondsRemaining ?: 30
+                        val urgent = timerSec <= 10
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (urgent) HealthCrimson.copy(alpha = 0.94f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                            border = BorderStroke(
+                                width = 1.5.dp,
+                                color = if (urgent) Color.White else ManaCyan.copy(alpha = 0.9f)
+                            ),
+                            modifier = Modifier.testTag("turn_timer_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.HourglassTop,
+                                    contentDescription = "Turn timer",
+                                    tint = if (urgent) Color.White else ManaCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "${timerSec}s",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (urgent) Color.White else ManaCyan
+                                )
+                            }
+                        }
+                    }
                 }
 
                 LazyRow(
@@ -567,36 +605,136 @@ fun DuelCombatScreen(
                             }
                         }
                     }
-                } else if (duel.phase == DuelPhase.PLANNING && (duel.discardMode || selectedIdx != null || selectedWillCastId != null)) {
-                    val prompt = when {
-                        duel.discardMode -> "Discard Mode: Tap any card to discard it."
-                        selectedWillCastId != null -> {
-                            val wc = duel.willCastSlots.firstOrNull { it.id == selectedWillCastId }
-                            if (wc?.spell?.kind?.isFriendlySupport == true) {
-                                "Will-Cast ${wc.label}: Tap yourself or a Teammate (or tap badge again for self)!"
-                            } else {
-                                "Will-Cast ${wc?.label ?: "Ability"}: Tap an Enemy target or tap badge again!"
-                            }
-                        }
-                        else -> {
-                            val card = duel.hand.getOrNull(selectedIdx!!)
-                            if (card?.kind?.isFriendlySupport == true) {
-                                "Selected ${card.name}. Tap yourself or a Teammate to cast (or tap card again)!"
-                            } else {
-                                "Selected ${card?.name}. Tap an Enemy to attack (or tap card again)!"
-                            }
-                        }
-                    }
+                } else if (duel.phase == DuelPhase.PLANNING && duel.discardMode) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.78f)
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.8f)),
+                        modifier = Modifier.testTag("discard_mode_banner")
                     ) {
                         Text(
-                            text = prompt,
+                            text = "Discard Mode: Tap any card in hand to discard it.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
+                    }
+                } else if (previewSpell != null) {
+                    val isWillCastPreview = selectedWillCast != null && selectedCard == null
+                    val targetHint = when {
+                        previewSpell.kind == SpellKind.AOE_DAMAGE -> "All Enemies"
+                        previewSpell.kind.isFriendlySupport && duel.teammates.size > 1 -> "1 Ally / Self"
+                        previewSpell.kind.isFriendlySupport -> "Self"
+                        else -> "1 Enemy"
+                    }
+                    val actionPrompt = when {
+                        isWillCastPreview && previewSpell.kind.isFriendlySupport -> "Tap yourself/teammate or tap badge again"
+                        isWillCastPreview -> "Tap enemy or tap badge again"
+                        previewSpell.kind.isFriendlySupport -> "Tap ally/self or tap card again"
+                        else -> "Tap enemy or tap card again"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        border = BorderStroke(1.2.dp, previewSpell.school.accentColor.copy(alpha = 0.85f)),
+                        modifier = Modifier
+                            .widthIn(max = 540.dp)
+                            .testTag("selected_spell_info_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f, fill = false)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(previewSpell.school.primaryColor),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = previewSpell.school.displayName.take(1),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                    Text(
+                                        text = previewSpell.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (isWillCastPreview || previewSpell.isTreasureCard || previewSpell.isGearOnly) {
+                                        Text(
+                                            text = when {
+                                                isWillCastPreview -> "WILL-CAST"
+                                                previewSpell.isTreasureCard -> "TC"
+                                                else -> "GEAR"
+                                            },
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (previewSpell.isTreasureCard) AstralGold else ManaCyan
+                                        )
+                                    }
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${previewSpell.pipCost} Pip${if (previewSpell.pipCost == 1) "" else "s"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AstralGold
+                                    )
+                                    Text(
+                                        text = "${previewSpell.accuracy}% Acc",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ManaCyan
+                                    )
+                                    Text(
+                                        text = targetHint,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LifeEmerald
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = previewSpell.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = actionPrompt,
+                                    fontSize = 9.5.sp,
+                                    color = previewSpell.school.accentColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -619,14 +757,8 @@ fun DuelCombatScreen(
                                 enabled = wcSlot.isReady,
                                 onClick = {
                                     val livingIndices = duel.enemies.mapIndexedNotNull { eIdx, e -> if (e.isAlive) eIdx else null }
-                                    val livingAllies = duel.teammates.filter { it.combatant.isAlive }
                                     val isSupport = wcSlot.spell.kind.isFriendlySupport
-                                    val isTargetedAttack = wcSlot.spell.kind in listOf(
-                                        SpellKind.DAMAGE, SpellKind.DOT, SpellKind.DRAIN, SpellKind.TRAP, SpellKind.WEAKNESS
-                                    )
-                                    val needsTargetChoice = (isSupport && livingAllies.size > 1) ||
-                                        (isTargetedAttack && livingIndices.size > 1)
-                                    if (!needsTargetChoice || selectedWillCastId == wcSlot.id) {
+                                    if (selectedWillCastId == wcSlot.id) {
                                         selectedWillCastId = null
                                         if (isSupport) {
                                             onUseWillCast(wcSlot.id, null, duel.player.id)
@@ -730,7 +862,7 @@ fun DuelCombatScreen(
                     contentPadding = PaddingValues(horizontal = 2.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(140.dp)
+                        .height(130.dp)
                 ) {
                     itemsIndexed(duel.hand) { idx, spell ->
                         val playable = duel.player.availablePipsFor(spell.school) >= spell.pipCost
@@ -745,42 +877,6 @@ fun DuelCombatScreen(
                         )
                     }
                 }
-                }
-            }
-        }
-
-        // DEAD-CENTER: 30-Second Turn Timer (visible in BOTH solo and multi-player duels on every round)
-        if (duel.phase == DuelPhase.PLANNING || duel.phase == DuelPhase.WAITING_TEAMMATES) {
-            val timerSec = duel.turnSecondsRemaining ?: 30
-            val urgent = timerSec <= 10
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = if (urgent) HealthCrimson.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                border = BorderStroke(
-                    width = 2.dp,
-                    color = if (urgent) Color.White else ManaCyan.copy(alpha = 0.9f)
-                ),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .testTag("turn_timer_badge")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.HourglassTop,
-                        contentDescription = "Turn timer",
-                        tint = if (urgent) Color.White else ManaCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "${timerSec}s",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (urgent) Color.White else ManaCyan
-                    )
                 }
             }
         }
@@ -934,9 +1030,9 @@ fun DuelCombatScreen(
                         if (duel.phase == DuelPhase.VICTORY) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     ),
                     modifier = Modifier
-                        .widthIn(max = 560.dp)
+                        .widthIn(max = 620.dp)
                         .fillMaxWidth()
-                        .padding(20.dp)
+                        .padding(16.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -1363,8 +1459,8 @@ private fun DuelSpellCard(
         ),
         border = BorderStroke(if (selected) 2.5.dp else 1.2.dp, borderColor),
         modifier = modifier
-            .width(106.dp)
-            .height(136.dp)
+            .width(102.dp)
+            .height(128.dp)
             .alpha(if (playable) 1f else 0.48f)
             .clickable(enabled = playable, onClick = onClick)
     ) {

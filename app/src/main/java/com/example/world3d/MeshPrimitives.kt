@@ -115,6 +115,7 @@ class WorldRenderContext {
 
     // Sculpted seamless human meshes
     lateinit var humanHeadMesh: MeshData
+    lateinit var femaleHumanHeadMesh: MeshData
     lateinit var humanEyeMesh: MeshData
     lateinit var humanUpperArmMesh: MeshData
     lateinit var humanForearmMesh: MeshData
@@ -123,13 +124,16 @@ class WorldRenderContext {
     lateinit var humanShinBootMesh: MeshData
     lateinit var humanBootFootMesh: MeshData
     lateinit var humanTorsoMesh: MeshData
+    lateinit var femaleHumanTorsoMesh: MeshData
     lateinit var humanCoatSkirtMesh: MeshData
+    lateinit var femaleHumanCoatSkirtMesh: MeshData
     lateinit var hairStyleMeshes: List<MeshData>
-    lateinit var hairTuckedMesh: MeshData
+    lateinit var hairTuckedStyleMeshes: List<MeshData>
     lateinit var beardMesh: MeshData
     lateinit var wizardHatMesh: MeshData
     lateinit var tricorneHatMesh: MeshData
     lateinit var hoodCowlMesh: MeshData
+    lateinit var beretHatMesh: MeshData
 
     // Sculpted creature & monster anatomy meshes
     lateinit var quadrupedBodyMesh: MeshData
@@ -547,6 +551,7 @@ class WorldRenderContext {
         groundDiscMesh = createCylinderDiscMesh(48)
 
         humanHeadMesh = toMeshArray(HumanMeshes3D.createNaturalHumanHead())
+        femaleHumanHeadMesh = toMeshArray(HumanMeshes3D.createFemaleHumanHead())
         humanEyeMesh = toMeshArray(HumanMeshes3D.createAlmondEyeMesh())
         humanUpperArmMesh = toMeshArray(HumanMeshes3D.createHumanUpperArm())
         humanForearmMesh = toMeshArray(HumanMeshes3D.createHumanForearmSleeve())
@@ -555,13 +560,16 @@ class WorldRenderContext {
         humanShinBootMesh = toMeshArray(HumanMeshes3D.createHumanShinBoot())
         humanBootFootMesh = toMeshArray(HumanMeshes3D.createSculptedBootFoot())
         humanTorsoMesh = toMeshArray(HumanMeshes3D.createHumanTorsoGarment())
+        femaleHumanTorsoMesh = toMeshArray(HumanMeshes3D.createFemaleHumanTorsoGarment())
         humanCoatSkirtMesh = toMeshArray(HumanMeshes3D.createHumanCoatSkirt())
+        femaleHumanCoatSkirtMesh = toMeshArray(HumanMeshes3D.createFemaleHumanCoatSkirt())
         hairStyleMeshes = (0..4).map { style -> toMeshArray(HumanMeshes3D.createHairStyle(style, tuckedUnderHat = false)) }
-        hairTuckedMesh = toMeshArray(HumanMeshes3D.createHairStyle(0, tuckedUnderHat = true))
+        hairTuckedStyleMeshes = (0..4).map { style -> toMeshArray(HumanMeshes3D.createHairStyle(style, tuckedUnderHat = true)) }
         beardMesh = toMeshArray(HumanMeshes3D.createSculptedBeard())
         wizardHatMesh = toMeshArray(HumanMeshes3D.createPointedWizardHat())
         tricorneHatMesh = toMeshArray(HumanMeshes3D.createTricorneHat())
         hoodCowlMesh = toMeshArray(HumanMeshes3D.createHoodCowl())
+        beretHatMesh = toMeshArray(HumanMeshes3D.createScholarBeret())
 
         quadrupedBodyMesh = toMeshArray(CreatureMeshes3D.createQuadrupedBody())
         animalLegMesh = toMeshArray(CreatureMeshes3D.createAnimalLeg())

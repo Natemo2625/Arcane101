@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
@@ -28,7 +31,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -112,12 +114,12 @@ fun WizardSelectScreen(
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // LEFT PANEL: Account Header, Deletion Banner, 7-Slot Wizard List & Account Controls
             Column(
                 modifier = Modifier
-                    .weight(1.15f)
+                    .weight(1.12f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -144,7 +146,9 @@ fun WizardSelectScreen(
                         Button(
                             onClick = onCreateNewWizard,
                             enabled = !isBusy && wizards.size < WizardRepository.MAX_WIZARDS,
-                            modifier = Modifier.testTag("new_wizard_slot_button")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("new_wizard_slot_button")
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = "New Wizard", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -153,7 +157,9 @@ fun WizardSelectScreen(
                         OutlinedButton(
                             onClick = onSignOut,
                             enabled = !isBusy,
-                            modifier = Modifier.testTag("select_sign_out_button")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("select_sign_out_button")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign Out", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -295,21 +301,25 @@ fun WizardSelectScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     OutlinedButton(
                                         onClick = { wizardToDelete = wiz },
                                         enabled = !isBusy,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                        modifier = Modifier.testTag("delete_wizard_${wiz.id}")
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("delete_wizard_${wiz.id}")
                                     ) {
                                         Icon(Icons.Filled.Delete, contentDescription = "Delete ${wiz.wizardName}", modifier = Modifier.size(16.dp))
                                     }
                                     Button(
                                         onClick = { onPlayWizard(wiz) },
                                         enabled = !isBusy,
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                        modifier = Modifier.testTag("play_wizard_${wiz.id}")
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("play_wizard_${wiz.id}")
                                     ) {
                                         Icon(Icons.Filled.PlayArrow, contentDescription = "Play ${wiz.wizardName}", modifier = Modifier.size(18.dp))
                                         Text("Play")
@@ -332,6 +342,7 @@ fun WizardSelectScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f)),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("request_full_deletion_button")
                     ) {
                         Icon(Icons.Filled.DeleteForever, contentDescription = "Request Full Data Deletion", modifier = Modifier.size(18.dp))
@@ -351,7 +362,7 @@ fun WizardSelectScreen(
 
                 Column(
                     modifier = Modifier
-                        .weight(0.85f)
+                        .weight(0.88f)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -366,6 +377,7 @@ fun WizardSelectScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .heightIn(min = 120.dp)
                     )
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -402,6 +414,7 @@ fun WizardSelectScreen(
                                 enabled = !isBusy,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .testTag("enter_world_primary_button")
                             ) {
                                 Icon(Icons.Filled.AutoAwesome, contentDescription = "Enter World", modifier = Modifier.size(18.dp))
@@ -418,63 +431,67 @@ fun WizardSelectScreen(
     // Confirm Single Wizard Slot Deletion
     val targetDelete = wizardToDelete
     if (targetDelete != null) {
-        AlertDialog(
+        ArcaneLandscapeDialog(
+            title = "Delete ${targetDelete.wizardName}?",
             onDismissRequest = { wizardToDelete = null },
-            title = { Text("Delete ${targetDelete.wizardName}?") },
-            text = {
-                Text("This permanently deletes Level ${targetDelete.level} ${targetDelete.wizardName} (${targetDelete.magicSchool.displayName}), including their gear, castles, and gold.")
-            },
-            confirmButton = {
+            titleColor = MaterialTheme.colorScheme.error,
+            borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+            widthFraction = 0.70f,
+            maxWidth = 540.dp,
+            heightFraction = 0.56f,
+            footer = {
+                TextButton(
+                    onClick = { wizardToDelete = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
                 Button(
                     onClick = {
                         wizardToDelete = null
                         onDeleteWizard(targetDelete)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_delete_wizard_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_delete_wizard_button")
                 ) {
                     Text("Delete Wizard")
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { wizardToDelete = null }) {
-                    Text("Cancel")
-                }
             }
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = "This permanently deletes Level ${targetDelete.level} ${targetDelete.wizardName} (${targetDelete.magicSchool.displayName}), including their gear, castles, and gold.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
     }
 
     // Request 24-Hour Full Data Deletion Dialog
     if (showFullDeletionDialog) {
         val needsCode = accountSettings?.requiresDeletionCode == true
-        AlertDialog(
+        ArcaneLandscapeDialog(
+            title = "Schedule Full Account Data Deletion",
             onDismissRequest = { showFullDeletionDialog = false },
-            title = { Text("Schedule Full Account Data Deletion") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (needsCode) {
-                            "Enter the Security Code you created on sign-up to schedule permanent deletion of all your wizards, chat logs, trades, and saves in 24 hours. You can cancel anytime within 24 hours."
-                        } else {
-                            "Your legacy account was created before Security Codes were introduced, so no code is required. Scheduling starts a 24-hour countdown to permanently erase all your wizards and cloud data (cancellable anytime during the 24 hours)."
-                        },
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    if (needsCode) {
-                        OutlinedTextField(
-                            value = enteredSecurityCode,
-                            onValueChange = { enteredSecurityCode = it },
-                            label = { Text("Account Deletion Security Code") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("deletion_security_code_input")
-                        )
-                    }
+            titleColor = MaterialTheme.colorScheme.error,
+            borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+            widthFraction = 0.78f,
+            maxWidth = 600.dp,
+            heightFraction = 0.68f,
+            footer = {
+                TextButton(
+                    onClick = { showFullDeletionDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Keep Account")
                 }
-            },
-            confirmButton = {
                 Button(
                     onClick = {
                         showFullDeletionDialog = false
@@ -482,16 +499,41 @@ fun WizardSelectScreen(
                     },
                     enabled = !needsCode || enteredSecurityCode.trim().isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_full_deletion_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_full_deletion_button")
                 ) {
                     Text("Schedule 24h Deletion")
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showFullDeletionDialog = false }) {
-                    Text("Keep Account")
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (needsCode) {
+                        "Enter the Security Code you created on sign-up to schedule permanent deletion of all your wizards, chat logs, trades, and saves in 24 hours. You can cancel anytime within 24 hours."
+                    } else {
+                        "Your legacy account was created before Security Codes were introduced, so no code is required. Scheduling starts a 24-hour countdown to permanently erase all your wizards and cloud data (cancellable anytime during the 24 hours)."
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (needsCode) {
+                    OutlinedTextField(
+                        value = enteredSecurityCode,
+                        onValueChange = { enteredSecurityCode = it },
+                        label = { Text("Account Deletion Security Code") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("deletion_security_code_input")
+                    )
                 }
             }
-        )
+        }
     }
 }

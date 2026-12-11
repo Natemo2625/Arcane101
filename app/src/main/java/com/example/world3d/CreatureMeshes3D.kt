@@ -656,25 +656,52 @@ internal object CreatureMeshes3D {
     fun createPharaohNemes(): FloatArray {
         val mb = SmoothMeshBuilder()
         val slices = 28
-        val stacks = 14
-        val rings = ArrayList<List<LoftVertex>>(stacks + 1)
-        for (st in 0..stacks) {
-            val t = st / stacks.toFloat() // 0 = top crown, 1 = wide flared chest lappets
-            val y = 1.15f - t * 2.35f
-            val widthX = 0.65f + sin(t * PI.toFloat() * 0.58f) * 0.95f
-            val depthZ = 0.72f + (1f - t) * 0.32f
+
+        // Part A: Full golden striped crown + forehead brow cap above the eyes
+        val capStacks = 6
+        val capRings = ArrayList<List<LoftVertex>>(capStacks + 1)
+        for (st in 0..capStacks) {
+            val u = st / capStacks.toFloat() // 0 = crown apex -> 1 = forehead brow band
+            val y = 1.18f - u * 0.56f
+            val widthX = 0.24f + sin(u * PI.toFloat() * 0.5f) * 0.76f
+            val depthZ = 0.26f + sin(u * PI.toFloat() * 0.5f) * 0.78f
             val stripeTint = if (st % 2 == 0) 1.0f else 0.45f
             val row = (0 until slices).map { sl ->
                 val th = (2.0 * PI * sl / slices).toFloat()
                 val front = cos(th)
                 val side = sin(th)
-                // Open front face cutout so head/face peeks out cleanly
-                val zFrontCut = if (front > 0.32f) 0.32f - (front - 0.32f) * 0.25f else front * depthZ
-                LoftVertex(side * widthX, y, zFrontCut - 0.08f, stripeTint, stripeTint, if (st % 2 == 0) 1.0f else 0.78f)
+                LoftVertex(side * widthX, y, front * depthZ - 0.04f, stripeTint, stripeTint, if (st % 2 == 0) 1.0f else 0.78f)
             }
-            rings.add(row)
+            capRings.add(row)
         }
-        mb.addLoftRings(rings, closeStart = true, closeEnd = false)
+        mb.addLoftRings(capRings, closeStart = true, closeEnd = false)
+
+        // Part B: Thick flared cheek & chest lappets open in front of face
+        val lappetStacks = 9
+        val arcCols = 16
+        val lappetRings = ArrayList<List<LoftVertex>>(lappetStacks + 1)
+        for (st in 0..lappetStacks) {
+            val u = st / lappetStacks.toFloat() // 0 = temple band -> 1 = wide flared chest lappets
+            val y = 0.66f - u * 1.82f
+            val widthX = 0.98f + sin(u * PI.toFloat() * 0.65f) * 0.54f
+            val depthZ = 0.96f - u * 0.22f
+            val openHalfAngle = (0.34f * PI.toFloat())
+            val stripeTint = if (st % 2 == 0) 1.0f else 0.48f
+            val cb = if (st % 2 == 0) 1.0f else 0.78f
+            val row = ArrayList<LoftVertex>(arcCols * 2)
+            for (c in 0 until arcCols) {
+                val frac = c / (arcCols - 1f)
+                val th = openHalfAngle + frac * (2f * PI.toFloat() - 2f * openHalfAngle)
+                row.add(LoftVertex(sin(th) * widthX, y, cos(th) * depthZ - 0.04f, stripeTint, stripeTint, cb))
+            }
+            for (c in arcCols - 1 downTo 0) {
+                val frac = c / (arcCols - 1f)
+                val th = openHalfAngle + frac * (2f * PI.toFloat() - 2f * openHalfAngle)
+                row.add(LoftVertex(sin(th) * (widthX - 0.11f), y, cos(th) * (depthZ - 0.10f) - 0.04f, 0.72f, 0.68f, 0.56f))
+            }
+            lappetRings.add(row)
+        }
+        mb.addLoftRings(lappetRings, closeStart = true, closeEnd = true)
         return mb.buildFloatArray()
     }
 }

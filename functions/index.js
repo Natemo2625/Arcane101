@@ -61,13 +61,6 @@ const GEAR_PRICES = {
   hat_emberforge: 780,
   hat_boreal: 980,
   hat_celestial: 1450,
-  hat_spec_fire: 1950,
-  hat_spec_ice: 1950,
-  hat_spec_storm: 2050,
-  hat_spec_myth: 1950,
-  hat_spec_life: 1950,
-  hat_spec_death: 1980,
-  hat_spec_balance: 1980,
   robe_bazaar_ember: 380,
   robe_bazaar_verdant: 410,
   robe_sunfire: 420,
@@ -75,22 +68,12 @@ const GEAR_PRICES = {
   robe_emberforge: 880,
   robe_glacier: 1100,
   robe_celestial: 1650,
-  robe_spec_fire: 2150,
-  robe_spec_ice: 2150,
-  robe_spec_storm: 2250,
-  robe_spec_myth: 2150,
-  robe_spec_life: 2150,
-  robe_spec_death: 2200,
-  robe_spec_balance: 2200,
   wand_bazaar_storm: 360,
   wand_jade: 400,
   wand_skyiron: 520,
   wand_obsidian: 820,
   wand_frost: 1050,
   wand_eclipse: 1580,
-  wand_spec_ice: 2050,
-  wand_spec_life: 2000,
-  wand_spec_balance: 2000,
   pet_bazaar_shade: 420,
   pet_fennec: 460,
   pet_enchanted: 480,
@@ -223,6 +206,9 @@ exports.claimDuelRewards = onCall({ enforceAppCheck: true }, async (request) => 
       nextGear.unshift(gearDropId);
     }
 
+    const baseDiscovered = Array.isArray(w.discoveredGearIds) ? w.discoveredGearIds : [];
+    const nextDiscovered = Array.from(new Set([...baseDiscovered, ...nextGear])).slice(0, 200);
+
     const nextFurn = Array.isArray(w.ownedFurnitureIds) ? [...w.ownedFurnitureIds] : [];
     if (furnitureDropId && typeof furnitureDropId === "string" && nextFurn.length < 60) {
       nextFurn.push(furnitureDropId);
@@ -243,6 +229,7 @@ exports.claimDuelRewards = onCall({ enforceAppCheck: true }, async (request) => 
       wins: (Number(w.wins) || 0) + 1,
       treasureCards: nextTcs,
       ownedGearIds: nextGear,
+      discoveredGearIds: nextDiscovered,
       ownedFurnitureIds: nextFurn,
       ownedCastleIds: nextCastles,
       updatedAt: FieldValue.serverTimestamp(),
@@ -308,11 +295,16 @@ exports.purchaseCatalogItem = onCall({ enforceAppCheck: true }, async (request) 
     if (!alreadyOwned) {
       list.unshift(itemId);
     }
-    tx.update(wRef, {
+    const updatePatch = {
       gold: curGold - effectiveCost,
       [fieldName]: list,
       updatedAt: FieldValue.serverTimestamp(),
-    });
+    };
+    if (category === "gear") {
+      const baseDisc = Array.isArray(w.discoveredGearIds) ? w.discoveredGearIds : [];
+      updatePatch.discoveredGearIds = Array.from(new Set([...baseDisc, ...list, itemId])).slice(0, 200);
+    }
+    tx.update(wRef, updatePatch);
     return { gold: curGold - effectiveCost, costPaid: effectiveCost };
   });
 
@@ -412,17 +404,29 @@ exports.completeGearTrade = onCall({ enforceAppCheck: true }, async (request) =>
     const finalPTcs = [...pNextTcs, ...iCardsOffered].slice(0, 50);
     const finalIGear = [...iNextGear, ...pGearOffered].slice(0, 150);
     const finalPGear = [...pNextGear, ...iGearOffered].slice(0, 150);
+    const iDiscovered = Array.from(new Set([
+      ...(Array.isArray(iw.discoveredGearIds) ? iw.discoveredGearIds : []),
+      ...(Array.isArray(iw.ownedGearIds) ? iw.ownedGearIds : []),
+      ...finalIGear,
+    ])).slice(0, 200);
+    const pDiscovered = Array.from(new Set([
+      ...(Array.isArray(pw.discoveredGearIds) ? pw.discoveredGearIds : []),
+      ...(Array.isArray(pw.ownedGearIds) ? pw.ownedGearIds : []),
+      ...finalPGear,
+    ])).slice(0, 200);
 
     tx.update(iRef, {
       gold: Math.min(10000000, (Number(iw.gold) || 0) - iGold + pGold),
       treasureCards: finalITcs,
       ownedGearIds: finalIGear,
+      discoveredGearIds: iDiscovered,
       updatedAt: FieldValue.serverTimestamp(),
     });
     tx.update(pRef, {
       gold: Math.min(10000000, (Number(pw.gold) || 0) - pGold + iGold),
       treasureCards: finalPTcs,
       ownedGearIds: finalPGear,
+      discoveredGearIds: pDiscovered,
       updatedAt: FieldValue.serverTimestamp(),
     });
     tx.update(tradeRef, {

@@ -69,8 +69,13 @@ object HumanAvatar3D {
         }
     }
 
-    private fun resolveRobeStyle(robeId: String, school: MagicSchool, trim: AppearanceSwatch): RobeVisualStyle {
-        return when (robeId) {
+    private fun resolveRobeStyle(
+        robeId: String,
+        school: MagicSchool,
+        trim: AppearanceSwatch,
+        robeDye: AppearanceSwatch? = null
+    ): RobeVisualStyle {
+        val base = when (robeId) {
             "robe_sunfire" -> RobeVisualStyle(0.84f, 0.24f, 0.12f, 1.0f, 0.72f, 0.18f, 1, 0.28f, isArmoredPlate = true)
             "robe_duelist" -> RobeVisualStyle(0.24f, 0.18f, 0.34f, 0.72f, 0.34f, 0.90f, 2, 0.22f)
             "robe_emberforge" -> RobeVisualStyle(0.32f, 0.14f, 0.14f, 1.0f, 0.44f, 0.12f, 3, 0.35f, isArmoredPlate = true)
@@ -92,6 +97,7 @@ object HumanAvatar3D {
             "robe_spec_balance" -> RobeVisualStyle(0.78f, 0.60f, 0.28f, 0.20f, 0.42f, 0.78f, 3, 0.44f)
             else -> RobeVisualStyle(school.r, school.g, school.b, trim.r, trim.g, trim.b, 0, 0.12f)
         }
+        return if (robeDye != null) base.copy(r = robeDye.r, g = robeDye.g, b = robeDye.b) else base
     }
 
     fun drawHumanWizard(
@@ -129,11 +135,15 @@ object HumanAvatar3D {
         val activeHatId = npcPreset.hatId
         val activeRobeId = npcPreset.robeId
         val activeWandId = npcPreset.wandId
+        val isFemale = appearance.isFemale && !npcPreset.hasBeard
 
         val skin = appearance.skinTone
         val hairCol = appearance.hairColor
         val trim = appearance.robeTrimColor
-        val robeStyle = resolveRobeStyle(activeRobeId, school, trim)
+        val hatDye = if (isNpc) null else appearance.hatDyeColor
+        val robeDye = if (isNpc) null else appearance.robeDyeColor
+        val wandDye = if (isNpc) null else appearance.wandDyeColor
+        val robeStyle = resolveRobeStyle(activeRobeId, school, trim, robeDye)
         val robeMat = if (robeStyle.isArmoredPlate) MaterialPreset.METAL_STEEL else MaterialPreset.SILK_ROBE
         val trimMat = MaterialPreset.METAL_GOLD
         val hitGlow = if (isAlive) hitRecoil * 0.65f else 0f
@@ -208,7 +218,7 @@ object HumanAvatar3D {
                 ctx.humanThighMesh, x, 0f, z, yaw, scale,
                 pivotX = hipX, pivotY = hipY, pivotZ = hipZ,
                 jointRotX = hipAngle,
-                sx = 0.086f, sy = thighLen, sz = 0.090f,
+                sx = if (isFemale) 0.080f else 0.086f, sy = thighLen, sz = if (isFemale) 0.084f else 0.090f,
                 r = 0.19f, g = 0.18f, b = 0.25f, mat = MaterialPreset.CLOTH
             )
 
@@ -227,7 +237,7 @@ object HumanAvatar3D {
                 ctx.humanShinBootMesh, x, 0f, z, yaw, scale,
                 pivotX = kneeX, pivotY = kneeY, pivotZ = kneeZ,
                 jointRotX = shinAngle,
-                sx = 0.086f, sy = shinLen, sz = 0.090f,
+                sx = if (isFemale) 0.078f else 0.086f, sy = shinLen, sz = if (isFemale) 0.082f else 0.090f,
                 r = 0.24f, g = 0.16f, b = 0.12f, mat = MaterialPreset.LEATHER
             )
 
@@ -238,7 +248,7 @@ object HumanAvatar3D {
                 ctx.humanBootFootMesh, x, 0f, z, yaw, scale,
                 pivotX = kneeX, pivotY = ankleY, pivotZ = ankleZ,
                 jointRotX = footTilt,
-                sx = 0.126f, sy = 0.112f, sz = 0.172f,
+                sx = if (isFemale) 0.114f else 0.126f, sy = 0.112f, sz = if (isFemale) 0.160f else 0.172f,
                 r = 0.22f, g = 0.14f, b = 0.10f, mat = MaterialPreset.LEATHER
             )
         }
@@ -247,20 +257,22 @@ object HumanAvatar3D {
         val waistY = 0.76f + bodyY
         val skirtRotX = if (seatedPose) -62f else (torsoLean.coerceAtLeast(-6f) * 0.35f)
         val skirtDepth = 0.215f + walkBlend * 0.032f
+        val skirtMesh = if (isFemale) ctx.femaleHumanCoatSkirtMesh else ctx.humanCoatSkirtMesh
+        val torsoMesh = if (isFemale) ctx.femaleHumanTorsoMesh else ctx.humanTorsoMesh
         ctx.drawLocalPivoted(
-            ctx.humanCoatSkirtMesh, x, 0f, z, yaw, scale,
+            skirtMesh, x, 0f, z, yaw, scale,
             pivotX = 0f, pivotY = waistY + 0.02f, pivotZ = backShift,
             jointRotX = skirtRotX, jointRotZ = swayZ,
-            sx = 0.258f, sy = 0.44f, sz = skirtDepth,
+            sx = if (isFemale) 0.252f else 0.258f, sy = if (isFemale) 0.46f else 0.44f, sz = skirtDepth,
             r = robeStyle.r * 0.90f, g = robeStyle.g * 0.90f, b = robeStyle.b * 0.90f, emissive = hitGlow,
             mat = robeMat, secR = robeStyle.trimR, secG = robeStyle.trimG, secB = robeStyle.trimB
         )
 
         ctx.drawLocalPivoted(
-            ctx.humanTorsoMesh, x, 0f, z, yaw, scale,
+            torsoMesh, x, 0f, z, yaw, scale,
             pivotX = 0f, pivotY = waistY, pivotZ = backShift,
             jointRotX = torsoLean, jointRotZ = swayZ,
-            sx = 0.248f, sy = 0.56f, sz = 0.195f,
+            sx = if (isFemale) 0.228f else 0.248f, sy = 0.56f, sz = if (isFemale) 0.188f else 0.195f,
             r = robeStyle.r, g = robeStyle.g, b = robeStyle.b, emissive = hitGlow,
             mat = robeMat, secR = robeStyle.trimR, secG = robeStyle.trimG, secB = robeStyle.trimB
         )
@@ -270,7 +282,7 @@ object HumanAvatar3D {
                 ctx.diamondMesh, x, 0f, z, yaw, scale,
                 pivotX = 0f, pivotY = waistY, pivotZ = backShift,
                 jointRotX = torsoLean, jointRotZ = swayZ,
-                offsetY = 0.38f, offsetZ = 0.168f,
+                offsetY = 0.39f, offsetZ = 0.205f,
                 sx = 0.048f, sy = 0.072f, sz = 0.024f,
                 r = school.accentColor.red, g = school.accentColor.green, b = school.accentColor.blue,
                 emissive = 0.70f, mat = MaterialPreset.MAGIC_CRYSTAL
@@ -282,14 +294,14 @@ object HumanAvatar3D {
         val upperY = waistY + upOffY
         val upperZ = backShift + upOffZ
 
-        // Smooth tailored cape flowing naturally behind back (safe clearance behind torso, thighs & seated throne)
-        val capeFlutter = if (!isAlive) 14f else if (seatedPose) 4f else (14f + walkBlend * (12f + sin(walkPhase * 2f) * 4f) + abs(sin(timeSec * 2.2f)) * 4f + activeCast * 16f + portalFloat * 32f)
-        val capeAngleX = if (!isAlive) (torsoLean + 14f) else (torsoLean.coerceAtLeast(0f) * 0.42f + capeFlutter)
+        // Smooth tailored cape flowing naturally behind back (clears coat skirt and seated throne cleanly)
+        val capeFlutter = if (!isAlive) 16f else if (seatedPose) 10f else (18f + walkBlend * (12f + sin(walkPhase * 2f) * 4f) + abs(sin(timeSec * 2.2f)) * 4f + activeCast * 16f + portalFloat * 32f)
+        val capeAngleX = if (!isAlive) (torsoLean + 16f) else (torsoLean.coerceAtLeast(0f) * 0.42f + capeFlutter)
         ctx.drawLocalPivoted(
             ctx.capeMesh, x, 0f, z, yaw, scale,
-            pivotX = upperX, pivotY = upperY - 0.02f, pivotZ = upperZ - 0.175f,
+            pivotX = upperX, pivotY = upperY - 0.01f, pivotZ = upperZ - 0.195f,
             jointRotX = capeAngleX, jointRotZ = swayZ * 0.4f,
-            offsetY = -0.41f, offsetZ = -0.024f,
+            offsetY = -0.41f, offsetZ = -0.045f,
             sx = if (robeStyle.pauldronStyle >= 2) 0.50f else 0.42f, sy = 0.80f, sz = 0.48f,
             r = robeStyle.trimR * 0.85f, g = robeStyle.trimG * 0.85f, b = robeStyle.trimB * 0.85f,
             mat = MaterialPreset.CLOTH, secR = robeStyle.r, secG = robeStyle.g, secB = robeStyle.b
@@ -331,7 +343,9 @@ object HumanAvatar3D {
             } else {
                 (-14f - walkBlend * 14f - activeCast * (if (isSupportCast) 28f else 20f) - wa * 24f).coerceIn(-78f, 0f)
             }
-            val (shOffX, shOffY, shOffZ) = rotateOffset(side * 0.245f, 0.47f, 0f, torsoLean, swayZ)
+            val shoulderWidth = if (isFemale) 0.215f else 0.245f
+            val armThickness = if (isFemale) 0.068f else 0.078f
+            val (shOffX, shOffY, shOffZ) = rotateOffset(side * shoulderWidth, 0.47f, 0f, torsoLean, swayZ)
             val shoulderX = shOffX
             val shoulderY = waistY + shOffY
             val shoulderZ = backShift + shOffZ
@@ -342,28 +356,28 @@ object HumanAvatar3D {
                 ctx.humanUpperArmMesh, x, 0f, z, yaw, scale,
                 pivotX = shoulderX, pivotY = shoulderY, pivotZ = shoulderZ,
                 jointRotX = shoulderAngleX, jointRotZ = shoulderOutZ,
-                sx = 0.078f, sy = upperArmLen, sz = 0.078f,
+                sx = armThickness, sy = upperArmLen, sz = armThickness,
                 r = robeStyle.r, g = robeStyle.g, b = robeStyle.b, emissive = hitGlow, mat = robeMat
             )
 
-            // Subtle tailored pauldron trim when wearing armored/master vestments (no detached round balls)
+            // Subtle tailored pauldron trim seated outside deltoid cap without clipping upper sleeve
             when (robeStyle.pauldronStyle) {
                 1 -> {
                     ctx.drawLocalPivoted(
                         ctx.capeMesh, x, 0f, z, yaw, scale,
-                        pivotX = shoulderX, pivotY = shoulderY + 0.03f, pivotZ = shoulderZ,
-                        jointRotX = pauldronRotX, jointRotZ = -side * 38f + shoulderOutZ * 0.4f,
-                        offsetX = side * 0.03f, offsetY = -0.06f,
-                        sx = 0.14f, sy = 0.15f, sz = 0.14f,
+                        pivotX = shoulderX, pivotY = shoulderY + 0.045f, pivotZ = shoulderZ,
+                        jointRotX = pauldronRotX, jointRotZ = -side * 46f + shoulderOutZ * 0.4f,
+                        offsetX = side * 0.075f, offsetY = -0.02f,
+                        sx = 0.145f, sy = 0.15f, sz = 0.145f,
                         r = robeStyle.trimR, g = robeStyle.trimG, b = robeStyle.trimB, emissive = 0.22f, mat = trimMat
                     )
                 }
                 2 -> {
                     ctx.drawLocalPivoted(
                         ctx.featheredWingMesh, x, 0f, z, yaw, scale,
-                        pivotX = shoulderX, pivotY = shoulderY + 0.02f, pivotZ = shoulderZ - 0.02f,
-                        jointRotY = if (side < 0f) 180f else 0f, jointRotX = pauldronRotX * 0.6f, jointRotZ = 16f,
-                        offsetX = side * 0.02f, offsetY = 0.04f,
+                        pivotX = shoulderX, pivotY = shoulderY + 0.04f, pivotZ = shoulderZ - 0.04f,
+                        jointRotY = if (side < 0f) 180f else 0f, jointRotX = pauldronRotX * 0.6f, jointRotZ = 18f,
+                        offsetX = 0.075f, offsetY = 0.055f,
                         sx = 0.18f, sy = 0.14f, sz = 0.12f,
                         r = robeStyle.trimR, g = robeStyle.trimG, b = robeStyle.trimB, emissive = 0.24f, mat = trimMat
                     )
@@ -371,10 +385,10 @@ object HumanAvatar3D {
                 3 -> {
                     ctx.drawLocalPivoted(
                         ctx.capeMesh, x, 0f, z, yaw, scale,
-                        pivotX = shoulderX, pivotY = shoulderY + 0.02f, pivotZ = shoulderZ,
-                        jointRotX = pauldronRotX * 0.6f, jointRotZ = -side * 28f + shoulderOutZ * 0.35f,
-                        offsetY = -0.05f,
-                        sx = 0.15f, sy = 0.13f, sz = 0.15f,
+                        pivotX = shoulderX, pivotY = shoulderY + 0.04f, pivotZ = shoulderZ,
+                        jointRotX = pauldronRotX * 0.6f, jointRotZ = -side * 38f + shoulderOutZ * 0.35f,
+                        offsetX = side * 0.06f, offsetY = -0.02f,
+                        sx = 0.155f, sy = 0.135f, sz = 0.155f,
                         r = robeStyle.r * 0.88f, g = robeStyle.g * 0.88f, b = robeStyle.b * 0.88f, mat = robeMat
                     )
                 }
@@ -392,7 +406,7 @@ object HumanAvatar3D {
                 ctx.humanForearmMesh, x, 0f, z, yaw, scale,
                 pivotX = elbowX, pivotY = elbowY, pivotZ = elbowZ,
                 jointRotX = foreAngleX, jointRotZ = shoulderOutZ * 0.4f,
-                sx = 0.078f, sy = forearmLen, sz = 0.078f,
+                sx = armThickness, sy = forearmLen, sz = armThickness,
                 r = robeStyle.r * 0.94f, g = robeStyle.g * 0.94f, b = robeStyle.b * 0.94f, emissive = hitGlow,
                 mat = robeMat, secR = robeStyle.trimR, secG = robeStyle.trimG, secB = robeStyle.trimB
             )
@@ -408,7 +422,7 @@ object HumanAvatar3D {
                 pivotX = handX, pivotY = handY + 0.01f, pivotZ = handZ,
                 jointRotY = if (side > 0f) -90f else 90f,
                 jointRotX = foreAngleX, jointRotZ = shoulderOutZ * 0.4f,
-                sx = 0.042f, sy = 0.105f, sz = 0.044f,
+                sx = if (isFemale) 0.038f else 0.042f, sy = if (isFemale) 0.098f else 0.105f, sz = if (isFemale) 0.040f else 0.044f,
                 r = skin.r, g = skin.g, b = skin.b, emissive = hitGlow, mat = MaterialPreset.SKIN
             )
 
@@ -422,7 +436,8 @@ object HumanAvatar3D {
                     castPose = castPose,
                     school = school,
                     wandId = activeWandId,
-                    timeSec = timeSec
+                    timeSec = timeSec,
+                    wandDye = wandDye
                 )
             }
         }
@@ -435,29 +450,30 @@ object HumanAvatar3D {
         val headNod = if (!isAlive) 22f else (greetBow * 0.55f - fizzleFactor * 14f)
 
         // Single continuous anatomical head+neck+ears+nose+lips+chin mesh
+        val activeHeadMesh = if (isFemale) ctx.femaleHumanHeadMesh else ctx.humanHeadMesh
         ctx.drawLocal(
-            ctx.humanHeadMesh, x, 0f, z, yaw, scale,
+            activeHeadMesh, x, 0f, z, yaw, scale,
             headX, headY, headZ,
-            sx = 0.205f, sy = 0.225f, sz = 0.205f, rotX = headNod,
+            sx = if (isFemale) 0.198f else 0.205f, sy = 0.225f, sz = if (isFemale) 0.198f else 0.205f, rotX = headNod,
             r = skin.r, g = skin.g, b = skin.b, emissive = hitGlow, mat = MaterialPreset.SKIN
         )
 
         // Flush almond eyes seated smoothly inside the head's orbital hollows
         for (eyeSide in listOf(-1f, 1f)) {
-            val (eOffX, eOffY, eOffZ) = rotateOffset(eyeSide * 0.062f, 0.022f, 0.170f, headNod, 0f)
+            val (eOffX, eOffY, eOffZ) = rotateOffset(eyeSide * 0.060f, 0.022f, if (isFemale) 0.165f else 0.170f, headNod, 0f)
             val ex = headX + eOffX
             val ey = headY + eOffY
             val ez = headZ + eOffZ
             ctx.drawLocal(
                 ctx.humanEyeMesh, x, 0f, z, yaw, scale,
                 ex, ey, ez,
-                sx = 0.032f, sy = 0.022f, sz = 0.018f, rotX = headNod,
+                sx = 0.032f, sy = if (isFemale) 0.024f else 0.022f, sz = 0.018f, rotX = headNod,
                 r = 0.98f, g = 0.98f, b = 0.99f, emissive = 0.05f, mat = MaterialPreset.MARBLE
             )
             ctx.drawLocal(
                 ctx.humanEyeMesh, x, 0f, z, yaw, scale,
                 ex, ey, ez + 0.005f,
-                sx = 0.016f, sy = 0.017f, sz = 0.010f, rotX = headNod,
+                sx = 0.016f, sy = if (isFemale) 0.018f else 0.017f, sz = 0.010f, rotX = headNod,
                 r = 0.18f + school.r * 0.25f, g = 0.26f + school.g * 0.25f, b = 0.42f + school.b * 0.25f,
                 mat = MaterialPreset.MAGIC_CRYSTAL
             )
@@ -479,20 +495,21 @@ object HumanAvatar3D {
             )
         }
 
-        // Layered sculpted hairstyle fitted closely to cranium (tucked cleanly when hat/hood worn)
-        val enclosedHat = activeHatId in listOf(
+        // Layered sculpted hairstyle fitted closely to cranium (tucked cleanly when hat/hood worn without erasing hairStyleIndex)
+        val enclosedHat = npcPreset.hasPharaohNemes || npcPreset.hasTricorne || activeHatId in listOf(
             "hat_bazaar_mage", "hat_frostguard", "hat_bazaar_frost", "hat_spec_ice",
             "hat_gloom_hood", "hat_spec_death", "hat_emberforge", "hat_spec_fire", "hat_relic_helios"
         ) || (activeHatId == "hat_apprentice" && (appearance.hatStyleIndex == 0 || appearance.hatStyleIndex == 2))
+        val hairIdx = appearance.hairStyleIndex.coerceIn(0, ctx.hairStyleMeshes.lastIndex)
         val hairMesh = if (enclosedHat) {
-            ctx.hairTuckedMesh
+            ctx.hairTuckedStyleMeshes[hairIdx]
         } else {
-            ctx.hairStyleMeshes[appearance.hairStyleIndex.coerceIn(0, ctx.hairStyleMeshes.lastIndex)]
+            ctx.hairStyleMeshes[hairIdx]
         }
         ctx.drawLocal(
             hairMesh, x, 0f, z, yaw, scale,
             headX, headY, headZ,
-            sx = 0.208f, sy = 0.228f, sz = 0.208f, rotX = headNod,
+            sx = if (isFemale) 0.202f else 0.208f, sy = 0.228f, sz = if (isFemale) 0.202f else 0.208f, rotX = headNod,
             r = hairCol.r, g = hairCol.g, b = hairCol.b, mat = MaterialPreset.FUR
         )
 
@@ -507,7 +524,8 @@ object HumanAvatar3D {
             trim = trim,
             timeSec = timeSec,
             hasPharaohNemes = npcPreset.hasPharaohNemes,
-            hasTricorne = npcPreset.hasTricorne
+            hasTricorne = npcPreset.hasTricorne,
+            hatDye = hatDye
         )
     }
 
@@ -525,16 +543,18 @@ object HumanAvatar3D {
         castPose: Float,
         school: MagicSchool,
         wandId: String,
-        timeSec: Float
+        timeSec: Float,
+        wandDye: AppearanceSwatch? = null
     ) {
         val staffTilt = foreAngleX + 68f
-        val (tipOffX, tipOffY, tipOffZ) = rotateOffset(0f, 1.07f, 0f, staffTilt, shoulderOutZ)
+        val wandOutZ = shoulderOutZ + 10f
+        val (tipOffX, tipOffY, tipOffZ) = rotateOffset(0f, 1.07f, 0f, staffTilt, wandOutZ)
         val tipX = handX + tipOffX
         val tipY = handY + tipOffY
         val tipZ = handZ + tipOffZ
         val gemScale = 1f + castPose * 0.72f
 
-        val shaftColor = when (wandId) {
+        val baseShaftColor = when (wandId) {
             "wand_obsidian", "wand_spec_fire" -> Triple(0.18f, 0.12f, 0.14f)
             "wand_frost", "wand_spec_ice" -> Triple(0.58f, 0.84f, 0.98f)
             "wand_jade", "wand_spec_life" -> Triple(0.30f, 0.44f, 0.20f)
@@ -543,6 +563,16 @@ object HumanAvatar3D {
             "wand_tidecaller", "wand_spec_storm", "wand_skyiron", "wand_bazaar_storm", "wand_relic_tempest" -> Triple(0.22f, 0.34f, 0.62f)
             else -> Triple(0.42f, 0.26f, 0.14f)
         }
+        val shaftColor = if (wandDye != null) {
+            Triple(wandDye.r, wandDye.g, wandDye.b)
+        } else {
+            baseShaftColor
+        }
+        fun wTint(dr: Float, dg: Float, db: Float): Triple<Float, Float, Float> =
+            if (wandDye != null) {
+                Triple(dr * 0.30f + wandDye.r * 0.70f, dg * 0.30f + wandDye.g * 0.70f, db * 0.30f + wandDye.b * 0.70f)
+            } else Triple(dr, dg, db)
+
         val shaftMat = when (wandId) {
             "wand_starforged", "wand_spec_myth", "wand_spec_balance", "wand_aether_scepter", "wand_relic_zenith" -> MaterialPreset.METAL_GOLD
             "wand_frost", "wand_spec_ice" -> MaterialPreset.ICE_CRYSTAL
@@ -553,7 +583,7 @@ object HumanAvatar3D {
         ctx.drawLocalPivoted(
             ctx.columnMesh, x, 0f, z, yaw, scale,
             pivotX = handX, pivotY = handY, pivotZ = handZ,
-            jointRotX = staffTilt, jointRotZ = shoulderOutZ,
+            jointRotX = staffTilt, jointRotZ = wandOutZ,
             offsetY = 0.30f,
             sx = 0.032f, sy = 1.54f, sz = 0.032f,
             r = shaftColor.first, g = shaftColor.second, b = shaftColor.third, mat = shaftMat
@@ -561,40 +591,51 @@ object HumanAvatar3D {
 
         when (wandId) {
             "wand_tidecaller", "wand_spec_storm", "wand_skyiron", "wand_bazaar_storm", "wand_relic_tempest" -> {
-                ctx.drawLocal(ctx.boxMesh, x, 0f, z, yaw, scale, tipX, tipY - 0.04f, tipZ, 0.32f, 0.045f, 0.06f, r = 0.45f, g = 0.92f, b = 1.0f, emissive = 0.72f, mat = MaterialPreset.METAL_STEEL)
-                ctx.drawLocal(ctx.bladeMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.16f, tipZ, 0.08f * gemScale, 0.38f * gemScale, 0.08f * gemScale, r = 0.98f, g = 0.88f, b = 0.28f, emissive = 0.85f, mat = MaterialPreset.METAL_GOLD)
+                val g1 = wTint(0.45f, 0.92f, 1.0f)
+                val g2 = wTint(0.98f, 0.88f, 0.28f)
+                ctx.drawLocal(ctx.boxMesh, x, 0f, z, yaw, scale, tipX, tipY - 0.04f, tipZ, 0.32f, 0.045f, 0.06f, r = g1.first, g = g1.second, b = g1.third, emissive = 0.72f, mat = MaterialPreset.METAL_STEEL)
+                ctx.drawLocal(ctx.bladeMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.16f, tipZ, 0.08f * gemScale, 0.38f * gemScale, 0.08f * gemScale, r = g2.first, g = g2.second, b = g2.third, emissive = 0.85f, mat = MaterialPreset.METAL_GOLD)
                 if (wandId == "wand_tidecaller" || wandId == "wand_spec_storm" || wandId == "wand_relic_tempest") {
                     for (s in listOf(-1f, 1f)) {
-                        ctx.drawLocal(ctx.bladeMesh, x, 0f, z, yaw, scale, tipX + s * 0.14f, tipY + 0.10f, tipZ, 0.055f, 0.26f, 0.055f, rotZ = -s * 12f, r = 0.35f, g = 0.88f, b = 1.0f, emissive = 0.85f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                        ctx.drawLocal(ctx.bladeMesh, x, 0f, z, yaw, scale, tipX + s * 0.14f, tipY + 0.10f, tipZ, 0.055f, 0.26f, 0.055f, rotZ = -s * 12f, r = g1.first, g = g1.second, b = g1.third, emissive = 0.85f, mat = MaterialPreset.MAGIC_CRYSTAL)
                     }
                 }
             }
             "wand_obsidian", "wand_spec_fire" -> {
-                ctx.drawLocal(ctx.bladeMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.12f, tipZ, 0.14f * gemScale, 0.36f * gemScale, 0.06f, rotY = 45f, r = 1.0f, g = 0.44f, b = 0.10f, emissive = 0.88f + castPose * 0.12f, mat = MaterialPreset.LAVA)
-                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.24f, tipZ, 0.09f * gemScale, 0.16f * gemScale, 0.09f * gemScale, rotY = timeSec * 140f, r = 1.0f, g = 0.84f, b = 0.26f, emissive = 0.95f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                val f1 = wTint(1.0f, 0.44f, 0.10f)
+                val f2 = wTint(1.0f, 0.84f, 0.26f)
+                ctx.drawLocal(ctx.bladeMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.12f, tipZ, 0.14f * gemScale, 0.36f * gemScale, 0.06f, rotY = 45f, r = f1.first, g = f1.second, b = f1.third, emissive = 0.88f + castPose * 0.12f, mat = MaterialPreset.LAVA)
+                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.24f, tipZ, 0.09f * gemScale, 0.16f * gemScale, 0.09f * gemScale, rotY = timeSec * 140f, r = f2.first, g = f2.second, b = f2.third, emissive = 0.95f, mat = MaterialPreset.MAGIC_CRYSTAL)
             }
             "wand_frost", "wand_spec_ice" -> {
-                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.05f, tipZ, 0.16f * gemScale, 0.26f * gemScale, 0.16f * gemScale, rotY = timeSec * 90f, r = 0.42f, g = 0.92f, b = 1.0f, emissive = 0.88f, mat = MaterialPreset.ICE_CRYSTAL)
+                val c1 = wTint(0.42f, 0.92f, 1.0f)
+                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.05f, tipZ, 0.16f * gemScale, 0.26f * gemScale, 0.16f * gemScale, rotY = timeSec * 90f, r = c1.first, g = c1.second, b = c1.third, emissive = 0.88f, mat = MaterialPreset.ICE_CRYSTAL)
                 ctx.drawLocal(ctx.torusMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.05f, tipZ, 0.24f, 0.24f, 0.24f, rotX = 90f, rotY = timeSec * 120f, r = 0.84f, g = 0.98f, b = 1.0f, emissive = 0.65f, mat = MaterialPreset.ICE_CRYSTAL)
             }
             "wand_spec_myth" -> {
-                ctx.drawLocal(ctx.cylinderMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.04f, tipZ, 0.15f * gemScale, 0.34f * gemScale, 0.15f * gemScale, rotZ = 90f, r = 0.90f, g = 0.70f, b = 0.22f, emissive = 0.38f, mat = MaterialPreset.METAL_GOLD)
-                ctx.drawLocal(ctx.gearMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.04f, tipZ, 0.28f, 0.28f, 0.28f, rotY = timeSec * 150f, rotX = 90f, r = 0.38f, g = 0.86f, b = 1.0f, emissive = 0.78f, mat = MaterialPreset.METAL_BRASS)
+                val m1 = wTint(0.38f, 0.86f, 1.0f)
+                ctx.drawLocal(ctx.cylinderMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.04f, tipZ, 0.15f * gemScale, 0.34f * gemScale, 0.15f * gemScale, rotZ = 90f, r = shaftColor.first, g = shaftColor.second, b = shaftColor.third, emissive = 0.38f, mat = MaterialPreset.METAL_GOLD)
+                ctx.drawLocal(ctx.gearMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.04f, tipZ, 0.28f, 0.28f, 0.28f, rotY = timeSec * 150f, rotX = 90f, r = m1.first, g = m1.second, b = m1.third, emissive = 0.78f, mat = MaterialPreset.METAL_BRASS)
             }
             "wand_eclipse", "wand_spec_death", "wand_astral_eclipse" -> {
-                ctx.drawLocal(ctx.bladeMesh, x, 0f, z, yaw, scale, tipX + 0.12f, tipY + 0.06f, tipZ, 0.10f, 0.36f * gemScale, 0.06f, rotZ = -74f, r = 0.78f, g = 0.34f, b = 1.0f, emissive = 0.84f, mat = MaterialPreset.MAGIC_CRYSTAL)
-                ctx.drawLocal(ctx.sphereMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.05f, tipZ, 0.09f * gemScale, 0.09f * gemScale, 0.09f * gemScale, r = 0.96f, g = 0.45f, b = 1.0f, emissive = 0.94f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                val d1 = wTint(0.78f, 0.34f, 1.0f)
+                val d2 = wTint(0.96f, 0.45f, 1.0f)
+                ctx.drawLocal(ctx.bladeMesh, x, 0f, z, yaw, scale, tipX + 0.12f, tipY + 0.06f, tipZ, 0.10f, 0.36f * gemScale, 0.06f, rotZ = -74f, r = d1.first, g = d1.second, b = d1.third, emissive = 0.84f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                ctx.drawLocal(ctx.sphereMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.05f, tipZ, 0.09f * gemScale, 0.09f * gemScale, 0.09f * gemScale, r = d2.first, g = d2.second, b = d2.third, emissive = 0.94f, mat = MaterialPreset.MAGIC_CRYSTAL)
             }
             "wand_starforged", "wand_aether_scepter", "wand_spec_balance", "wand_relic_zenith" -> {
-                ctx.drawLocal(ctx.torusMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.06f, tipZ, 0.24f * gemScale, 0.24f * gemScale, 0.24f * gemScale, rotY = timeSec * 160f, rotX = 65f, r = 1.0f, g = 0.84f, b = 0.26f, emissive = 0.82f, mat = MaterialPreset.METAL_GOLD)
-                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.06f, tipZ, 0.10f * gemScale, 0.16f * gemScale, 0.10f * gemScale, rotY = -timeSec * 200f, r = 0.45f, g = 0.90f, b = 1.0f, emissive = 0.95f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                val b1 = wTint(0.45f, 0.90f, 1.0f)
+                ctx.drawLocal(ctx.torusMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.06f, tipZ, 0.24f * gemScale, 0.24f * gemScale, 0.24f * gemScale, rotY = timeSec * 160f, rotX = 65f, r = shaftColor.first, g = shaftColor.second, b = shaftColor.third, emissive = 0.82f, mat = MaterialPreset.METAL_GOLD)
+                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.06f, tipZ, 0.10f * gemScale, 0.16f * gemScale, 0.10f * gemScale, rotY = -timeSec * 200f, r = b1.first, g = b1.second, b = b1.third, emissive = 0.95f, mat = MaterialPreset.MAGIC_CRYSTAL)
             }
             "wand_jade", "wand_spec_life" -> {
-                ctx.drawLocal(ctx.sphereMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.06f, tipZ, 0.12f * gemScale, 0.14f * gemScale, 0.12f * gemScale, r = 0.24f, g = 0.95f, b = 0.52f, emissive = 0.85f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                val l1 = wTint(0.24f, 0.95f, 0.52f)
+                ctx.drawLocal(ctx.sphereMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.06f, tipZ, 0.12f * gemScale, 0.14f * gemScale, 0.12f * gemScale, r = l1.first, g = l1.second, b = l1.third, emissive = 0.85f, mat = MaterialPreset.MAGIC_CRYSTAL)
                 ctx.drawLocal(ctx.torusMesh, x, 0f, z, yaw, scale, tipX, tipY + 0.06f, tipZ, 0.22f, 0.22f, 0.22f, rotY = timeSec * 110f, r = 0.98f, g = 0.84f, b = 0.34f, emissive = 0.65f, mat = MaterialPreset.METAL_GOLD)
             }
             else -> {
-                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, tipX, tipY, tipZ, 0.105f * gemScale, 0.18f * gemScale, 0.105f * gemScale, rotY = timeSec * (110f + castPose * 220f), r = school.accentColor.red, g = school.accentColor.green, b = school.accentColor.blue, emissive = 0.78f + castPose * 0.22f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                val o1 = wTint(school.accentColor.red, school.accentColor.green, school.accentColor.blue)
+                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, tipX, tipY, tipZ, 0.105f * gemScale, 0.18f * gemScale, 0.105f * gemScale, rotY = timeSec * (110f + castPose * 220f), r = o1.first, g = o1.second, b = o1.third, emissive = 0.78f + castPose * 0.22f, mat = MaterialPreset.MAGIC_CRYSTAL)
             }
         }
     }
@@ -615,28 +656,65 @@ object HumanAvatar3D {
         trim: AppearanceSwatch,
         timeSec: Float,
         hasPharaohNemes: Boolean = false,
-        hasTricorne: Boolean = false
+        hasTricorne: Boolean = false,
+        hatDye: AppearanceSwatch? = null
     ) {
+        fun hCol(dr: Float, dg: Float, db: Float): Triple<Float, Float, Float> =
+            if (hatDye != null) Triple(hatDye.r, hatDye.g, hatDye.b) else Triple(dr, dg, db)
+        fun drawHeadPart(
+            mesh: MeshData,
+            ax: Float = 0f,
+            ay: Float = 0f,
+            az: Float = 0f,
+            sx: Float,
+            sy: Float,
+            sz: Float,
+            localRotX: Float = 0f,
+            localRotY: Float = 0f,
+            localRotZ: Float = 0f,
+            r: Float,
+            g: Float,
+            b: Float,
+            emissive: Float = 0f,
+            mat: MaterialPreset = MaterialPreset.STANDARD
+        ) {
+            val (rx, ry, rz) = rotateOffset(ax, ay, az, headNod, 0f)
+            val nodSign = if (abs(localRotY) > 90f) -1f else 1f
+            ctx.drawLocalPivoted(
+                mesh, x, 0f, z, yaw, scale,
+                pivotX = headX + rx, pivotY = headY + ry, pivotZ = headZ + rz,
+                jointRotY = localRotY,
+                jointRotX = headNod * nodSign + localRotX,
+                jointRotZ = localRotZ,
+                sx = sx, sy = sy, sz = sz,
+                r = r, g = g, b = b, emissive = emissive, mat = mat
+            )
+        }
+
         if (hasPharaohNemes) {
-            ctx.drawLocal(
+            ctx.drawLocalPivoted(
                 ctx.pharaohNemesMesh, x, 0f, z, yaw, scale,
-                headX, headY + 0.04f, headZ,
-                0.23f, 0.22f, 0.23f, rotX = headNod,
+                pivotX = headX, pivotY = headY, pivotZ = headZ,
+                jointRotX = headNod,
+                offsetY = 0.04f, offsetZ = 0f,
+                sx = 0.265f, sy = 0.245f, sz = 0.265f,
                 r = 0.94f, g = 0.76f, b = 0.24f, mat = MaterialPreset.METAL_GOLD, secR = 0.16f, secG = 0.36f, secB = 0.72f
             )
-            ctx.drawLocal(
-                ctx.diamondMesh, x, 0f, z, yaw, scale,
-                headX, headY + 0.24f, headZ + 0.21f,
-                0.055f, 0.10f, 0.045f,
+            drawHeadPart(
+                ctx.diamondMesh,
+                ay = 0.22f, az = 0.250f,
+                sx = 0.055f, sy = 0.10f, sz = 0.045f,
                 r = 1.0f, g = 0.88f, b = 0.24f, emissive = 0.90f, mat = MaterialPreset.MAGIC_CRYSTAL
             )
             return
         }
         if (hasTricorne) {
-            ctx.drawLocal(
+            ctx.drawLocalPivoted(
                 ctx.tricorneHatMesh, x, 0f, z, yaw, scale,
-                headX, headY + 0.22f, headZ - 0.01f,
-                0.38f, 0.34f, 0.38f, rotX = headNod - 4f,
+                pivotX = headX, pivotY = headY, pivotZ = headZ,
+                jointRotX = headNod - 3f,
+                offsetY = 0.320f, offsetZ = -0.01f,
+                sx = 0.46f, sy = 0.38f, sz = 0.47f,
                 r = 0.18f, g = 0.16f, b = 0.32f, mat = MaterialPreset.CLOTH
             )
             return
@@ -644,76 +722,222 @@ object HumanAvatar3D {
 
         when (hatId) {
             "hat_bazaar_mage" -> {
-                ctx.drawLocal(
+                val c = hCol(0.24f, 0.30f, 0.56f)
+                ctx.drawLocalPivoted(
                     ctx.wizardHatMesh, x, 0f, z, yaw, scale,
-                    headX, headY + 0.32f, headZ - 0.02f,
-                    0.44f, 0.48f, 0.44f, rotX = headNod,
-                    r = 0.24f, g = 0.30f, b = 0.56f, mat = MaterialPreset.SILK_ROBE
+                    pivotX = headX, pivotY = headY, pivotZ = headZ,
+                    jointRotX = headNod,
+                    offsetY = 0.390f, offsetZ = -0.015f,
+                    sx = 0.50f, sy = 0.52f, sz = 0.51f,
+                    r = c.first, g = c.second, b = c.third, mat = MaterialPreset.SILK_ROBE
                 )
             }
             "hat_frostguard", "hat_bazaar_frost", "hat_spec_ice" -> {
-                ctx.drawLocal(ctx.cylinderMesh, x, 0f, z, yaw, scale, headX, headY + 0.16f, headZ, 0.24f, 0.18f, 0.24f, rotX = headNod, r = 0.36f, g = 0.66f, b = 0.92f, mat = MaterialPreset.METAL_STEEL)
-                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, headX, headY + 0.23f, headZ + 0.20f, 0.07f, 0.12f, 0.05f, r = 0.45f, g = 0.95f, b = 1.0f, emissive = 0.9f, mat = MaterialPreset.ICE_CRYSTAL)
+                val c = hCol(0.36f, 0.66f, 0.92f)
+                ctx.drawLocalPivoted(
+                    ctx.cylinderMesh, x, 0f, z, yaw, scale,
+                    pivotX = headX, pivotY = headY, pivotZ = headZ,
+                    jointRotX = headNod,
+                    offsetY = 0.235f, offsetZ = -0.005f,
+                    sx = 0.258f, sy = 0.205f, sz = 0.265f,
+                    r = c.first, g = c.second, b = c.third, mat = MaterialPreset.METAL_STEEL
+                )
+                drawHeadPart(
+                    ctx.diamondMesh,
+                    ay = 0.265f, az = 0.268f,
+                    sx = 0.068f, sy = 0.115f, sz = 0.048f,
+                    r = 0.45f, g = 0.95f, b = 1.0f, emissive = 0.9f, mat = MaterialPreset.ICE_CRYSTAL
+                )
                 for (s in listOf(-1f, 1f)) {
-                    ctx.drawLocal(ctx.hornMesh, x, 0f, z, yaw, scale, headX + s * 0.22f, headY + 0.25f, headZ, 0.048f, 0.22f, 0.048f, rotZ = -s * 28f, r = 0.84f, g = 0.96f, b = 1.0f, emissive = 0.42f, mat = MaterialPreset.ICE_CRYSTAL)
+                    drawHeadPart(
+                        ctx.hornMesh,
+                        ax = s * 0.245f, ay = 0.275f, az = 0f,
+                        sx = 0.048f, sy = 0.22f, sz = 0.048f,
+                        localRotZ = -s * 28f,
+                        r = 0.84f, g = 0.96f, b = 1.0f, emissive = 0.42f, mat = MaterialPreset.ICE_CRYSTAL
+                    )
                 }
             }
             "hat_gloom_hood", "hat_spec_death" -> {
-                ctx.drawLocal(
+                val c = hCol(0.18f, 0.14f, 0.28f)
+                ctx.drawLocalPivoted(
                     ctx.hoodCowlMesh, x, 0f, z, yaw, scale,
-                    headX, headY + 0.04f, headZ,
-                    0.34f, 0.32f, 0.34f, rotX = headNod,
-                    r = 0.18f, g = 0.14f, b = 0.28f, mat = MaterialPreset.CLOTH
+                    pivotX = headX, pivotY = headY, pivotZ = headZ,
+                    jointRotX = headNod,
+                    offsetY = 0.040f, offsetZ = 0f,
+                    sx = 0.355f, sy = 0.345f, sz = 0.365f,
+                    r = c.first, g = c.second, b = c.third, mat = MaterialPreset.CLOTH
                 )
-                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, headX, headY + 0.24f, headZ + 0.21f, 0.055f, 0.09f, 0.04f, r = 0.78f, g = 0.34f, b = 1.0f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                drawHeadPart(
+                    ctx.diamondMesh,
+                    ay = 0.255f, az = 0.275f,
+                    sx = 0.055f, sy = 0.09f, sz = 0.04f,
+                    r = 0.78f, g = 0.34f, b = 1.0f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL
+                )
+                if (hatId == "hat_spec_death") {
+                    for (s in listOf(-1f, 1f)) {
+                        drawHeadPart(
+                            ctx.hornMesh,
+                            ax = s * 0.225f, ay = 0.295f, az = 0.01f,
+                            sx = 0.042f, sy = 0.21f, sz = 0.042f,
+                            localRotZ = -s * 24f,
+                            r = 0.90f, g = 0.88f, b = 0.80f, emissive = 0.18f, mat = MaterialPreset.SCALES_BONE
+                        )
+                    }
+                }
             }
             "hat_emberforge", "hat_spec_fire", "hat_relic_helios" -> {
-                ctx.drawLocal(ctx.cylinderMesh, x, 0f, z, yaw, scale, headX, headY + 0.16f, headZ, 0.24f, 0.18f, 0.24f, rotX = headNod, r = 0.28f, g = 0.14f, b = 0.14f, mat = MaterialPreset.METAL_STEEL)
-                ctx.drawLocal(ctx.featheredWingMesh, x, 0f, z, yaw, scale, headX, headY + 0.31f, headZ - 0.02f, 0.08f, 0.24f, 0.32f, rotY = 90f, r = 1.0f, g = 0.48f, b = 0.12f, emissive = 0.82f, mat = MaterialPreset.LAVA)
-                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, headX, headY + 0.21f, headZ + 0.20f, 0.06f, 0.10f, 0.04f, r = 1.0f, g = 0.84f, b = 0.24f, emissive = 0.9f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                val c = hCol(0.28f, 0.14f, 0.14f)
+                ctx.drawLocalPivoted(
+                    ctx.cylinderMesh, x, 0f, z, yaw, scale,
+                    pivotX = headX, pivotY = headY, pivotZ = headZ,
+                    jointRotX = headNod,
+                    offsetY = 0.235f, offsetZ = -0.005f,
+                    sx = 0.258f, sy = 0.205f, sz = 0.265f,
+                    r = c.first, g = c.second, b = c.third, mat = MaterialPreset.METAL_STEEL
+                )
+                drawHeadPart(
+                    ctx.featheredWingMesh,
+                    ay = 0.375f, az = -0.02f,
+                    sx = 0.08f, sy = 0.24f, sz = 0.32f,
+                    localRotY = 90f,
+                    r = 1.0f, g = 0.48f, b = 0.12f, emissive = 0.82f, mat = MaterialPreset.LAVA
+                )
+                drawHeadPart(
+                    ctx.diamondMesh,
+                    ay = 0.262f, az = 0.268f,
+                    sx = 0.06f, sy = 0.10f, sz = 0.04f,
+                    r = 1.0f, g = 0.84f, b = 0.24f, emissive = 0.9f, mat = MaterialPreset.MAGIC_CRYSTAL
+                )
             }
             "hat_archmage", "hat_spec_storm" -> {
-                ctx.drawLocal(ctx.torusMesh, x, 0f, z, yaw, scale, headX, headY + 0.17f, headZ, 0.24f, 0.20f, 0.24f, rotX = headNod, r = 0.98f, g = 0.82f, b = 0.24f, emissive = 0.45f, mat = MaterialPreset.METAL_GOLD)
+                val c = hCol(0.98f, 0.82f, 0.24f)
+                ctx.drawLocalPivoted(
+                    ctx.torusMesh, x, 0f, z, yaw, scale,
+                    pivotX = headX, pivotY = headY, pivotZ = headZ,
+                    jointRotX = headNod,
+                    offsetY = 0.248f, offsetZ = -0.005f,
+                    sx = 0.268f, sy = 0.22f, sz = 0.284f,
+                    r = c.first, g = c.second, b = c.third, emissive = 0.45f, mat = MaterialPreset.METAL_GOLD
+                )
                 for (s in listOf(-1f, 1f)) {
-                    ctx.drawLocal(ctx.featheredWingMesh, x, 0f, z, yaw, scale, headX + s * 0.20f, headY + 0.20f, headZ - 0.02f, 0.20f, 0.16f, 0.07f, rotY = if (s < 0f) 180f else 0f, rotZ = 18f, r = 0.42f, g = 0.88f, b = 1.0f, emissive = 0.78f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                    drawHeadPart(
+                        ctx.featheredWingMesh,
+                        ax = s * 0.252f, ay = 0.275f, az = -0.02f,
+                        sx = 0.20f, sy = 0.16f, sz = 0.07f,
+                        localRotY = if (s < 0f) 180f else 0f,
+                        localRotZ = 18f,
+                        r = 0.42f, g = 0.88f, b = 1.0f, emissive = 0.78f, mat = MaterialPreset.MAGIC_CRYSTAL
+                    )
                 }
-                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, headX, headY + 0.25f, headZ + 0.19f, 0.06f, 0.12f, 0.045f, r = 0.45f, g = 0.92f, b = 1.0f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                drawHeadPart(
+                    ctx.diamondMesh,
+                    ay = 0.280f, az = 0.262f,
+                    sx = 0.06f, sy = 0.12f, sz = 0.045f,
+                    r = 0.45f, g = 0.92f, b = 1.0f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL
+                )
             }
             "hat_boreal", "hat_boreal_crown", "hat_celestial", "hat_wyrmcrest", "hat_spec_myth", "hat_relic_chronos" -> {
-                ctx.drawLocal(ctx.torusMesh, x, 0f, z, yaw, scale, headX, headY + 0.17f, headZ, 0.24f, 0.20f, 0.24f, rotX = headNod, r = 0.98f, g = 0.82f, b = 0.26f, emissive = 0.52f, mat = MaterialPreset.METAL_GOLD)
+                val c = hCol(0.98f, 0.82f, 0.26f)
+                ctx.drawLocalPivoted(
+                    ctx.torusMesh, x, 0f, z, yaw, scale,
+                    pivotX = headX, pivotY = headY, pivotZ = headZ,
+                    jointRotX = headNod,
+                    offsetY = 0.248f, offsetZ = -0.005f,
+                    sx = 0.268f, sy = 0.22f, sz = 0.284f,
+                    r = c.first, g = c.second, b = c.third, emissive = 0.52f, mat = MaterialPreset.METAL_GOLD
+                )
                 for (i in 0..3) {
                     val ang = i * 90f + timeSec * 45f
-                    val ox = cos(Math.toRadians(ang.toDouble())).toFloat() * 0.20f
-                    val oz = sin(Math.toRadians(ang.toDouble())).toFloat() * 0.20f
-                    ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, headX + ox, headY + 0.27f, headZ + oz, 0.05f, 0.10f, 0.05f, r = school.accentColor.red, g = school.accentColor.green, b = school.accentColor.blue, emissive = 0.88f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                    val ox = cos(Math.toRadians(ang.toDouble())).toFloat() * 0.238f
+                    val oz = sin(Math.toRadians(ang.toDouble())).toFloat() * 0.250f
+                    drawHeadPart(
+                        ctx.diamondMesh,
+                        ax = ox, ay = 0.312f, az = oz,
+                        sx = 0.05f, sy = 0.10f, sz = 0.05f,
+                        r = school.accentColor.red, g = school.accentColor.green, b = school.accentColor.blue,
+                        emissive = 0.88f, mat = MaterialPreset.MAGIC_CRYSTAL
+                    )
                 }
             }
             "hat_spec_life" -> {
-                ctx.drawLocal(ctx.torusMesh, x, 0f, z, yaw, scale, headX, headY + 0.16f, headZ, 0.23f, 0.18f, 0.23f, rotX = headNod, r = 0.22f, g = 0.84f, b = 0.42f, emissive = 0.45f, mat = MaterialPreset.FOLIAGE)
+                val c = hCol(0.22f, 0.84f, 0.42f)
+                ctx.drawLocalPivoted(
+                    ctx.torusMesh, x, 0f, z, yaw, scale,
+                    pivotX = headX, pivotY = headY, pivotZ = headZ,
+                    jointRotX = headNod,
+                    offsetY = 0.248f, offsetZ = -0.005f,
+                    sx = 0.265f, sy = 0.20f, sz = 0.280f,
+                    r = c.first, g = c.second, b = c.third, emissive = 0.45f, mat = MaterialPreset.FOLIAGE
+                )
                 for (s in listOf(-1f, 1f)) {
-                    ctx.drawLocal(ctx.hornMesh, x, 0f, z, yaw, scale, headX + s * 0.17f, headY + 0.27f, headZ, 0.038f, 0.24f, 0.038f, rotZ = -s * 24f, r = 0.48f, g = 0.32f, b = 0.16f, mat = MaterialPreset.WOOD_BARK)
+                    drawHeadPart(
+                        ctx.hornMesh,
+                        ax = s * 0.220f, ay = 0.285f, az = 0f,
+                        sx = 0.038f, sy = 0.24f, sz = 0.038f,
+                        localRotZ = -s * 24f,
+                        r = 0.48f, g = 0.32f, b = 0.16f, mat = MaterialPreset.WOOD_BARK
+                    )
                 }
             }
             "hat_spec_balance" -> {
-                ctx.drawLocal(ctx.torusMesh, x, 0f, z, yaw, scale, headX, headY + 0.16f, headZ, 0.25f, 0.20f, 0.25f, rotX = headNod, r = 0.96f, g = 0.78f, b = 0.24f, emissive = 0.38f, mat = MaterialPreset.METAL_GOLD)
-                ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, headX, headY + 0.23f, headZ + 0.20f, 0.06f, 0.11f, 0.05f, r = 1.0f, g = 0.88f, b = 0.26f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                val c = hCol(0.96f, 0.78f, 0.24f)
+                ctx.drawLocalPivoted(
+                    ctx.torusMesh, x, 0f, z, yaw, scale,
+                    pivotX = headX, pivotY = headY, pivotZ = headZ,
+                    jointRotX = headNod,
+                    offsetY = 0.248f, offsetZ = -0.005f,
+                    sx = 0.270f, sy = 0.22f, sz = 0.286f,
+                    r = c.first, g = c.second, b = c.third, emissive = 0.38f, mat = MaterialPreset.METAL_GOLD
+                )
+                drawHeadPart(
+                    ctx.diamondMesh,
+                    ay = 0.278f, az = 0.264f,
+                    sx = 0.06f, sy = 0.11f, sz = 0.05f,
+                    r = 1.0f, g = 0.88f, b = 0.26f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL
+                )
             }
             else -> {
                 when (hatStyleIndex) {
                     0 -> {
-                        ctx.drawLocal(
+                        val c = hCol(school.r, school.g, school.b)
+                        ctx.drawLocalPivoted(
                             ctx.wizardHatMesh, x, 0f, z, yaw, scale,
-                            headX, headY + 0.30f, headZ - 0.02f,
-                            0.42f, 0.45f, 0.42f, rotX = headNod,
-                            r = school.r, g = school.g, b = school.b, mat = MaterialPreset.SILK_ROBE
+                            pivotX = headX, pivotY = headY, pivotZ = headZ,
+                            jointRotX = headNod,
+                            offsetY = 0.385f, offsetZ = -0.015f,
+                            sx = 0.49f, sy = 0.50f, sz = 0.50f,
+                            r = c.first, g = c.second, b = c.third, mat = MaterialPreset.SILK_ROBE
                         )
                     }
                     1 -> {
-                        ctx.drawLocal(ctx.torusMesh, x, 0f, z, yaw, scale, headX, headY + 0.16f, headZ, 0.22f, 0.18f, 0.22f, rotX = headNod, r = trim.r, g = trim.g, b = trim.b, emissive = 0.30f, mat = MaterialPreset.METAL_GOLD)
-                        ctx.drawLocal(ctx.diamondMesh, x, 0f, z, yaw, scale, headX, headY + 0.19f, headZ + 0.20f, 0.05f, 0.08f, 0.04f, r = school.accentColor.red, g = school.accentColor.green, b = school.accentColor.blue, emissive = 0.85f, mat = MaterialPreset.MAGIC_CRYSTAL)
+                        val c = hCol(trim.r, trim.g, trim.b)
+                        ctx.drawLocalPivoted(
+                            ctx.torusMesh, x, 0f, z, yaw, scale,
+                            pivotX = headX, pivotY = headY, pivotZ = headZ,
+                            jointRotX = headNod,
+                            offsetY = 0.245f, offsetZ = -0.005f,
+                            sx = 0.264f, sy = 0.20f, sz = 0.280f,
+                            r = c.first, g = c.second, b = c.third, emissive = 0.30f, mat = MaterialPreset.METAL_GOLD
+                        )
+                        drawHeadPart(
+                            ctx.diamondMesh,
+                            ay = 0.272f, az = 0.258f,
+                            sx = 0.05f, sy = 0.08f, sz = 0.04f,
+                            r = school.accentColor.red, g = school.accentColor.green, b = school.accentColor.blue,
+                            emissive = 0.85f, mat = MaterialPreset.MAGIC_CRYSTAL
+                        )
                     }
                     2 -> {
-                        ctx.drawLocal(ctx.cylinderMesh, x, 0f, z, yaw, scale, headX + 0.03f, headY + 0.22f, headZ - 0.02f, 0.27f, 0.10f, 0.27f, rotX = headNod - 10f, r = school.r, g = school.g, b = school.b, mat = MaterialPreset.CLOTH)
+                        val c = hCol(school.r, school.g, school.b)
+                        ctx.drawLocalPivoted(
+                            ctx.beretHatMesh, x, 0f, z, yaw, scale,
+                            pivotX = headX, pivotY = headY, pivotZ = headZ,
+                            jointRotX = headNod,
+                            offsetY = 0f, offsetZ = 0f,
+                            sx = 0.245f, sy = 0.245f, sz = 0.250f,
+                            r = c.first, g = c.second, b = c.third, mat = MaterialPreset.CLOTH
+                        )
                     }
                     else -> Unit
                 }
@@ -736,7 +960,8 @@ object HumanAvatar3D {
         petXOverride: Float? = null,
         petZOverride: Float? = null,
         petYawOverride: Float? = null,
-        isPetCasting: Boolean = false
+        isPetCasting: Boolean = false,
+        petColorIndex: Int = -1
     ) {
         PetModels3D.drawCompanionPet(
             ctx = ctx,
@@ -750,7 +975,8 @@ object HumanAvatar3D {
             petXOverride = petXOverride,
             petZOverride = petZOverride,
             petYawOverride = petYawOverride,
-            isPetCasting = isPetCasting
+            isPetCasting = isPetCasting,
+            petColorIndex = petColorIndex
         )
     }
 }

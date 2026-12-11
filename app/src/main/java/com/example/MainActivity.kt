@@ -234,6 +234,9 @@ private fun AuthenticatedGameHost(
         }
     )
 
+    val loginSessionStartMs = remember(currentUserId, sessionNonce) {
+        System.currentTimeMillis() - 5_000L
+    }
     val socialViewModel: SocialViewModel = viewModel(
         key = "social_${currentUserId}_$sessionNonce",
         factory = viewModelFactory {
@@ -241,7 +244,11 @@ private fun AuthenticatedGameHost(
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val dbId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
-                SocialViewModel(SocialRepository(db), currentUserId)
+                SocialViewModel(
+                    repository = SocialRepository(db),
+                    currentUserId = currentUserId,
+                    loginSessionStartMs = loginSessionStartMs
+                )
             }
         }
     )

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -101,7 +102,7 @@ fun WizardCreationScreen(
             // LEFT SCROLLABLE ENROLLMENT & CUSTOMIZATION CONTROLS
             Column(
                 modifier = Modifier
-                    .weight(1.28f)
+                    .weight(1.22f)
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -118,7 +119,9 @@ fun WizardCreationScreen(
                         if (canCancel) {
                             IconButton(
                                 onClick = onCancel,
-                                modifier = Modifier.testTag("cancel_create_wizard_button")
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("cancel_create_wizard_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -160,7 +163,9 @@ fun WizardCreationScreen(
                     OutlinedButton(
                         onClick = onSignOut,
                         enabled = !isBusy,
-                        modifier = Modifier.testTag("creation_sign_out_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("creation_sign_out_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Logout,
@@ -306,23 +311,22 @@ fun WizardCreationScreen(
                         val starterIds = remember(selectedSchool) {
                             SpellCatalog.starterLearnedFor(selectedSchool).take(4)
                         }
-                        Row(
+                        LazyRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            starterIds.forEach { spellId ->
+                            items(starterIds) { spellId ->
                                 val sp = SpellCatalog.getSpell(spellId)
                                 Surface(
                                     color = selectedSchool.primaryColor.copy(alpha = 0.18f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f)
+                                    shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
                                         text = "${sp.name} (${sp.pipCost}p)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
                                 }
                             }
@@ -386,7 +390,7 @@ fun WizardCreationScreen(
             // RIGHT PANEL: LIVE 3D PREVIEW + SUBMIT
             Column(
                 modifier = Modifier
-                    .weight(0.72f)
+                    .weight(0.78f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {

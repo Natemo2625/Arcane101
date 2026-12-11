@@ -358,14 +358,18 @@ class CoopBattleRepository(
                 if (battle.status != "active" || !battle.participantIds.contains(uid)) return@runTransaction
 
                 if (battle.participantIds.size <= 1) {
-                    tx.update(
-                        ref,
-                        mapOf(
-                            "status" to "cancelled",
-                            "joinable" to false,
-                            "updatedAt" to FieldValue.serverTimestamp()
+                    if (battle.hostId == uid) {
+                        tx.delete(ref)
+                    } else {
+                        tx.update(
+                            ref,
+                            mapOf(
+                                "status" to "cancelled",
+                                "joinable" to false,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    )
+                    }
                 } else {
                     val remainingIds = battle.participantIds.filterNot { it == uid }
                     val remainingPlayers = battle.players.filterKeys { it != uid }
@@ -433,6 +437,39 @@ class CoopBattleRepository(
             throw e
         } catch (_: Exception) {
             // Best-effort cleanup on sign-out or account action
+        }
+    }
+
+    suspend fun cleanupStaleHostedBattles(activeBattleId: String? = null) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        val nowMs = System.currentTimeMillis()
+        try {
+            val myDocs = db.collection("duel_battles")
+                .whereArrayContains("participantIds", uid)
+                .get()
+                .await()
+                .documents
+            for (doc in myDocs) {
+                val battle = CoopDuelBattle.fromSnapshot(doc) ?: continue
+                if (battle.hostId != uid) continue
+                if (!activeBattleId.isNullOrBlank() && battle.id == activeBattleId) continue
+                val ageMs = nowMs - (battle.updatedAt?.toDate()?.time ?: battle.createdAt?.toDate()?.time ?: nowMs)
+                val allClaimed = battle.participantIds.isNotEmpty() &&
+                    battle.claimedByIds.containsAll(battle.participantIds)
+                val shouldDelete = when (battle.status) {
+                    "cancelled", "defeat" -> true
+                    "victory" -> allClaimed || ageMs > 600_000L
+                    "active" -> (activeBattleId == null && battle.participantIds.size <= 1) || ageMs > 300_000L
+                    else -> false
+                }
+                if (shouldDelete) {
+                    runCatching { doc.reference.delete().await() }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort cleanup of stale hosted battles
         }
     }
 }

@@ -28,11 +28,20 @@ data class CoopPlayerSlot(
     val equippedRobeId: String = "robe_apprentice",
     val equippedWandId: String = "wand_ember",
     val equippedPetId: String = "pet_imp",
+    val cosmeticHatId: String = "",
+    val cosmeticRobeId: String = "",
+    val cosmeticWandId: String = "",
+    val equippedPetName: String = "",
     val skinToneIndex: Int = 1,
     val hairStyleIndex: Int = 0,
     val hairColorIndex: Int = 1,
     val hatStyleIndex: Int = 0,
     val robeTrimColorIndex: Int = 0,
+    val isFemale: Boolean = false,
+    val hatColorIndex: Int = -1,
+    val robeColorIndex: Int = -1,
+    val wandColorIndex: Int = -1,
+    val petColorIndex: Int = -1,
     val teamIndex: Int = 0,
     val equippedBadgeId: String = "",
     val hatchedStatType: String = "",
@@ -47,13 +56,22 @@ data class CoopPlayerSlot(
 ) {
     val magicSchool: MagicSchool get() = MagicSchool.fromRaw(school)
 
+    val visualHatId: String get() = cosmeticHatId.ifBlank { equippedHatId }.ifBlank { "hat_apprentice" }
+    val visualRobeId: String get() = cosmeticRobeId.ifBlank { equippedRobeId }.ifBlank { "robe_apprentice" }
+    val visualWandId: String get() = cosmeticWandId.ifBlank { equippedWandId }.ifBlank { "wand_ember" }
+
     val appearance: WizardAppearance
         get() = WizardAppearance(
             skinToneIndex = skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex),
             hairStyleIndex = hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex),
             hairColorIndex = hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex),
             hatStyleIndex = hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex),
-            robeTrimColorIndex = robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex)
+            robeTrimColorIndex = robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex),
+            isFemale = isFemale,
+            hatColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(hatColorIndex),
+            robeColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(robeColorIndex),
+            wandColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(wandColorIndex),
+            petColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(petColorIndex)
         )
 
     fun toCombatantState(): CombatantState = CombatantState(
@@ -98,11 +116,20 @@ data class CoopPlayerSlot(
         put("equippedRobeId", equippedRobeId)
         put("equippedWandId", equippedWandId)
         put("equippedPetId", equippedPetId)
+        if (cosmeticHatId.isNotBlank()) put("cosmeticHatId", cosmeticHatId)
+        if (cosmeticRobeId.isNotBlank()) put("cosmeticRobeId", cosmeticRobeId)
+        if (cosmeticWandId.isNotBlank()) put("cosmeticWandId", cosmeticWandId)
+        if (equippedPetName.isNotBlank()) put("equippedPetName", equippedPetName)
         put("skinToneIndex", skinToneIndex.toLong())
         put("hairStyleIndex", hairStyleIndex.toLong())
         put("hairColorIndex", hairColorIndex.toLong())
         put("hatStyleIndex", hatStyleIndex.toLong())
         put("robeTrimColorIndex", robeTrimColorIndex.toLong())
+        put("isFemale", isFemale)
+        put("hatColorIndex", hatColorIndex.toLong())
+        put("robeColorIndex", robeColorIndex.toLong())
+        put("wandColorIndex", wandColorIndex.toLong())
+        put("petColorIndex", petColorIndex.toLong())
         put("teamIndex", teamIndex.toLong())
         if (equippedBadgeId.isNotBlank()) put("equippedBadgeId", equippedBadgeId)
         if (hatchedStatType.isNotBlank()) put("hatchedStatType", hatchedStatType)
@@ -124,6 +151,7 @@ data class CoopPlayerSlot(
             teamIndex: Int = 0
         ): CoopPlayerSlot {
             val trait = save.hatchedTraitFor(save.equippedPetId)
+            val petId = save.equippedPetId.ifBlank { "pet_imp" }
             return CoopPlayerSlot(
                 userId = save.userId,
                 wizardName = save.wizardName,
@@ -142,12 +170,21 @@ data class CoopPlayerSlot(
                 equippedHatId = save.equippedHatId.ifBlank { "hat_apprentice" },
                 equippedRobeId = save.equippedRobeId.ifBlank { "robe_apprentice" },
                 equippedWandId = save.equippedWandId.ifBlank { "wand_ember" },
-                equippedPetId = save.equippedPetId.ifBlank { "pet_imp" },
+                equippedPetId = petId,
+                cosmeticHatId = save.cosmeticHatId,
+                cosmeticRobeId = save.cosmeticRobeId,
+                cosmeticWandId = save.cosmeticWandId,
+                equippedPetName = save.petNames[petId]?.trim().orEmpty().take(24),
                 skinToneIndex = save.skinToneIndex.toInt(),
                 hairStyleIndex = save.hairStyleIndex.toInt(),
                 hairColorIndex = save.hairColorIndex.toInt(),
                 hatStyleIndex = save.hatStyleIndex.toInt(),
                 robeTrimColorIndex = save.robeTrimColorIndex.toInt(),
+                isFemale = save.isFemale,
+                hatColorIndex = save.hatColorIndex.toInt(),
+                robeColorIndex = save.robeColorIndex.toInt(),
+                wandColorIndex = save.wandColorIndex.toInt(),
+                petColorIndex = save.petColorIndex.toInt(),
                 teamIndex = teamIndex,
                 equippedBadgeId = save.equippedBadgeId,
                 hatchedStatType = trait?.statBonusType ?: "",
@@ -185,11 +222,20 @@ data class CoopPlayerSlot(
                 equippedRobeId = (map["equippedRobeId"] as? String)?.ifBlank { "robe_apprentice" } ?: "robe_apprentice",
                 equippedWandId = (map["equippedWandId"] as? String)?.ifBlank { "wand_ember" } ?: "wand_ember",
                 equippedPetId = (map["equippedPetId"] as? String)?.ifBlank { "pet_imp" } ?: "pet_imp",
+                cosmeticHatId = map["cosmeticHatId"] as? String ?: "",
+                cosmeticRobeId = map["cosmeticRobeId"] as? String ?: "",
+                cosmeticWandId = map["cosmeticWandId"] as? String ?: "",
+                equippedPetName = map["equippedPetName"] as? String ?: "",
                 skinToneIndex = (map["skinToneIndex"] as? Number)?.toInt() ?: 1,
                 hairStyleIndex = (map["hairStyleIndex"] as? Number)?.toInt() ?: 0,
                 hairColorIndex = (map["hairColorIndex"] as? Number)?.toInt() ?: 1,
                 hatStyleIndex = (map["hatStyleIndex"] as? Number)?.toInt() ?: 0,
                 robeTrimColorIndex = (map["robeTrimColorIndex"] as? Number)?.toInt() ?: 0,
+                isFemale = map["isFemale"] as? Boolean ?: false,
+                hatColorIndex = (map["hatColorIndex"] as? Number)?.toInt() ?: -1,
+                robeColorIndex = (map["robeColorIndex"] as? Number)?.toInt() ?: -1,
+                wandColorIndex = (map["wandColorIndex"] as? Number)?.toInt() ?: -1,
+                petColorIndex = (map["petColorIndex"] as? Number)?.toInt() ?: -1,
                 teamIndex = ((map["teamIndex"] as? Number)?.toInt() ?: 0).coerceIn(0, 1),
                 equippedBadgeId = map["equippedBadgeId"] as? String ?: "",
                 hatchedStatType = map["hatchedStatType"] as? String ?: "",

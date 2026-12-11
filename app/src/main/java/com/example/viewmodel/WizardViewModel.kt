@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.ArcaneAudioManager
 import com.example.combat.CombatEngine
 import com.example.combat.CombatantState
 import com.example.combat.CastFxEvent
@@ -248,10 +249,11 @@ class WizardViewModel(
                     worldState.playerName = active.wizardName.ifBlank { "Wizard" }
                     worldState.playerSchool = active.magicSchool
                     worldState.playerAppearance = active.appearance
-                    worldState.equippedHatId = active.equippedHatId.ifBlank { "hat_apprentice" }
-                    worldState.equippedRobeId = active.equippedRobeId.ifBlank { "robe_apprentice" }
-                    worldState.equippedWandId = active.equippedWandId.ifBlank { "wand_ember" }
+                    worldState.equippedHatId = active.visualHatId
+                    worldState.equippedRobeId = active.visualRobeId
+                    worldState.equippedWandId = active.visualWandId
                     worldState.equippedPetId = active.equippedPetId.ifBlank { "pet_imp" }
+                    worldState.equippedPetName = active.petDisplayName()
                     worldState.equippedCastleId = active.equippedCastleId.ifBlank { "castle_dorm" }
                     worldState.placedFurnitureIds = active.placedFurnitureIds
                 }
@@ -326,6 +328,10 @@ class WizardViewModel(
             }
         }
         startPresenceHeartbeatLoop()
+        viewModelScope.launch {
+            coopRepository.cleanupStaleHostedBattles(activeBattleId = _activeDuel.value?.battleId)
+            repository.cleanupOrphanedPublicPresenceIfNoWizards(currentUserId)
+        }
     }
 
     private fun startPresenceHeartbeatLoop() {
@@ -674,28 +680,156 @@ class WizardViewModel(
 
     fun updateAppearance(appearance: WizardAppearance) {
         val save = (wizardState.value as? UiState.Success)?.data ?: return
+        updateWizardCustomization(
+            targetWizardId = save.id,
+            wizardName = save.wizardName,
+            appearance = appearance,
+            cosmeticHatId = save.cosmeticHatId,
+            cosmeticRobeId = save.cosmeticRobeId,
+            cosmeticWandId = save.cosmeticWandId
+        )
+    }
+
+    fun updateWizardCustomization(
+        targetWizardId: String? = null,
+        wizardName: String,
+        appearance: WizardAppearance,
+        cosmeticHatId: String,
+        cosmeticRobeId: String,
+        cosmeticWandId: String,
+        petIdForName: String? = null,
+        petCustomName: String? = null
+    ) {
+        val allWizards = (wizardsState.value as? UiState.Success)?.data.orEmpty()
+        val activeSave = (wizardState.value as? UiState.Success)?.data
+        val save = (targetWizardId?.let { id -> allWizards.firstOrNull { it.id == id } } ?: activeSave) ?: return
+
+        val cleanName = wizardName.trim().take(24)
+        if (cleanName.length < 2) {
+            _bannerMessage.value = "Wizard name must be at least 2 characters."
+            return
+        }
+
+        val discovered = save.effectiveDiscoveredGearIds.toSet()
+        fun sanitizeCosmetic(id: String, expectedSlot: GearSlot): String {
+            val trimmed = id.trim().take(64)
+            if (trimmed.isEmpty()) return ""
+            if (trimmed !in discovered) return ""
+            val item = SpellCatalog.allGear.firstOrNull { it.id == trimmed } ?: return ""
+            return if (item.slot == expectedSlot) trimmed else ""
+        }
+
+        val nextCosmeticHat = sanitizeCosmetic(cosmeticHatId, GearSlot.HAT)
+        val nextCosmeticRobe = sanitizeCosmetic(cosmeticRobeId, GearSlot.ROBE)
+        val nextCosmeticWand = sanitizeCosmetic(cosmeticWandId, GearSlot.WAND)
+
+        val normalizedApp = WizardAppearance(
+            skinToneIndex = appearance.skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex),
+            hairStyleIndex = appearance.hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex),
+            hairColorIndex = appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex),
+            hatStyleIndex = appearance.hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex),
+            robeTrimColorIndex = appearance.robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex),
+            isFemale = appearance.isFemale,
+            hatColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(appearance.hatColorIndex),
+            robeColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(appearance.robeColorIndex),
+            wandColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(appearance.wandColorIndex),
+            petColorIndex = WizardAppearanceCatalog.normalizeDyeIndex(appearance.petColorIndex)
+        )
+
+        val nextPetNames = save.petNames.toMutableMap()
+        if (!petIdForName.isNullOrBlank() && petCustomName != null) {
+            val cleanPetName = petCustomName.trim().take(24)
+            if (cleanPetName.isBlank()) {
+                nextPetNames.remove(petIdForName)
+            } else {
+                nextPetNames[petIdForName.take(64)] = cleanPetName
+            }
+        }
+        val activePetId = save.equippedPetId.ifBlank { "pet_imp" }
+        val resolvedPetName = nextPetNames[activePetId]?.trim().orEmpty()
+            .ifBlank { SpellCatalog.getGear(activePetId).name }
+            .take(24)
+
+        val isEditingActive = activeSave == null || save.id == activeSave.id
+        val publicPatch = if (isEditingActive) {
+            mapOf(
+                "wizardName" to cleanName,
+                "cosmeticHatId" to nextCosmeticHat,
+                "cosmeticRobeId" to nextCosmeticRobe,
+                "cosmeticWandId" to nextCosmeticWand,
+                "equippedPetName" to resolvedPetName,
+                "skinToneIndex" to normalizedApp.skinToneIndex.toLong(),
+                "hairStyleIndex" to normalizedApp.hairStyleIndex.toLong(),
+                "hairColorIndex" to normalizedApp.hairColorIndex.toLong(),
+                "hatStyleIndex" to normalizedApp.hatStyleIndex.toLong(),
+                "robeTrimColorIndex" to normalizedApp.robeTrimColorIndex.toLong(),
+                "hatColorIndex" to normalizedApp.hatColorIndex.toLong(),
+                "robeColorIndex" to normalizedApp.robeColorIndex.toLong(),
+                "wandColorIndex" to normalizedApp.wandColorIndex.toLong(),
+                "petColorIndex" to normalizedApp.petColorIndex.toLong(),
+                "isFemale" to normalizedApp.isFemale
+            )
+        } else null
+
         viewModelScope.launch {
             _isBusy.value = true
+            val fields = buildMap<String, Any> {
+                put("wizardName", cleanName)
+                put("skinToneIndex", normalizedApp.skinToneIndex.toLong())
+                put("hairStyleIndex", normalizedApp.hairStyleIndex.toLong())
+                put("hairColorIndex", normalizedApp.hairColorIndex.toLong())
+                put("hatStyleIndex", normalizedApp.hatStyleIndex.toLong())
+                put("robeTrimColorIndex", normalizedApp.robeTrimColorIndex.toLong())
+                put("hatColorIndex", normalizedApp.hatColorIndex.toLong())
+                put("robeColorIndex", normalizedApp.robeColorIndex.toLong())
+                put("wandColorIndex", normalizedApp.wandColorIndex.toLong())
+                put("petColorIndex", normalizedApp.petColorIndex.toLong())
+                put("isFemale", normalizedApp.isFemale)
+                put("cosmeticHatId", nextCosmeticHat)
+                put("cosmeticRobeId", nextCosmeticRobe)
+                put("cosmeticWandId", nextCosmeticWand)
+                put("petNames", nextPetNames)
+                if (save.discoveredGearIds != save.effectiveDiscoveredGearIds) {
+                    put("discoveredGearIds", save.effectiveDiscoveredGearIds)
+                }
+            }
             val res = repository.updateWizardFields(
                 userId = currentUserId,
                 wizardId = save.id,
-                fields = mapOf(
-                    "skinToneIndex" to appearance.skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex).toLong(),
-                    "hairStyleIndex" to appearance.hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex).toLong(),
-                    "hairColorIndex" to appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex).toLong(),
-                    "hatStyleIndex" to appearance.hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex).toLong(),
-                    "robeTrimColorIndex" to appearance.robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex).toLong()
-                )
+                fields = fields,
+                publicPatch = publicPatch
             )
             _isBusy.value = false
             res.onSuccess {
-                worldState.playerAppearance = appearance
-                syncWorldPresence(force = true)
-                _bannerMessage.value = "Wizard appearance updated!"
+                if (isEditingActive) {
+                    worldState.playerName = cleanName
+                    worldState.playerAppearance = normalizedApp
+                    worldState.equippedHatId = nextCosmeticHat.ifBlank { save.equippedHatId.ifBlank { "hat_apprentice" } }
+                    worldState.equippedRobeId = nextCosmeticRobe.ifBlank { save.equippedRobeId.ifBlank { "robe_apprentice" } }
+                    worldState.equippedWandId = nextCosmeticWand.ifBlank { save.equippedWandId.ifBlank { "wand_ember" } }
+                    worldState.equippedPetName = resolvedPetName
+                    syncWorldPresence(force = true)
+                }
+                _bannerMessage.value = "Saved ${cleanName}'s look & style!"
             }.onFailure { err ->
                 _bannerMessage.value = err.localizedMessage ?: "Failed to update appearance."
             }
         }
+    }
+
+    fun updatePetCustomization(petId: String, petCustomName: String, petColorIndex: Int) {
+        val save = (wizardState.value as? UiState.Success)?.data ?: return
+        val normalizedDye = WizardAppearanceCatalog.normalizeDyeIndex(petColorIndex)
+        updateWizardCustomization(
+            targetWizardId = save.id,
+            wizardName = save.wizardName,
+            appearance = save.appearance.copy(petColorIndex = normalizedDye),
+            cosmeticHatId = save.cosmeticHatId,
+            cosmeticRobeId = save.cosmeticRobeId,
+            cosmeticWandId = save.cosmeticWandId,
+            petIdForName = petId,
+            petCustomName = petCustomName
+        )
     }
 
     fun onWispCollected(isHealth: Boolean) {
@@ -784,9 +918,9 @@ class WizardViewModel(
                     targetYaw = w.posYaw.toFloat(),
                     targetWalkSpeed = w.walkSpeed.toFloat().coerceIn(0f, 1.5f),
                     appearance = w.appearance,
-                    equippedHatId = w.equippedHatId.ifBlank { "hat_apprentice" },
-                    equippedRobeId = w.equippedRobeId.ifBlank { "robe_apprentice" },
-                    equippedWandId = w.equippedWandId.ifBlank { "wand_ember" },
+                    equippedHatId = w.visualHatId,
+                    equippedRobeId = w.visualRobeId,
+                    equippedWandId = w.visualWandId,
                     equippedPetId = w.equippedPetId.ifBlank { "pet_imp" }
                 )
             }
@@ -1087,6 +1221,10 @@ class WizardViewModel(
                         equippedRobeId = slot.equippedRobeId,
                         equippedWandId = slot.equippedWandId,
                         equippedPetId = slot.equippedPetId,
+                        cosmeticHatId = slot.cosmeticHatId,
+                        cosmeticRobeId = slot.cosmeticRobeId,
+                        cosmeticWandId = slot.cosmeticWandId,
+                        equippedPetName = slot.equippedPetName,
                         teamIndex = slot.teamIndex,
                         equippedBadgeId = slot.equippedBadgeId
                     )
@@ -1213,9 +1351,9 @@ class WizardViewModel(
                                 appearance = slot.appearance,
                                 slotIndex = slot.slotIndex,
                                 isAlive = existingAliveByUid[slot.userId] ?: (slot.hp > 0),
-                                equippedHatId = slot.equippedHatId,
-                                equippedRobeId = slot.equippedRobeId,
-                                equippedWandId = slot.equippedWandId,
+                                equippedHatId = slot.visualHatId,
+                                equippedRobeId = slot.visualRobeId,
+                                equippedWandId = slot.visualWandId,
                                 equippedPetId = slot.equippedPetId,
                                 teamIndex = slot.teamIndex
                             )
@@ -1293,9 +1431,9 @@ class WizardViewModel(
                 appearance = it.appearance,
                 slotIndex = if (opposingWizards.isNotEmpty()) idx else it.slotIndex,
                 isAlive = it.combatant.isAlive,
-                equippedHatId = it.equippedHatId,
-                equippedRobeId = it.equippedRobeId,
-                equippedWandId = it.equippedWandId,
+                equippedHatId = it.visualHatId,
+                equippedRobeId = it.visualRobeId,
+                equippedWandId = it.visualWandId,
                 equippedPetId = it.equippedPetId,
                 teamIndex = it.teamIndex
             )
@@ -1308,9 +1446,9 @@ class WizardViewModel(
                 appearance = it.appearance,
                 slotIndex = idx,
                 isAlive = it.combatant.isAlive,
-                equippedHatId = it.equippedHatId,
-                equippedRobeId = it.equippedRobeId,
-                equippedWandId = it.equippedWandId,
+                equippedHatId = it.visualHatId,
+                equippedRobeId = it.visualRobeId,
+                equippedWandId = it.visualWandId,
                 equippedPetId = it.equippedPetId,
                 teamIndex = it.teamIndex
             )
@@ -1629,6 +1767,10 @@ class WizardViewModel(
                 equippedRobeId = slot.equippedRobeId,
                 equippedWandId = slot.equippedWandId,
                 equippedPetId = slot.equippedPetId,
+                cosmeticHatId = slot.cosmeticHatId,
+                cosmeticRobeId = slot.cosmeticRobeId,
+                cosmeticWandId = slot.cosmeticWandId,
+                equippedPetName = slot.equippedPetName,
                 teamIndex = slot.teamIndex,
                 equippedBadgeId = slot.equippedBadgeId
             )
@@ -1753,6 +1895,13 @@ class WizardViewModel(
                 _activeDuel.value = current
 
                 val animStartMs = System.currentTimeMillis()
+                ArcaneAudioManager.playSpellCastSound(
+                    spellId = ev.spellId,
+                    school = ev.magicSchool,
+                    spellKind = ev.kindEnum,
+                    pipCost = SpellCatalog.getSpell(ev.spellId).pipCost,
+                    fizzled = ev.fizzled
+                )
                 worldState.triggerDuelCast(
                     fromPlayer = fxFromPlayer,
                     school = ev.magicSchool,
@@ -1766,6 +1915,13 @@ class WizardViewModel(
                     fromPet = ev.fromPet
                 )
                 awaitBattleImpactPoint(ev.fizzled, ev.kindEnum, animStartMs)
+                ArcaneAudioManager.playSpellImpactSound(
+                    spellId = ev.spellId,
+                    school = ev.magicSchool,
+                    spellKind = ev.kindEnum,
+                    isHeal = ev.isHeal,
+                    fizzled = ev.fizzled
+                )
 
                 val stepTeammates = current.teammates.map { tm ->
                     val hpAfter = ev.playerHpsAfter[tm.userId] ?: tm.combatant.hp
@@ -1812,6 +1968,10 @@ class WizardViewModel(
                     equippedRobeId = slot.equippedRobeId,
                     equippedWandId = slot.equippedWandId,
                     equippedPetId = slot.equippedPetId,
+                    cosmeticHatId = slot.cosmeticHatId,
+                    cosmeticRobeId = slot.cosmeticRobeId,
+                    cosmeticWandId = slot.cosmeticWandId,
+                    equippedPetName = slot.equippedPetName,
                     teamIndex = slot.teamIndex,
                     equippedBadgeId = slot.equippedBadgeId
                 )
@@ -2260,6 +2420,13 @@ class WizardViewModel(
             _activeDuel.value = preImpactPlayer
 
             val animStartMs = System.currentTimeMillis()
+            ArcaneAudioManager.playSpellCastSound(
+                spellId = pFx.spellId,
+                school = pFx.school,
+                spellKind = pFx.spellKind,
+                pipCost = SpellCatalog.getSpell(pFx.spellId).pipCost,
+                fizzled = pFx.fizzled
+            )
             worldState.triggerDuelCast(
                 fromPlayer = true,
                 school = pFx.school,
@@ -2273,6 +2440,13 @@ class WizardViewModel(
                 fromPet = pFx.fromPet
             )
             awaitBattleImpactPoint(pFx.fizzled, pFx.spellKind, animStartMs)
+            ArcaneAudioManager.playSpellImpactSound(
+                spellId = pFx.spellId,
+                school = pFx.school,
+                spellKind = pFx.spellKind,
+                isHeal = pFx.isHeal,
+                fizzled = pFx.fizzled
+            )
 
             current = postPlayerStep.copy(
                 teammates = postPlayerStep.teammates.mapIndexed { idx, tm ->
@@ -2299,6 +2473,13 @@ class WizardViewModel(
                         combatLog = postMayStep.combatLog
                     )
                     val mayStartMs = System.currentTimeMillis()
+                    ArcaneAudioManager.playSpellCastSound(
+                        spellId = mayFx.spellId,
+                        school = mayFx.school,
+                        spellKind = mayFx.spellKind,
+                        pipCost = SpellCatalog.getSpell(mayFx.spellId).pipCost,
+                        fizzled = mayFx.fizzled
+                    )
                     worldState.triggerDuelCast(
                         fromPlayer = true,
                         school = mayFx.school,
@@ -2312,6 +2493,13 @@ class WizardViewModel(
                         fromPet = mayFx.fromPet
                     )
                     awaitBattleImpactPoint(mayFx.fizzled, mayFx.spellKind, mayStartMs)
+                    ArcaneAudioManager.playSpellImpactSound(
+                        spellId = mayFx.spellId,
+                        school = mayFx.school,
+                        spellKind = mayFx.spellKind,
+                        isHeal = mayFx.isHeal,
+                        fizzled = mayFx.fizzled
+                    )
 
                     current = postMayStep.copy(
                         teammates = postMayStep.teammates.mapIndexed { idx, tm ->
@@ -2367,6 +2555,13 @@ class WizardViewModel(
                 )
 
                 val animStartMs = System.currentTimeMillis()
+                ArcaneAudioManager.playSpellCastSound(
+                    spellId = eFx.spellId,
+                    school = eFx.school,
+                    spellKind = eFx.spellKind,
+                    pipCost = SpellCatalog.getSpell(eFx.spellId).pipCost,
+                    fizzled = eFx.fizzled
+                )
                 worldState.triggerDuelCast(
                     fromPlayer = false,
                     school = eFx.school,
@@ -2379,6 +2574,13 @@ class WizardViewModel(
                     spellId = eFx.spellId
                 )
                 awaitBattleImpactPoint(eFx.fizzled, eFx.spellKind, animStartMs)
+                ArcaneAudioManager.playSpellImpactSound(
+                    spellId = eFx.spellId,
+                    school = eFx.school,
+                    spellKind = eFx.spellKind,
+                    isHeal = eFx.isHeal,
+                    fizzled = eFx.fizzled
+                )
 
                 current = postEnemyStep.copy(
                     teammates = postEnemyStep.teammates.mapIndexed { idx, tm ->
@@ -2684,6 +2886,10 @@ class WizardViewModel(
                 if (nextOwnedGear.distinct() != save.ownedGearIds.distinct()) {
                     put("ownedGearIds", nextOwnedGear.distinct().take(150))
                 }
+                val nextDiscoveredGear = (save.effectiveDiscoveredGearIds + nextOwnedGear).distinct().take(200)
+                if (nextDiscoveredGear != save.discoveredGearIds) {
+                    put("discoveredGearIds", nextDiscoveredGear)
+                }
                 if (nextLearned != save.learnedSpellIds) put("learnedSpellIds", nextLearned)
                 if (completedThisTurn.isNotEmpty()) put("completedQuestIds", nextQuests)
                 if (bonusXp > 0L) put("xp", (newXp + bonusXp).coerceAtMost(10_000_000L))
@@ -2696,6 +2902,7 @@ class WizardViewModel(
                 }
             }
         } else {
+            val nextDiscoveredGear = (save.effectiveDiscoveredGearIds + nextOwnedGear).distinct().take(200)
             buildMap<String, Any> {
                 put("level", newLevel)
                 put("xp", (newXp + bonusXp).coerceAtMost(10_000_000L))
@@ -2710,6 +2917,7 @@ class WizardViewModel(
                 put("treasureCards", nextTreasure)
                 put("completedQuestIds", nextQuests)
                 put("ownedGearIds", nextOwnedGear.distinct().take(150))
+                put("discoveredGearIds", nextDiscoveredGear)
                 put("ownedFurnitureIds", nextFurniture.take(60))
                 put("ownedCastleIds", nextCastles.distinct().take(20))
                 put("petAffinities", nextAffinities)
@@ -2921,22 +3129,26 @@ class WizardViewModel(
             val nextPet = (if (gear.slot == GearSlot.PET) gear.id else save.equippedPetId).ifBlank { "pet_imp" }
             val nextPin = (if (gear.slot == GearSlot.PIN) gear.id else save.equippedPinId).ifBlank { "pin_none" }
             val nextOwned = (listOf(gear.id) + ownedSet).distinct().take(150)
+            val nextDiscovered = (save.effectiveDiscoveredGearIds + gear.id + nextOwned).distinct().take(200)
 
             val stats = recomputeWizardStats(save, nextHat, nextRobe, nextWand, nextPet, nextPin)
             val fields = if (serverPurchased) {
-                mapOf(
-                    "equippedHatId" to nextHat,
-                    "equippedRobeId" to nextRobe,
-                    "equippedWandId" to nextWand,
-                    "equippedPetId" to nextPet,
-                    "equippedPinId" to nextPin,
-                    "maxHp" to stats.maxHp,
-                    "currentHp" to stats.maxHp,
-                    "maxMana" to stats.maxMana,
-                    "currentMana" to stats.maxMana,
-                    "powerPipChance" to stats.pp,
-                    "accuracyBonus" to stats.acc
-                )
+                buildMap<String, Any> {
+                    put("equippedHatId", nextHat)
+                    put("equippedRobeId", nextRobe)
+                    put("equippedWandId", nextWand)
+                    put("equippedPetId", nextPet)
+                    put("equippedPinId", nextPin)
+                    put("maxHp", stats.maxHp)
+                    put("currentHp", stats.maxHp)
+                    put("maxMana", stats.maxMana)
+                    put("currentMana", stats.maxMana)
+                    put("powerPipChance", stats.pp)
+                    put("accuracyBonus", stats.acc)
+                    if (nextDiscovered != save.discoveredGearIds) {
+                        put("discoveredGearIds", nextDiscovered)
+                    }
+                }
             } else {
                 mapOf(
                     "gold" to (save.gold - cost).coerceIn(0L, 10_000_000L),
@@ -2946,6 +3158,7 @@ class WizardViewModel(
                     "equippedPetId" to nextPet,
                     "equippedPinId" to nextPin,
                     "ownedGearIds" to nextOwned,
+                    "discoveredGearIds" to nextDiscovered,
                     "maxHp" to stats.maxHp,
                     "currentHp" to stats.maxHp,
                     "maxMana" to stats.maxMana,
@@ -3108,15 +3321,20 @@ class WizardViewModel(
         }
         val nextOwned = save.ownedGearIds.toMutableList()
         if (!nextOwned.remove(gearId)) return
+        val nextDiscovered = (save.effectiveDiscoveredGearIds + gearId).distinct().take(200)
         val gain = gear.sellValue.toLong()
         viewModelScope.launch {
+            val fields = buildMap<String, Any> {
+                put("gold", (save.gold + gain).coerceAtMost(10_000_000L))
+                put("ownedGearIds", nextOwned)
+                if (nextDiscovered != save.discoveredGearIds) {
+                    put("discoveredGearIds", nextDiscovered)
+                }
+            }
             repository.updateWizardFields(
                 currentUserId,
                 save.id,
-                mapOf(
-                    "gold" to (save.gold + gain).coerceAtMost(10_000_000L),
-                    "ownedGearIds" to nextOwned
-                )
+                fields
             ).onSuccess {
                 _bannerMessage.value = "Sold ${gear.name} for +$gain Gold!"
             }
@@ -3283,6 +3501,7 @@ class WizardViewModel(
         val nextGear = save.ownedGearIds.toMutableList().apply {
             if (!contains(output.id)) add(0, output.id)
         }.distinct().take(150)
+        val nextDiscovered = (save.effectiveDiscoveredGearIds + output.id + nextGear).distinct().take(200)
         val nextBadges = save.unlockedBadgeIds.toMutableList()
         var nextEquippedBadge = save.equippedBadgeId
         if (output.id.startsWith("pin_sovereign") && !nextBadges.contains("badge_sovereign_crafter") && nextBadges.size < 30) {
@@ -3297,6 +3516,7 @@ class WizardViewModel(
                     "gold" to (save.gold - recipe.goldCost).coerceAtLeast(0L),
                     "reagents" to nextReagents,
                     "ownedGearIds" to nextGear,
+                    "discoveredGearIds" to nextDiscovered,
                     "unlockedBadgeIds" to nextBadges,
                     "equippedBadgeId" to nextEquippedBadge
                 )

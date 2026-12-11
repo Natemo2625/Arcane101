@@ -79,7 +79,7 @@ class SocialRepository(
         )
     }
 
-    fun observeCommonsMessages(): Flow<List<CommonsMessage>> = flow {
+    fun observeCommonsMessages(minCreatedAtMs: Long = 0L): Flow<List<CommonsMessage>> = flow {
         val uid = requireUserId()
         val path = "commons_messages"
         emitAll(
@@ -88,7 +88,15 @@ class SocialRepository(
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(CommonsMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                        .filter { msg ->
+                            val msgMs = msg.createdAt?.toDate()?.time
+                            if (msgMs != null) {
+                                msgMs >= minCreatedAtMs
+                            } else {
+                                msg.authorId == uid
+                            }
+                        }
+                        .sortedByDescending { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
                         .take(60)
                 }
                 .wrapFirestoreCatch(OperationType.LIST, path, uid)
@@ -203,7 +211,18 @@ class SocialRepository(
             path = docRef.path
             val existing = docRef.get().await()
             if (existing.exists()) {
-                return Result.failure(IllegalStateException("Friendship or request already exists."))
+                val existingStatus = existing.getString("status") ?: "pending"
+                when (existingStatus) {
+                    "accepted" -> return Result.failure(
+                        IllegalStateException("You are already friends with ${target.wizardName}.")
+                    )
+                    "pending" -> return Result.failure(
+                        IllegalStateException("Friend request already pending with ${target.wizardName}.")
+                    )
+                    else -> {
+                        docRef.delete().await()
+                    }
+                }
             }
             val payload = mapOf(
                 "requesterId" to uid,
@@ -232,17 +251,22 @@ class SocialRepository(
         return try {
             requireUserId()
             require(friendshipId.isNotBlank()) { "Invalid friendship ID." }
-            db.collection("friendships").document(friendshipId).update(
-                mapOf(
-                    "status" to if (accept) "accepted" else "declined",
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val ref = db.collection("friendships").document(friendshipId)
+            if (accept) {
+                ref.update(
+                    mapOf(
+                        "status" to "accepted",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.delete().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
+            handleFirestoreError(e, if (accept) OperationType.UPDATE else OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -598,6 +622,10 @@ class SocialRepository(
                     givenGear.forEach { remove(it) }
                     receivedGear.forEach { if (!contains(it) && size < 150) add(it) }
                 }
+                val nextDiscovered = (me.effectiveDiscoveredGearIds + receivedGear)
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(200)
                 val nextGold = (me.gold - givenGold + receivedGold).coerceAtLeast(0L)
                 batch.update(
                     wizardSlotRef(uid, me.id),
@@ -605,6 +633,7 @@ class SocialRepository(
                         "gold" to nextGold,
                         "treasureCards" to nextCards,
                         "ownedGearIds" to nextGear,
+                        "discoveredGearIds" to nextDiscovered,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -668,6 +697,15 @@ class SocialRepository(
 
                 @Suppress("UNCHECKED_CAST")
                 val curGear = (wSnap.get("ownedGearIds") as? List<String>).orEmpty().toMutableList()
+                @Suppress("UNCHECKED_CAST")
+                val baseDiscovered = (wSnap.get("discoveredGearIds") as? List<String>).orEmpty()
+                val nextDiscovered = (baseDiscovered + curGear + receivedGear + givenGear + listOf(
+                    wSnap.getString("equippedHatId").orEmpty(),
+                    wSnap.getString("equippedRobeId").orEmpty(),
+                    wSnap.getString("equippedWandId").orEmpty(),
+                    wSnap.getString("equippedPetId").orEmpty(),
+                    wSnap.getString("equippedPinId").orEmpty()
+                )).filter { it.isNotBlank() }.distinct().take(200)
                 givenGear.forEach { curGear.remove(it) }
                 receivedGear.forEach { if (!curGear.contains(it) && curGear.size < 150) curGear.add(it) }
 
@@ -687,6 +725,7 @@ class SocialRepository(
                         "gold" to nextGold,
                         "treasureCards" to curTcs,
                         "ownedGearIds" to curGear,
+                        "discoveredGearIds" to nextDiscovered,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -965,6 +1004,89 @@ class SocialRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun cleanupStaleSocialDocs(userId: String) {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() && it == userId } ?: return
+        val nowMs = System.currentTimeMillis()
+        val chatTtlMs = 12L * 60L * 60L * 1000L
+        val refsToDelete = mutableListOf<com.google.firebase.firestore.DocumentReference>()
+        try {
+            db.collection("friendships")
+                .whereArrayContains("participantIds", uid)
+                .get()
+                .await()
+                .documents
+                .filter { it.getString("status") == "declined" }
+                .forEach { refsToDelete.add(it.reference) }
+
+            db.collection("bazaar_offers")
+                .whereEqualTo("sellerId", uid)
+                .get()
+                .await()
+                .documents
+                .filter { doc ->
+                    val status = doc.getString("status").orEmpty()
+                    status == "cancelled" || status == "claimed"
+                }
+                .forEach { refsToDelete.add(it.reference) }
+
+            db.collection("trades")
+                .whereArrayContains("participantIds", uid)
+                .get()
+                .await()
+                .documents
+                .filter { doc ->
+                    val status = doc.getString("status").orEmpty()
+                    @Suppress("UNCHECKED_CAST")
+                    val participants = (doc.get("participantIds") as? List<String>).orEmpty()
+                    @Suppress("UNCHECKED_CAST")
+                    val applied = (doc.get("appliedByIds") as? List<String>).orEmpty()
+                    status == "cancelled" ||
+                        (status == "completed" && participants.isNotEmpty() && applied.containsAll(participants))
+                }
+                .forEach { refsToDelete.add(it.reference) }
+
+            db.collection("pet_hatch_sessions")
+                .whereArrayContains("participantIds", uid)
+                .get()
+                .await()
+                .documents
+                .filter { doc ->
+                    val status = doc.getString("status").orEmpty()
+                    @Suppress("UNCHECKED_CAST")
+                    val participants = (doc.get("participantIds") as? List<String>).orEmpty()
+                    @Suppress("UNCHECKED_CAST")
+                    val claimed = (doc.get("claimedByIds") as? List<String>).orEmpty()
+                    status == "cancelled" ||
+                        (status == "completed" && participants.isNotEmpty() && claimed.containsAll(participants))
+                }
+                .forEach { refsToDelete.add(it.reference) }
+
+            db.collection("commons_messages")
+                .whereEqualTo("authorId", uid)
+                .get()
+                .await()
+                .documents
+                .filter { doc ->
+                    val ts = doc.getTimestamp("createdAt")?.toDate()?.time
+                    ts != null && (nowMs - ts) > chatTtlMs
+                }
+                .forEach { refsToDelete.add(it.reference) }
+
+            refsToDelete
+                .distinctBy { it.path }
+                .chunked(200)
+                .forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it) }
+                    batch.commit().await()
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort cleanup of stale social artifacts
         }
     }
 }

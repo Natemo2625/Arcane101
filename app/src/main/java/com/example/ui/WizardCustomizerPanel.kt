@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -156,7 +157,7 @@ fun WizardCustomizerPanel(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (showPreviewCard) {
             WizardPreview3DCard(
@@ -170,6 +171,40 @@ fun WizardCustomizerPanel(
                     .fillMaxWidth()
                     .height(previewHeightDp.dp)
             )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Wizard Style: ${if (appearance.isFemale) "Witch (Female)" else "Wizard (Male)"}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !appearance.isFemale,
+                    onClick = { onAppearanceChange(appearance.copy(isFemale = false)) },
+                    label = { Text("Wizard (Male)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = school.primaryColor.copy(alpha = 0.28f),
+                        selectedLabelColor = school.accentColor
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("gender_male_chip")
+                )
+                FilterChip(
+                    selected = appearance.isFemale,
+                    onClick = { onAppearanceChange(appearance.copy(isFemale = true)) },
+                    label = { Text("Witch (Female)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = school.primaryColor.copy(alpha = 0.28f),
+                        selectedLabelColor = school.accentColor
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("gender_female_chip")
+                )
+            }
         }
 
         SwatchSelectorRow(
@@ -201,7 +236,9 @@ fun WizardCustomizerPanel(
                             selectedContainerColor = school.primaryColor.copy(alpha = 0.28f),
                             selectedLabelColor = school.accentColor
                         ),
-                        modifier = Modifier.testTag("hair_style_$idx")
+                        modifier = Modifier
+                            .heightIn(min = 42.dp)
+                            .testTag("hair_style_$idx")
                     )
                 }
             }
@@ -236,7 +273,9 @@ fun WizardCustomizerPanel(
                             selectedContainerColor = school.primaryColor.copy(alpha = 0.28f),
                             selectedLabelColor = school.accentColor
                         ),
-                        modifier = Modifier.testTag("hat_style_$idx")
+                        modifier = Modifier
+                            .heightIn(min = 42.dp)
+                            .testTag("hat_style_$idx")
                     )
                 }
             }
