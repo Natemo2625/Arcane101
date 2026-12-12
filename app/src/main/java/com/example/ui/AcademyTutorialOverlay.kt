@@ -21,12 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
@@ -98,7 +98,7 @@ fun AcademyTutorialOverlay(
                 badge = "Step 3 of 6 • Professors, Bazaar & Deck",
                 body = "Walk near Professors or open your Spellbook to train new spells as you level up. Bazaar and boss-drop Hats, Robes, Wands, Pets, and Mastery Pins can grant exclusive item cards directly in battle.",
                 tip = "Add trained spells to your deck in the Spellbook and customize Treasure Cards in your sideboard.",
-                icon = Icons.Filled.MenuBook,
+                icon = Icons.AutoMirrored.Filled.MenuBook,
                 accentColor = Color(0xFFFBBF24)
             ),
             TutorialLesson(

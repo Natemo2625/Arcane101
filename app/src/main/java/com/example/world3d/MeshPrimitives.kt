@@ -68,6 +68,7 @@ class WorldRenderContext {
     var uCameraForwardLoc = 0
     var uMaterialParamsLoc = 0
     var uTimeLoc = 0
+    var uGraphicsQualityLoc = 0
 
     // Atmospheric Sky Dome Shader
     var skyProgramId = 0
@@ -78,6 +79,11 @@ class WorldRenderContext {
     var skyUSunDirLoc = 0
     var skyUTimeLoc = 0
     var skyUStarIntensityLoc = 0
+    var skyUGraphicsQualityLoc = 0
+
+    @Volatile var graphicsQuality: Int = 2
+    @Volatile var shadowsEnabled: Boolean = true
+    @Volatile var horizonDetail: Int = 2
 
     val projMatrix = FloatArray(16)
     val viewMatrix = FloatArray(16)
@@ -195,6 +201,7 @@ class WorldRenderContext {
             uniform vec3 uCameraForward;
             uniform vec4 uMaterialParams; // x=roughness, y=metallic, z=bumpStrength, w=patternId
             uniform float uTime;
+            uniform float uGraphicsQuality; // 0=Low, 1=Medium, 2=High/Ultra
             varying vec3 vNormal;
             varying vec3 vWorldPos;
             varying vec3 vLocalPos;
@@ -248,11 +255,17 @@ class WorldRenderContext {
                 vec3 secCol = uSecondaryColor * vVertColor;
                 float localEmissive = uEmissive;
 
-                // Procedural surface pattern & bump perturbation
+                // Procedural surface pattern & bump perturbation (bypassed on Low quality for speed)
                 float patVal = 0.5;
                 vec3 bumpVec = vec3(0.0);
 
-                if (pat > 0.5 && pat < 1.5) {
+                if (uGraphicsQuality < 0.5) {
+                    if (pat >= 7.5 && pat < 8.5) {
+                        float pulse = sin(vWorldPos.x * 2.2 + uTime * 1.4) * cos(vWorldPos.z * 2.2 - uTime * 1.1) * 0.5 + 0.5;
+                        albedo = mix(vec3(0.18, 0.08, 0.06), albedo, pulse);
+                        localEmissive += pulse * 0.65;
+                    }
+                } else if (pat > 0.5 && pat < 1.5) {
                     // 1: Skin - subtle warm pores & micro-variation
                     float n = noise3(vLocalPos * 24.0);
                     patVal = 0.96 + 0.06 * n;
@@ -260,12 +273,12 @@ class WorldRenderContext {
                 } else if (pat >= 1.5 && pat < 2.5) {
                     // 2: Woven Cloth / Leather
                     float weave = sin(vLocalPos.x * 46.0) * sin(vLocalPos.y * 46.0) + cos(vLocalPos.z * 42.0) * 0.5;
-                    float fold = fbm3(vLocalPos * 5.0);
+                    float fold = uGraphicsQuality > 1.5 ? fbm3(vLocalPos * 5.0) : noise3(vLocalPos * 5.0);
                     albedo = mix(albedo * 0.88, mix(albedo, secCol, 0.18), fold * 0.65 + 0.25);
                     bumpVec = vec3(sin(vLocalPos.x * 46.0), weave * 0.5, cos(vLocalPos.z * 42.0)) * bumpStr * 0.25;
                 } else if (pat >= 2.5 && pat < 3.5) {
                     // 3: Stone / Marble / Masonry
-                    float marble = fbm3(vWorldPos * 1.45);
+                    float marble = uGraphicsQuality > 1.5 ? fbm3(vWorldPos * 1.45) : noise3(vWorldPos * 1.45);
                     float fine = noise3(vWorldPos * 8.5);
                     float blockX = abs(fract(vWorldPos.x * 0.75) - 0.5);
                     float blockY = abs(fract(vWorldPos.y * 1.15) - 0.5);
@@ -280,12 +293,13 @@ class WorldRenderContext {
                     bumpVec = vec3(brush - 0.5, 0.0, 0.5 - brush) * bumpStr * 0.35;
                 } else if (pat >= 4.5 && pat < 5.5) {
                     // 5: Wood / Bark
-                    float grain = sin(vWorldPos.y * 5.5 + fbm3(vWorldPos * 3.8) * 9.0) * 0.5 + 0.5;
+                    float woodNoise = uGraphicsQuality > 1.5 ? fbm3(vWorldPos * 3.8) : noise3(vWorldPos * 3.8);
+                    float grain = sin(vWorldPos.y * 5.5 + woodNoise * 9.0) * 0.5 + 0.5;
                     albedo = mix(albedo * 0.72, mix(albedo, secCol, 0.35), grain);
                     bumpVec = vec3(grain - 0.5, 0.0, 0.5 - grain) * bumpStr;
                 } else if (pat >= 5.5 && pat < 6.5) {
                     // 6: Foliage / Grass Ground
-                    float cluster = fbm3(vWorldPos * 1.9);
+                    float cluster = uGraphicsQuality > 1.5 ? fbm3(vWorldPos * 1.9) : noise3(vWorldPos * 1.9);
                     float blade = noise3(vWorldPos * 11.0);
                     albedo = mix(albedo * 0.80, secCol, clamp(cluster * 0.85, 0.0, 0.85));
                     albedo *= (0.88 + 0.24 * blade);
@@ -299,7 +313,7 @@ class WorldRenderContext {
                     bumpVec = vec3(w1, 0.0, w2 - 0.5) * bumpStr;
                 } else if (pat >= 7.5 && pat < 8.5) {
                     // 8: Magma / Lava Glow Cracks
-                    float flow = fbm3(vWorldPos * 2.1 + vec3(0.0, uTime * 0.25, uTime * 0.18));
+                    float flow = uGraphicsQuality > 1.5 ? fbm3(vWorldPos * 2.1 + vec3(0.0, uTime * 0.25, uTime * 0.18)) : noise3(vWorldPos * 2.1);
                     float crack = smoothstep(0.42, 0.68, flow);
                     albedo = mix(vec3(0.14, 0.06, 0.05), albedo, crack);
                     localEmissive += crack * 0.85;
@@ -316,57 +330,66 @@ class WorldRenderContext {
                 N = normalize(N + bumpVec);
                 vec3 H = normalize(L + V);
 
-                // PBR-inspired Cook-Torrance / GGX Specular + Schlick Fresnel
                 float NdotL = max(dot(N, L), 0.0);
                 float NdotV = max(dot(N, V), 0.001);
                 float NdotH = max(dot(N, H), 0.0);
-                float VdotH = max(dot(V, H), 0.0);
-
-                float alpha = rough * rough;
-                float a2 = alpha * alpha;
-                float denom = (NdotH * NdotH * (a2 - 1.0) + 1.0);
-                float D = a2 / (3.14159 * max(denom * denom, 0.0001));
-
-                vec3 F0 = mix(vec3(0.04), albedo, metal);
-                float fPow = pow(max(1.0 - VdotH, 0.0001), 5.0);
-                vec3 F = F0 + (vec3(1.0) - F0) * fPow;
-
-                float k = (rough + 1.0) * (rough + 1.0) * 0.125;
-                float G = (NdotV / (NdotV * (1.0 - k) + k)) * (NdotL / (max(NdotL, 0.001) * (1.0 - k) + k));
-                vec3 specular = (D * G * F) / max(4.0 * NdotV * max(NdotL, 0.05), 0.05);
-                specular = min(specular, vec3(2.4));
-
-                // Hemisphere sky/ground global illumination + fill + rim + subsurface wrap
                 float hemi = N.y * 0.5 + 0.5;
                 vec3 skyAmbient = mix(uFogColor * 0.65 + vec3(0.10, 0.12, 0.18), uFogColor * 0.85 + vec3(0.38, 0.42, 0.52), hemi);
-                vec3 fillDir = normalize(vec3(-0.62, 0.36, -0.68));
-                float fillDiff = max(dot(N, fillDir), 0.0) * 0.30;
-                float bounceDiff = max(dot(N, vec3(0.0, -1.0, 0.0)), 0.0) * 0.14;
-
-                // Subsurface scatter wrap for skin & foliage
-                float sss = 0.0;
-                vec3 sssTint = vec3(0.0);
-                if (pat > 0.5 && pat < 1.5) {
-                    sss = max(0.0, (dot(N, L) + 0.45) / 1.45) * 0.24;
-                    sssTint = vec3(0.88, 0.32, 0.22);
-                } else if (pat >= 5.5 && pat < 6.5) {
-                    sss = pow(max(dot(V, -L), 0.001), 2.5) * 0.28;
-                    sssTint = albedo * 1.2;
-                }
-
-                float fresnelRim = pow(max(1.0 - NdotV, 0.0001), 3.4);
-                vec3 rimCol = mix(uFogColor + vec3(0.25), albedo * 1.15, metal);
-
-                float aoGround = mix(0.76, 1.0, clamp(vWorldPos.y * 0.95, 0.0, 1.0));
-                vec3 kD = (vec3(1.0) - F) * (1.0 - metal);
                 vec3 keyLight = vec3(1.06, 1.01, 0.94);
 
-                vec3 directDiffuse = kD * albedo * (NdotL * 0.92 * keyLight + fillDiff * vec3(0.84, 0.90, 1.04) + bounceDiff * 0.85);
-                vec3 indirect = kD * albedo * skyAmbient * aoGround + sss * sssTint;
-                vec3 metallicEnv = metal * albedo * skyAmbient * (0.45 + 0.55 * fresnelRim);
-                vec3 lit = indirect + directDiffuse + specular * NdotL * 0.95 * keyLight + metallicEnv
-                    + rimCol * fresnelRim * (0.18 + 0.22 * metal)
-                    + albedo * localEmissive;
+                vec3 lit;
+                if (uGraphicsQuality < 0.5) {
+                    // Fast Blinn-Phong shader path for Low Graphics
+                    float shininess = mix(40.0, 6.0, rough);
+                    float specFast = pow(max(NdotH, 0.0001), shininess) * (1.0 - rough * 0.7) * (0.25 + metal * 0.65);
+                    lit = albedo * (skyAmbient * 0.92 + NdotL * 0.90 * keyLight + localEmissive)
+                        + mix(vec3(0.35), albedo, metal) * specFast * NdotL;
+                } else {
+                    // PBR-inspired Cook-Torrance / GGX Specular + Schlick Fresnel
+                    float VdotH = max(dot(V, H), 0.0);
+
+                    float alpha = rough * rough;
+                    float a2 = alpha * alpha;
+                    float denom = (NdotH * NdotH * (a2 - 1.0) + 1.0);
+                    float D = a2 / (3.14159 * max(denom * denom, 0.0001));
+
+                    vec3 F0 = mix(vec3(0.04), albedo, metal);
+                    float fPow = pow(max(1.0 - VdotH, 0.0001), 5.0);
+                    vec3 F = F0 + (vec3(1.0) - F0) * fPow;
+
+                    float k = (rough + 1.0) * (rough + 1.0) * 0.125;
+                    float G = (NdotV / (NdotV * (1.0 - k) + k)) * (NdotL / (max(NdotL, 0.001) * (1.0 - k) + k));
+                    vec3 specular = (D * G * F) / max(4.0 * NdotV * max(NdotL, 0.05), 0.05);
+                    specular = min(specular, vec3(2.4));
+
+                    vec3 fillDir = normalize(vec3(-0.62, 0.36, -0.68));
+                    float fillDiff = max(dot(N, fillDir), 0.0) * 0.30;
+                    float bounceDiff = max(dot(N, vec3(0.0, -1.0, 0.0)), 0.0) * 0.14;
+
+                    // Subsurface scatter wrap for skin & foliage
+                    float sss = 0.0;
+                    vec3 sssTint = vec3(0.0);
+                    if (pat > 0.5 && pat < 1.5) {
+                        sss = max(0.0, (dot(N, L) + 0.45) / 1.45) * 0.24;
+                        sssTint = vec3(0.88, 0.32, 0.22);
+                    } else if (pat >= 5.5 && pat < 6.5) {
+                        sss = pow(max(dot(V, -L), 0.001), 2.5) * 0.28;
+                        sssTint = albedo * 1.2;
+                    }
+
+                    float fresnelRim = pow(max(1.0 - NdotV, 0.0001), 3.4);
+                    vec3 rimCol = mix(uFogColor + vec3(0.25), albedo * 1.15, metal);
+
+                    float aoGround = mix(0.76, 1.0, clamp(vWorldPos.y * 0.95, 0.0, 1.0));
+                    vec3 kD = (vec3(1.0) - F) * (1.0 - metal);
+
+                    vec3 directDiffuse = kD * albedo * (NdotL * 0.92 * keyLight + fillDiff * vec3(0.84, 0.90, 1.04) + bounceDiff * 0.85);
+                    vec3 indirect = kD * albedo * skyAmbient * aoGround + sss * sssTint;
+                    vec3 metallicEnv = metal * albedo * skyAmbient * (0.45 + 0.55 * fresnelRim);
+                    lit = indirect + directDiffuse + specular * NdotL * 0.95 * keyLight + metallicEnv
+                        + rimCol * fresnelRim * (0.18 + 0.22 * metal)
+                        + albedo * localEmissive;
+                }
 
                 // Atmospheric distance & height fog
                 float dist = length(uCameraPos - vWorldPos);
@@ -414,6 +437,7 @@ class WorldRenderContext {
             uniform vec3 uSunDir;
             uniform float uTime;
             uniform float uStarIntensity;
+            uniform float uGraphicsQuality;
             varying vec3 vDir;
 
             float hash21(vec2 p) {
@@ -456,8 +480,8 @@ class WorldRenderContext {
                 float corona = pow(max(sunDot, 0.0001), 22.0) * 0.55 + pow(max(sunDot, 0.0001), 6.0) * 0.18;
                 skyCol += vec3(1.0, 0.94, 0.78) * (orb * 0.95 + corona);
 
-                // Twinkling stars & faint astral nebula band in night/mystic zones
-                if (uStarIntensity > 0.02 && dir.y > 0.04) {
+                // Twinkling stars & faint astral nebula band in night/mystic zones (Medium+)
+                if (uGraphicsQuality >= 0.5 && uStarIntensity > 0.02 && dir.y > 0.04) {
                     vec2 starUv = dir.xz / (dir.y + 0.45) * 42.0;
                     vec2 cell = floor(starUv);
                     float rnd = hash21(cell);
@@ -470,8 +494,8 @@ class WorldRenderContext {
                     }
                 }
 
-                // Volumetric-style drifting cloud decks
-                if (dir.y > 0.02) {
+                // Volumetric-style drifting cloud decks (High / Ultra)
+                if (uGraphicsQuality >= 1.5 && dir.y > 0.02) {
                     vec2 cloudUv = dir.xz / (dir.y + 0.24) * 1.35 + vec2(uTime * 0.014, uTime * 0.008);
                     float c1 = fbm2(cloudUv);
                     float c2 = fbm2(cloudUv * 1.8 - vec2(uTime * 0.009, 0.0));
@@ -507,6 +531,7 @@ class WorldRenderContext {
         uCameraForwardLoc = GLES20.glGetUniformLocation(programId, "uCameraForward")
         uMaterialParamsLoc = GLES20.glGetUniformLocation(programId, "uMaterialParams")
         uTimeLoc = GLES20.glGetUniformLocation(programId, "uTime")
+        uGraphicsQualityLoc = GLES20.glGetUniformLocation(programId, "uGraphicsQuality")
 
         val svs = compileShader(GLES20.GL_VERTEX_SHADER, skyVertexShader, "SkyVS")
         val sfs = compileShader(GLES20.GL_FRAGMENT_SHADER, skyFragmentShader, "SkyFS")
@@ -522,6 +547,7 @@ class WorldRenderContext {
         skyUSunDirLoc = GLES20.glGetUniformLocation(skyProgramId, "uSunDir")
         skyUTimeLoc = GLES20.glGetUniformLocation(skyProgramId, "uTime")
         skyUStarIntensityLoc = GLES20.glGetUniformLocation(skyProgramId, "uStarIntensity")
+        skyUGraphicsQualityLoc = GLES20.glGetUniformLocation(skyProgramId, "uGraphicsQuality")
 
         // Build all VBO meshes once on GL thread
         boxMesh = createBeveledBoxMesh(0.065f)
@@ -590,9 +616,16 @@ class WorldRenderContext {
         pharaohNemesMesh = toMeshArray(CreatureMeshes3D.createPharaohNemes())
     }
 
+    fun applyGraphicsSettings(shaderQuality: Int, shadows: Boolean, horizon: Int) {
+        graphicsQuality = shaderQuality.coerceIn(0, 2)
+        shadowsEnabled = shadows
+        horizonDetail = horizon.coerceIn(0, 2)
+    }
+
     fun setFrameTime(timeSec: Float) {
         currentTimeSec = timeSec
         GLES20.glUniform1f(uTimeLoc, timeSec)
+        GLES20.glUniform1f(uGraphicsQualityLoc, graphicsQuality.toFloat())
     }
 
     fun drawSkyDome(
@@ -621,6 +654,7 @@ class WorldRenderContext {
         GLES20.glUniform3f(skyUSunDirLoc, sunDirX, sunDirY, sunDirZ)
         GLES20.glUniform1f(skyUTimeLoc, timeSec)
         GLES20.glUniform1f(skyUStarIntensityLoc, starIntensity)
+        GLES20.glUniform1f(skyUGraphicsQualityLoc, graphicsQuality.toFloat())
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, sphereMesh.vboId)
         GLES20.glEnableVertexAttribArray(skyAPosLoc)
@@ -767,13 +801,16 @@ class WorldRenderContext {
     }
 
     fun drawGroundShadow(x: Float, z: Float, radius: Float, alpha: Float = 0.34f) {
-        drawMesh(
-            groundDiscMesh,
-            x = x, y = 0.012f, z = z,
-            sx = radius * 1.18f, sy = 0.012f, sz = radius * 1.18f,
-            r = 0.02f, g = 0.02f, b = 0.05f, a = alpha * 0.42f,
-            mat = MaterialPreset.SHADOW
-        )
+        if (!shadowsEnabled) return
+        if (graphicsQuality >= 2) {
+            drawMesh(
+                groundDiscMesh,
+                x = x, y = 0.012f, z = z,
+                sx = radius * 1.18f, sy = 0.012f, sz = radius * 1.18f,
+                r = 0.02f, g = 0.02f, b = 0.05f, a = alpha * 0.42f,
+                mat = MaterialPreset.SHADOW
+            )
+        }
         drawMesh(
             groundDiscMesh,
             x = x, y = 0.016f, z = z,

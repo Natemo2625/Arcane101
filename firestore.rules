@@ -51,54 +51,69 @@ service cloud.firestore {
              req.wins >= cur.wins && req.wins <= cur.wins + 1 &&
              req.gold <= cur.gold + 50000 &&
              req.xp <= cur.xp + 30000 &&
-             req.get('ownedGearIds', []).size() <= cur.get('ownedGearIds', []).size() + 8 &&
-             req.get('ownedCastleIds', []).size() <= cur.get('ownedCastleIds', []).size() + 3 &&
+             (!('ownedGearIds' in cur) || req.get('ownedGearIds', []).size() <= cur.ownedGearIds.size() + 8) &&
+             req.get('discoveredGearIds', []).hasAll(cur.get('discoveredGearIds', [])) &&
+             (!('discoveredGearIds' in cur)
+               ? req.get('discoveredGearIds', []).size() <= cur.get('ownedGearIds', []).size() + 12
+               : req.get('discoveredGearIds', []).size() <= cur.discoveredGearIds.size() + 8) &&
+             (!('ownedCastleIds' in cur) || req.get('ownedCastleIds', []).size() <= cur.ownedCastleIds.size() + 3) &&
              req.treasureCards.size() <= cur.treasureCards.size() + 6;
     }
 
-    function isValidWizardSave(d) {
-      return d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128 &&
-             d.wizardName is string && d.wizardName.size() >= 2 && d.wizardName.size() <= 24 &&
+    function isValidWizardCore(d) {
+      return d.wizardName is string && d.wizardName.size() >= 2 && d.wizardName.size() <= 24 &&
              isValidSchool(d.school) &&
              d.level is int && d.level >= 1 && d.level <= 100 &&
              d.xp is int && d.xp >= 0 && d.xp <= 10000000 &&
              d.gold is int && d.gold >= 0 && d.gold <= 10000000 &&
-             d.maxHp is int && d.maxHp >= 100 && d.maxHp <= 25000 &&
-             d.currentHp is int && d.currentHp >= 0 && d.currentHp <= 25000 &&
-             d.maxMana is int && d.maxMana >= 20 && d.maxMana <= 2000 &&
-             d.currentMana is int && d.currentMana >= 0 && d.currentMana <= 2000 &&
+             d.maxHp is int && d.maxHp >= 100 &&
+             d.currentHp is int && d.currentHp >= 0 &&
+             d.maxMana is int && d.maxMana >= 20 &&
+             d.currentMana is int && d.currentMana >= 0 &&
              d.powerPipChance is int && d.powerPipChance >= 0 && d.powerPipChance <= 100 &&
              d.accuracyBonus is int && d.accuracyBonus >= 0 && d.accuracyBonus <= 100 &&
              d.wins is int && d.wins >= 0 && d.wins <= 1000000 &&
-             d.equippedHatId is string && d.equippedHatId.size() >= 1 && d.equippedHatId.size() <= 64 &&
-             d.equippedRobeId is string && d.equippedRobeId.size() >= 1 && d.equippedRobeId.size() <= 64 &&
-             d.equippedWandId is string && d.equippedWandId.size() >= 1 && d.equippedWandId.size() <= 64 &&
-             d.equippedPetId is string && d.equippedPetId.size() >= 1 && d.equippedPetId.size() <= 64 &&
-             d.get('equippedPinId', 'pin_none') is string && d.get('equippedPinId', 'pin_none').size() <= 64 &&
-             d.get('equippedCastleId', 'castle_dorm') is string && d.get('equippedCastleId', 'castle_dorm').size() <= 64 &&
-             d.learnedSpellIds is list && d.learnedSpellIds.size() >= 1 && d.learnedSpellIds.size() <= 150 &&
-             d.deckSpellIds is list && d.deckSpellIds.size() >= 1 && d.deckSpellIds.size() <= 40 &&
-             d.treasureCards is list && d.treasureCards.size() <= 50 &&
-             d.completedQuestIds is list && d.completedQuestIds.size() <= 150 &&
-             d.get('ownedGearIds', []) is list && d.get('ownedGearIds', []).size() <= 150 &&
-             d.get('ownedCastleIds', []) is list && d.get('ownedCastleIds', []).size() <= 20 &&
-             d.get('ownedFurnitureIds', []) is list && d.get('ownedFurnitureIds', []).size() <= 60 &&
-             d.get('placedFurnitureIds', []) is list && d.get('placedFurnitureIds', []).size() <= 20 &&
-             d.get('skinToneIndex', 0) in [0, 1, 2, 3, 4, 5] &&
-             d.get('hairStyleIndex', 0) in [0, 1, 2, 3, 4] &&
-             d.get('hairColorIndex', 0) in [0, 1, 2, 3, 4, 5, 6] &&
-             d.get('hatStyleIndex', 0) in [0, 1, 2, 3] &&
-             d.get('robeTrimColorIndex', 0) in [0, 1, 2, 3, 4, 5] &&
-             d.get('isFemale', false) is bool &&
-             d.get('petAffinities', {}) is map && d.get('petAffinities', {}).size() <= 40 &&
-             d.get('hatchedPetTraits', {}) is map && d.get('hatchedPetTraits', {}).size() <= 40 &&
-             d.get('reagents', {}) is map && d.get('reagents', {}).size() <= 20 &&
-             d.get('unlockedBadgeIds', []) is list && d.get('unlockedBadgeIds', []).size() <= 30 &&
-             d.get('equippedBadgeId', '') is string && d.get('equippedBadgeId', '').size() <= 64 &&
-             d.get('dailyBountyDate', '') is string && d.get('dailyBountyDate', '').size() <= 20 &&
-             d.get('claimedBountyIds', []) is list && d.get('claimedBountyIds', []).size() <= 10 &&
-             d.createdAt is timestamp && d.createdAt <= request.time &&
              d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidWizardGear(d) {
+      return d.equippedHatId is string && d.equippedRobeId is string &&
+             d.equippedWandId is string && d.equippedPetId is string &&
+             (!('equippedPinId' in d) || d.equippedPinId is string) &&
+             (!('equippedCastleId' in d) || d.equippedCastleId is string) &&
+             d.learnedSpellIds is list && d.learnedSpellIds.size() <= 150 &&
+             d.deckSpellIds is list && d.deckSpellIds.size() <= 40 &&
+             d.treasureCards is list && d.treasureCards.size() <= 50 &&
+             d.completedQuestIds is list &&
+             (!('ownedGearIds' in d) || (d.ownedGearIds is list && d.ownedGearIds.size() <= 150)) &&
+             (!('discoveredGearIds' in d) || (d.discoveredGearIds is list && d.discoveredGearIds.size() <= 200)) &&
+             (!('ownedCastleIds' in d) || d.ownedCastleIds is list) &&
+             (!('ownedFurnitureIds' in d) || d.ownedFurnitureIds is list) &&
+             (!('placedFurnitureIds' in d) || d.placedFurnitureIds is list) &&
+             (!('cosmeticHatId' in d) || d.cosmeticHatId is string) &&
+             (!('cosmeticRobeId' in d) || d.cosmeticRobeId is string) &&
+             (!('cosmeticWandId' in d) || d.cosmeticWandId is string);
+    }
+
+    function isValidWizardLookAndMeta(d) {
+      return (!('skinToneIndex' in d) || (d.skinToneIndex is int && d.skinToneIndex >= 0 && d.skinToneIndex <= 5)) &&
+             (!('hairStyleIndex' in d) || (d.hairStyleIndex is int && d.hairStyleIndex >= 0 && d.hairStyleIndex <= 4)) &&
+             (!('hairColorIndex' in d) || (d.hairColorIndex is int && d.hairColorIndex >= 0 && d.hairColorIndex <= 6)) &&
+             (!('hatStyleIndex' in d) || (d.hatStyleIndex is int && d.hatStyleIndex >= 0 && d.hatStyleIndex <= 3)) &&
+             (!('robeTrimColorIndex' in d) || (d.robeTrimColorIndex is int && d.robeTrimColorIndex >= 0 && d.robeTrimColorIndex <= 5)) &&
+             (!('hatColorIndex' in d) || (d.hatColorIndex is int && d.hatColorIndex >= -1 && d.hatColorIndex <= 15)) &&
+             (!('robeColorIndex' in d) || (d.robeColorIndex is int && d.robeColorIndex >= -1 && d.robeColorIndex <= 15)) &&
+             (!('wandColorIndex' in d) || (d.wandColorIndex is int && d.wandColorIndex >= -1 && d.wandColorIndex <= 15)) &&
+             (!('petColorIndex' in d) || (d.petColorIndex is int && d.petColorIndex >= -1 && d.petColorIndex <= 15)) &&
+             (!('isFemale' in d) || d.isFemale is bool) &&
+             (!('petAffinities' in d) || d.petAffinities is map) &&
+             (!('petNames' in d) || d.petNames is map) &&
+             (!('hatchedPetTraits' in d) || d.hatchedPetTraits is map) &&
+             (!('reagents' in d) || d.reagents is map) &&
+             (!('unlockedBadgeIds' in d) || d.unlockedBadgeIds is list) &&
+             (!('equippedBadgeId' in d) || d.equippedBadgeId is string) &&
+             (!('dailyBountyDate' in d) || d.dailyBountyDate is string) &&
+             (!('claimedBountyIds' in d) || d.claimedBountyIds is list);
     }
 
     function isValidPublicWizard(data) {
@@ -119,11 +134,19 @@ service cloud.firestore {
              (!('equippedRobeId' in data) || (data.equippedRobeId is string && data.equippedRobeId.size() <= 64)) &&
              (!('equippedWandId' in data) || (data.equippedWandId is string && data.equippedWandId.size() <= 64)) &&
              (!('equippedPetId' in data) || (data.equippedPetId is string && data.equippedPetId.size() <= 64)) &&
+             (!('cosmeticHatId' in data) || (data.cosmeticHatId is string && data.cosmeticHatId.size() <= 64)) &&
+             (!('cosmeticRobeId' in data) || (data.cosmeticRobeId is string && data.cosmeticRobeId.size() <= 64)) &&
+             (!('cosmeticWandId' in data) || (data.cosmeticWandId is string && data.cosmeticWandId.size() <= 64)) &&
              (!('skinToneIndex' in data) || (data.skinToneIndex is int && data.skinToneIndex >= 0 && data.skinToneIndex <= 10)) &&
              (!('hairStyleIndex' in data) || (data.hairStyleIndex is int && data.hairStyleIndex >= 0 && data.hairStyleIndex <= 10)) &&
              (!('hairColorIndex' in data) || (data.hairColorIndex is int && data.hairColorIndex >= 0 && data.hairColorIndex <= 10)) &&
              (!('hatStyleIndex' in data) || (data.hatStyleIndex is int && data.hatStyleIndex >= 0 && data.hatStyleIndex <= 10)) &&
              (!('robeTrimColorIndex' in data) || (data.robeTrimColorIndex is int && data.robeTrimColorIndex >= 0 && data.robeTrimColorIndex <= 10)) &&
+             (!('hatColorIndex' in data) || (data.hatColorIndex is int && data.hatColorIndex >= -1 && data.hatColorIndex <= 15)) &&
+             (!('robeColorIndex' in data) || (data.robeColorIndex is int && data.robeColorIndex >= -1 && data.robeColorIndex <= 15)) &&
+             (!('wandColorIndex' in data) || (data.wandColorIndex is int && data.wandColorIndex >= -1 && data.wandColorIndex <= 15)) &&
+             (!('petColorIndex' in data) || (data.petColorIndex is int && data.petColorIndex >= -1 && data.petColorIndex <= 15)) &&
+             (!('equippedPetName' in data) || (data.equippedPetName is string && data.equippedPetName.size() <= 32)) &&
              (!('isFemale' in data) || data.isFemale is bool) &&
              (!('estateOwnerId' in data) || (data.estateOwnerId is string && data.estateOwnerId.size() <= 128)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -375,13 +398,19 @@ service cloud.firestore {
                          'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
                          'equippedPinId', 'equippedCastleId',
                          'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
-                         'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
-                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex', 'isFemale',
-                         'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                         'ownedGearIds', 'discoveredGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                         'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
+                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
+                         'petAffinities', 'petNames', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
                          'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                          'createdAt', 'updatedAt'
                        ]) &&
-                       isValidWizardSave(incoming());
+                       request.resource.data.createdAt is timestamp &&
+                       request.resource.data.createdAt <= request.time &&
+                       isValidWizardCore(request.resource.data) &&
+                       isValidWizardGear(request.resource.data) &&
+                       isValidWizardLookAndMeta(request.resource.data);
 
       allow update: if isSignedIn() &&
                        request.auth.uid == userId &&
@@ -389,16 +418,20 @@ service cloud.firestore {
                        request.resource.data.userId == resource.data.userId &&
                        request.resource.data.createdAt == resource.data.createdAt &&
                        canUpdateWizardProgression(resource.data, request.resource.data) &&
-                       isValidWizardSave(request.resource.data) &&
+                       isValidWizardCore(request.resource.data) &&
+                       isValidWizardGear(request.resource.data) &&
+                       isValidWizardLookAndMeta(request.resource.data) &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                          'wizardName', 'school', 'level', 'xp', 'gold',
                          'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
                          'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
                          'equippedPinId', 'equippedCastleId',
                          'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
-                         'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
-                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex', 'isFemale',
-                         'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                         'ownedGearIds', 'discoveredGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                         'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
+                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
+                         'petAffinities', 'petNames', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
                          'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                          'updatedAt'
                        ]);
@@ -449,27 +482,26 @@ service cloud.firestore {
                          isValidId(userId) &&
                          isValidId(wizardId) &&
                          request.auth.uid == userId &&
-                         incoming().userId == request.auth.uid &&
-                         incoming().keys().hasAll([
-                           'userId', 'wizardName', 'school', 'level', 'xp', 'gold',
-                           'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
-                           'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
-                           'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
+                         request.resource.data.userId == request.auth.uid &&
+                         request.resource.data.keys().hasOnly([
                            'userId', 'wizardName', 'school', 'level', 'xp', 'gold',
                            'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
                            'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
                            'equippedPinId', 'equippedCastleId',
                            'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
-                           'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
-                           'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex', 'isFemale',
-                           'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                           'ownedGearIds', 'discoveredGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                           'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
+                           'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                           'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
+                           'petAffinities', 'petNames', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
                            'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                            'createdAt', 'updatedAt'
                          ]) &&
-                         isValidWizardSave(incoming());
+                         request.resource.data.createdAt is timestamp &&
+                         request.resource.data.createdAt <= request.time &&
+                         isValidWizardCore(request.resource.data) &&
+                         isValidWizardGear(request.resource.data) &&
+                         isValidWizardLookAndMeta(request.resource.data);
 
         allow update: if isSignedIn() &&
                          request.auth.uid == userId &&
@@ -477,16 +509,20 @@ service cloud.firestore {
                          request.resource.data.userId == resource.data.userId &&
                          request.resource.data.createdAt == resource.data.createdAt &&
                          canUpdateWizardProgression(resource.data, request.resource.data) &&
-                         isValidWizardSave(request.resource.data) &&
+                         isValidWizardCore(request.resource.data) &&
+                         isValidWizardGear(request.resource.data) &&
+                         isValidWizardLookAndMeta(request.resource.data) &&
                          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                            'wizardName', 'school', 'level', 'xp', 'gold',
                            'maxHp', 'currentHp', 'maxMana', 'currentMana', 'powerPipChance', 'accuracyBonus',
                            'wins', 'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
                            'equippedPinId', 'equippedCastleId',
                            'learnedSpellIds', 'deckSpellIds', 'treasureCards', 'completedQuestIds',
-                           'ownedGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
-                           'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex', 'isFemale',
-                           'petAffinities', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
+                           'ownedGearIds', 'discoveredGearIds', 'ownedCastleIds', 'ownedFurnitureIds', 'placedFurnitureIds',
+                           'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
+                           'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                           'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'isFemale',
+                           'petAffinities', 'petNames', 'hatchedPetTraits', 'reagents', 'unlockedBadgeIds',
                            'equippedBadgeId', 'dailyBountyDate', 'claimedBountyIds',
                            'updatedAt'
                          ]);
@@ -514,7 +550,9 @@ service cloud.firestore {
                          'statusText', 'currentZone', 'lookingForSocial', 'featuredTcCount',
                          'posX', 'posZ', 'posYaw', 'walkSpeed',
                          'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
-                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex', 'isFemale',
+                         'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
+                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'equippedPetName', 'isFemale',
                          'estateOwnerId',
                          'createdAt', 'updatedAt'
                        ]) &&
@@ -531,7 +569,9 @@ service cloud.firestore {
                          'statusText', 'currentZone', 'lookingForSocial', 'featuredTcCount',
                          'posX', 'posZ', 'posYaw', 'walkSpeed',
                          'equippedHatId', 'equippedRobeId', 'equippedWandId', 'equippedPetId',
-                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex', 'isFemale',
+                         'cosmeticHatId', 'cosmeticRobeId', 'cosmeticWandId',
+                         'skinToneIndex', 'hairStyleIndex', 'hairColorIndex', 'hatStyleIndex', 'robeTrimColorIndex',
+                         'hatColorIndex', 'robeColorIndex', 'wandColorIndex', 'petColorIndex', 'equippedPetName', 'isFemale',
                          'estateOwnerId',
                          'updatedAt'
                        ]);

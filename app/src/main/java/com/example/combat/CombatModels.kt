@@ -95,8 +95,21 @@ data class TeammateUiState(
     val equippedWandId: String = "wand_ember",
     val equippedPetId: String = "pet_imp",
     val teamIndex: Int = 0,
-    val equippedBadgeId: String = ""
-)
+    val equippedBadgeId: String = "",
+    val cosmeticHatId: String = "",
+    val cosmeticRobeId: String = "",
+    val cosmeticWandId: String = "",
+    val equippedPetName: String = ""
+) {
+    val visualHatId: String
+        get() = cosmeticHatId.ifBlank { equippedHatId }.ifBlank { "hat_apprentice" }
+
+    val visualRobeId: String
+        get() = cosmeticRobeId.ifBlank { equippedRobeId }.ifBlank { "robe_apprentice" }
+
+    val visualWandId: String
+        get() = cosmeticWandId.ifBlank { equippedWandId }.ifBlank { "wand_ember" }
+}
 
 data class WillCastSlotState(
     val id: String,
@@ -172,4 +185,7 @@ data class DuelState(
     val gearDropId: String? = null,
     val furnitureDropId: String? = null,
     val castleDropId: String? = null
-)
+) {
+    val hasOtherPlayersInBattle: Boolean
+        get() = (teammates.count { it.userId != player.id } + opposingWizards.size) >= 1
+}

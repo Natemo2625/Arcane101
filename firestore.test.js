@@ -1371,7 +1371,345 @@ test("PublicWizard (/public_wizards): 3D world presence coordinates, gear visual
   );
 });
 
+test("Wizard customization, monotonic discoveredGearIds, transmog, dyes, petNames & public sync", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = new Date(Date.now() - 2000);
 
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_custom").set({
+      userId: ALICE_UID,
+      wizardName: "Aldric",
+      school: "STORM",
+      level: 4,
+      xp: 120,
+      gold: 800,
+      maxHp: 560,
+      currentHp: 560,
+      maxMana: 70,
+      currentMana: 70,
+      powerPipChance: 18,
+      accuracyBonus: 6,
+      wins: 3,
+      equippedHatId: "hat_apprentice",
+      equippedRobeId: "robe_apprentice",
+      equippedWandId: "wand_ember",
+      equippedPetId: "pet_imp",
+      learnedSpellIds: ["thunder_snake"],
+      deckSpellIds: ["thunder_snake"],
+      treasureCards: [],
+      completedQuestIds: [],
+      ownedGearIds: ["hat_apprentice", "hat_archmage"],
+      discoveredGearIds: ["hat_apprentice", "hat_archmage"],
+      skinToneIndex: 1,
+      hairStyleIndex: 0,
+      hairColorIndex: 1,
+      hatStyleIndex: 0,
+      robeTrimColorIndex: 0,
+      hatColorIndex: -1,
+      robeColorIndex: -1,
+      wandColorIndex: -1,
+      petColorIndex: -1,
+      isFemale: false,
+      petNames: {},
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 
+  // Anytime rename, transmog stitch (to sold hat_archmage), gear/pet dye, and pet naming succeed
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_custom").update({
+      wizardName: "Seraphina",
+      isFemale: true,
+      ownedGearIds: ["hat_apprentice"],
+      discoveredGearIds: ["hat_apprentice", "hat_archmage", "robe_sunfire"],
+      cosmeticHatId: "hat_archmage",
+      cosmeticRobeId: "robe_sunfire",
+      hatColorIndex: 3,
+      robeColorIndex: 4,
+      wandColorIndex: 1,
+      petColorIndex: 9,
+      petNames: { pet_imp: "Cinderpaw" },
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
 
+  // Shrinking/removing from discoveredGearIds MUST FAIL
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_custom").update({
+      discoveredGearIds: ["hat_apprentice"],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
 
+  // Out-of-range dye index MUST FAIL
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wizards").doc("slot_custom").update({
+      petColorIndex: 99,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Public presence accepts transmog, dye indices, and equippedPetName
+  await assertSucceeds(
+    aliceDb.collection("public_wizards").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      wizardName: "Seraphina",
+      school: "STORM",
+      level: 4,
+      wins: 3,
+      statusText: "Exploring Starfall Plaza",
+      currentZone: "Starfall Plaza",
+      lookingForSocial: true,
+      featuredTcCount: 0,
+      cosmeticHatId: "hat_archmage",
+      hatColorIndex: 3,
+      petColorIndex: 9,
+      equippedPetName: "Cinderpaw",
+      isFemale: true,
+      createdAt: now,
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+});
+
+test("Multiplayer duel (/duel_battles): participant can submit and cancel own pendingAction, cannot delete others", async () => {
+  const path = require("node:path");
+  const firebaseCompat = require(
+    require.resolve("firebase/compat/app", {
+      paths: [path.dirname(require.resolve("@firebase/rules-unit-testing"))],
+    })
+  ).default;
+  require(
+    require.resolve("firebase/compat/firestore", {
+      paths: [path.dirname(require.resolve("@firebase/rules-unit-testing"))],
+    })
+  );
+  const FieldValue = firebaseCompat.firestore.FieldValue;
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("duel_battles").doc("cancel_test_battle").set({
+      hostId: ALICE_UID,
+      mode: "coop_pve",
+      zoneName: "Starfall Plaza",
+      enemyId: "lost_soul",
+      enemyName: "Lost Soul",
+      enemySchool: "DEATH",
+      enemyIsBoss: false,
+      enemyHp: 220,
+      enemyMaxHp: 220,
+      enemyRegularPips: 1,
+      enemyPowerPips: 0,
+      enemyEffects: { blades: [], traps: [], shields: [], weaknesses: [], overTimes: [] },
+      enemies: [{ slotIndex: 0, enemyId: "lost_soul", name: "Lost Soul", school: "DEATH", isBoss: false, hp: 220, maxHp: 220, regularPips: 1, powerPips: 0 }],
+      round: 1,
+      status: "active",
+      joinable: true,
+      maxPlayers: 4,
+      participantIds: [ALICE_UID],
+      players: {
+        [ALICE_UID]: { userId: ALICE_UID, wizardName: "Vespera", school: "FIRE", level: 2, hp: 440, maxHp: 440, regularPips: 1, powerPips: 0, slotIndex: 0, teamIndex: 0 },
+      },
+      pendingActions: {},
+      combatLog: ["Battle opened."],
+      lastRoundSeq: 0,
+      lastRoundEvents: [],
+      claimedByIds: [],
+      xpReward: 0,
+      goldReward: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob joins
+  await assertSucceeds(
+    bobDb.collection("duel_battles").doc("cancel_test_battle").update({
+      participantIds: [ALICE_UID, BOB_UID],
+      [`players.${BOB_UID}`]: { userId: BOB_UID, wizardName: "FrostBob", school: "ICE", level: 2, hp: 500, maxHp: 500, regularPips: 1, powerPips: 0, slotIndex: 1, teamIndex: 0 },
+      joinable: true,
+      combatLog: ["FrostBob joined."],
+      roundStartedAt: new Date(Date.now() - 1500),
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Alice submits pending action
+  await assertSucceeds(
+    aliceDb.collection("duel_battles").doc("cancel_test_battle").update({
+      [`pendingActions.${ALICE_UID}`]: { round: 1, type: "cast", spellId: "fire_cat", targetEnemyIndex: 0 },
+      updatedAt: new Date(Date.now() - 1200),
+    })
+  );
+
+  // Bob CANNOT cancel Alice's pending action
+  await assertFails(
+    bobDb.collection("duel_battles").doc("cancel_test_battle").update({
+      [`pendingActions.${ALICE_UID}`]: FieldValue.delete(),
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // Alice CAN cancel her own pending action while waiting for Bob
+  await assertSucceeds(
+    aliceDb.collection("duel_battles").doc("cancel_test_battle").update({
+      [`pendingActions.${ALICE_UID}`]: FieldValue.delete(),
+      updatedAt: new Date(Date.now() - 600),
+    })
+  );
+});
+
+test("WizardRepository mirrored writes: selectActiveWizard batch, updatePublicPresence, and markTutorialCompleted succeed", async () => {
+  const path = require("node:path");
+  const firebaseCompat = require(
+    require.resolve("firebase/compat/app", {
+      paths: [path.dirname(require.resolve("@firebase/rules-unit-testing"))],
+    })
+  ).default;
+  require(
+    require.resolve("firebase/compat/firestore", {
+      paths: [path.dirname(require.resolve("@firebase/rules-unit-testing"))],
+    })
+  );
+  const FieldValue = firebaseCompat.firestore.FieldValue;
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const settingsRef = aliceDb.collection("users").doc(ALICE_UID).collection("account").doc("settings");
+  const pubRef = aliceDb.collection("public_wizards").doc(ALICE_UID);
+
+  // 1. Seed initial account/settings and public_wizards via create
+  await assertSucceeds(
+    settingsRef.set({
+      userId: ALICE_UID,
+      requiresDeletionCode: false,
+      deletionCodeHash: "",
+      activeWizardId: "slot_1",
+      tutorialCompleted: false,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  await assertSucceeds(
+    pubRef.set({
+      userId: ALICE_UID,
+      wizardName: "Seraphina",
+      school: "STORM",
+      level: 4,
+      wins: 3,
+      statusText: "Exploring Starfall Plaza",
+      currentZone: "Starfall Plaza",
+      lookingForSocial: true,
+      featuredTcCount: 2,
+      posX: 0.0,
+      posZ: 3.8,
+      posYaw: 180.0,
+      walkSpeed: 0.0,
+      equippedHatId: "hat_apprentice",
+      equippedRobeId: "robe_apprentice",
+      equippedWandId: "wand_ember",
+      equippedPetId: "pet_imp",
+      cosmeticHatId: "",
+      cosmeticRobeId: "",
+      cosmeticWandId: "",
+      skinToneIndex: 0,
+      hairStyleIndex: 1,
+      hairColorIndex: 2,
+      hatStyleIndex: 0,
+      robeTrimColorIndex: 1,
+      hatColorIndex: -1,
+      robeColorIndex: -1,
+      wandColorIndex: -1,
+      petColorIndex: -1,
+      equippedPetName: "Fire Imp",
+      isFemale: true,
+      estateOwnerId: "",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  // 2. Mirror WizardRepository.selectActiveWizard batch (settings update + public_wizards visual update)
+  const batch = aliceDb.batch();
+  batch.update(settingsRef, {
+    activeWizardId: "slot_2",
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  batch.update(pubRef, {
+    wizardName: "Vespera",
+    school: "FIRE",
+    level: 6,
+    wins: 5,
+    statusText: "Exploring Starfall Plaza",
+    featuredTcCount: 3,
+    lookingForSocial: true,
+    equippedHatId: "hat_archmage",
+    equippedRobeId: "robe_phoenix",
+    equippedWandId: "wand_ember",
+    equippedPetId: "pet_dragon",
+    cosmeticHatId: "hat_apprentice",
+    cosmeticRobeId: "",
+    cosmeticWandId: "wand_star",
+    skinToneIndex: 1,
+    hairStyleIndex: 2,
+    hairColorIndex: 3,
+    hatStyleIndex: 1,
+    robeTrimColorIndex: 2,
+    hatColorIndex: 4,
+    robeColorIndex: 5,
+    wandColorIndex: -1,
+    petColorIndex: 7,
+    equippedPetName: "Emberwing",
+    isFemale: true,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await assertSucceeds(batch.commit());
+
+  // 3. Mirror WizardRepository.updatePublicPresence full 31-key payload
+  await assertSucceeds(
+    pubRef.update({
+      wizardName: "Vespera",
+      school: "FIRE",
+      level: 6,
+      wins: 5,
+      statusText: "Exploring Wizard Commons",
+      currentZone: "Wizard Commons",
+      lookingForSocial: true,
+      featuredTcCount: 3,
+      estateOwnerId: "",
+      posX: 4.5,
+      posZ: -2.25,
+      posYaw: 90.0,
+      walkSpeed: 1.0,
+      equippedHatId: "hat_archmage",
+      equippedRobeId: "robe_phoenix",
+      equippedWandId: "wand_ember",
+      equippedPetId: "pet_dragon",
+      cosmeticHatId: "hat_apprentice",
+      cosmeticRobeId: "",
+      cosmeticWandId: "wand_star",
+      skinToneIndex: 1,
+      hairStyleIndex: 2,
+      hairColorIndex: 3,
+      hatStyleIndex: 1,
+      robeTrimColorIndex: 2,
+      hatColorIndex: 4,
+      robeColorIndex: 5,
+      wandColorIndex: -1,
+      petColorIndex: 7,
+      equippedPetName: "Emberwing",
+      isFemale: true,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  // 4. Mirror WizardRepository.markTutorialCompleted
+  await assertSucceeds(
+    settingsRef.update({
+      tutorialCompleted: true,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+});

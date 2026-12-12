@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.opengl.GLSurfaceView
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -13,6 +14,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,19 +38,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Castle
 import androidx.compose.material.icons.filled.Chair
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Style
@@ -65,27 +69,38 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.combat.CombatantState
 import com.example.combat.DuelPhase
 import com.example.combat.DuelState
 import com.example.combat.WillCastSlotState
+import com.example.input.GameActionEvent
+import com.example.input.GameInputManager
+import com.example.input.InputSource
 import com.example.model.GearItem
 import com.example.model.GearRarity
 import com.example.model.SpellCatalog
@@ -112,12 +127,15 @@ fun DuelCombatScreen(
     onToggleDiscard: () -> Unit,
     onDrawTreasureCard: () -> Unit,
     onPassTurn: () -> Unit,
+    onCancelSubmittedSpell: () -> Unit = {},
     onForceResolveRound: () -> Unit = {},
     onAdvanceGauntletRoom: () -> Unit = {},
     onEquipGear: (GearItem) -> Unit,
     onExitDuel: (Boolean) -> Unit,
     isAudioMuted: Boolean = false,
-    onToggleAudioMute: () -> Unit = {}
+    onToggleAudioMute: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    isSettingsOpen: Boolean = false
 ) {
     BackHandler {
         onExitDuel(duel.phase != DuelPhase.VICTORY)
@@ -128,9 +146,12 @@ fun DuelCombatScreen(
     var joinLogPopupVisible by remember { mutableStateOf(false) }
     var joinLogText by remember { mutableStateOf<String?>(null) }
     var selectedWillCastId by remember { mutableStateOf<String?>(null) }
+    var selectedEnemyTargetIdx by remember { mutableIntStateOf(0) }
     var nameplates by remember { mutableStateOf<List<ProjectedNameplate>>(emptyList()) }
     val latestFx = duel.lastFx
     val topLog = duel.combatLog.firstOrNull()
+    val activeInputSource by GameInputManager.activeInputSource.collectAsStateWithLifecycle()
+    val duelFocusRequester = remember { FocusRequester() }
 
     val selectedCard = duel.selectedHandIndex?.let { duel.hand.getOrNull(it) }
     val selectedWillCast = selectedWillCastId?.let { wcId -> duel.willCastSlots.firstOrNull { it.id == wcId } }
@@ -144,9 +165,156 @@ fun DuelCombatScreen(
     val selectingSupport = activeSelectionKind?.isFriendlySupport == true
     val selectingOffensive = activeSelectionKind?.isOffensiveOrDebuff == true
 
+    LaunchedEffect(duel.enemies) {
+        val currentTarget = duel.enemies.getOrNull(selectedEnemyTargetIdx)
+        if (currentTarget == null || !currentTarget.isAlive) {
+            selectedEnemyTargetIdx = duel.enemies.indexOfFirst { it.isAlive }.coerceAtLeast(0)
+        }
+    }
+
     LaunchedEffect(duel.selectedHandIndex, duel.phase) {
         if (duel.selectedHandIndex != null || duel.phase != DuelPhase.PLANNING) {
             selectedWillCastId = null
+        }
+    }
+
+    LaunchedEffect(duel.phase, isSettingsOpen) {
+        if (!isSettingsOpen) {
+            runCatching { duelFocusRequester.requestFocus() }
+        }
+    }
+
+    val latestDuel by rememberUpdatedState(duel)
+    val latestSettingsOpen by rememberUpdatedState(isSettingsOpen)
+    val latestWillCastId by rememberUpdatedState(selectedWillCastId)
+    val latestEnemyTargetIdx by rememberUpdatedState(selectedEnemyTargetIdx)
+
+    fun cycleTarget(delta: Int) {
+        val enemies = latestDuel.enemies
+        val living = enemies.mapIndexedNotNull { idx, e -> if (e.isAlive) idx else null }
+        if (living.isEmpty()) return
+        val curPos = living.indexOf(latestEnemyTargetIdx).let { if (it < 0) 0 else it }
+        val nextPos = (curPos + delta + living.size) % living.size
+        selectedEnemyTargetIdx = living[nextPos]
+    }
+
+    fun cycleCard(delta: Int) {
+        val d = latestDuel
+        if (d.phase != DuelPhase.PLANNING || d.hand.isEmpty()) return
+        val size = d.hand.size
+        val cur = d.selectedHandIndex
+        val next = when {
+            cur == null && delta >= 0 -> 0
+            cur == null -> size - 1
+            else -> (cur + delta + size) % size
+        }
+        onSelectCard(next)
+    }
+
+    fun triggerCardSlot(slotIdx: Int) {
+        val d = latestDuel
+        if (d.phase != DuelPhase.PLANNING) return
+        val spell = d.hand.getOrNull(slotIdx) ?: return
+        val playable = d.discardMode || d.player.availablePipsFor(spell.school) >= spell.pipCost
+        if (!playable) return
+        if (d.discardMode) {
+            onSelectCard(slotIdx)
+            return
+        }
+        if (d.selectedHandIndex == slotIdx) {
+            if (spell.kind.isFriendlySupport) {
+                onTargetAlly(d.player.id)
+            } else {
+                val target = if (d.enemies.getOrNull(latestEnemyTargetIdx)?.isAlive == true) {
+                    latestEnemyTargetIdx
+                } else {
+                    d.enemies.indexOfFirst { it.isAlive }.coerceAtLeast(0)
+                }
+                onTargetEnemy(target)
+            }
+        } else {
+            onSelectCard(slotIdx)
+        }
+    }
+
+    fun confirmSelectionOrEndAction() {
+        val d = latestDuel
+        if (d.phase == DuelPhase.VICTORY || d.phase == DuelPhase.DEFEAT) {
+            val hasNextGauntlet = d.phase == DuelPhase.VICTORY &&
+                d.gauntletId.isNotBlank() &&
+                d.gauntletStage in 1 until d.gauntletTotalStages
+            if (hasNextGauntlet) onAdvanceGauntletRoom() else onExitDuel(false)
+            return
+        }
+        if (d.phase != DuelPhase.PLANNING) return
+
+        val wcId = latestWillCastId
+        if (wcId != null) {
+            val wc = d.willCastSlots.firstOrNull { it.id == wcId }
+            selectedWillCastId = null
+            if (wc != null && wc.spell.kind.isFriendlySupport) {
+                onUseWillCast(wcId, null, d.player.id)
+            } else {
+                val target = if (d.enemies.getOrNull(latestEnemyTargetIdx)?.isAlive == true) {
+                    latestEnemyTargetIdx
+                } else {
+                    d.enemies.indexOfFirst { it.isAlive }.coerceAtLeast(0)
+                }
+                onUseWillCast(wcId, target, null)
+            }
+            return
+        }
+
+        val sel = d.selectedHandIndex
+        if (sel == null) {
+            val firstPlayable = d.hand.indexOfFirst { d.player.availablePipsFor(it.school) >= it.pipCost }
+            if (firstPlayable >= 0) {
+                onSelectCard(firstPlayable)
+            }
+            return
+        }
+        val spell = d.hand.getOrNull(sel) ?: return
+        if (d.discardMode) {
+            onSelectCard(sel)
+        } else if (spell.kind.isFriendlySupport) {
+            onTargetAlly(d.player.id)
+        } else {
+            val target = if (d.enemies.getOrNull(latestEnemyTargetIdx)?.isAlive == true) {
+                latestEnemyTargetIdx
+            } else {
+                d.enemies.indexOfFirst { it.isAlive }.coerceAtLeast(0)
+            }
+            onTargetEnemy(target)
+        }
+    }
+
+    fun cancelOrBackAction() {
+        val d = latestDuel
+        when {
+            d.phase == DuelPhase.WAITING_TEAMMATES && d.hasOtherPlayersInBattle -> onCancelSubmittedSpell()
+            d.discardMode -> onToggleDiscard()
+            latestWillCastId != null -> selectedWillCastId = null
+            else -> d.selectedHandIndex?.let { onSelectCard(it) }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        GameInputManager.actions.collect { action ->
+            if (latestSettingsOpen) return@collect
+            when (action) {
+                is GameActionEvent.CycleCard -> cycleCard(action.delta)
+                is GameActionEvent.CycleTarget -> cycleTarget(action.delta)
+                is GameActionEvent.SelectCardSlot -> triggerCardSlot(action.index)
+                GameActionEvent.ConfirmCast -> confirmSelectionOrEndAction()
+                GameActionEvent.PassTurn -> if (latestDuel.phase == DuelPhase.PLANNING) onPassTurn()
+                GameActionEvent.DrawTreasure -> {
+                    if (latestDuel.phase == DuelPhase.PLANNING && latestDuel.treasureDeck.isNotEmpty()) {
+                        onDrawTreasureCard()
+                    }
+                }
+                GameActionEvent.CancelOrBack -> cancelOrBackAction()
+                else -> Unit
+            }
         }
     }
 
@@ -229,11 +397,74 @@ fun DuelCombatScreen(
         ))
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(duelFocusRequester)
+            .focusable()
+            .onKeyEvent { ev ->
+                if (isSettingsOpen || ev.type != KeyEventType.KeyDown || ev.nativeKeyEvent.repeatCount > 0) {
+                    return@onKeyEvent false
+                }
+                val kc = ev.nativeKeyEvent.keyCode
+                when (kc) {
+                    in AndroidKeyEvent.KEYCODE_1..AndroidKeyEvent.KEYCODE_7 -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        triggerCardSlot(kc - AndroidKeyEvent.KEYCODE_1)
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_A -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        cycleCard(-1)
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_D -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        cycleCard(1)
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_TAB, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        cycleTarget(1)
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        cycleTarget(-1)
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_SPACE, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_F -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        confirmSelectionOrEndAction()
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_P -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        if (duel.phase == DuelPhase.PLANNING) onPassTurn()
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_T -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        if (duel.phase == DuelPhase.PLANNING && duel.treasureDeck.isNotEmpty()) {
+                            onDrawTreasureCard()
+                        }
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_DEL -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        cancelOrBackAction()
+                        true
+                    }
+                    else -> false
+                }
+            }
+    ) {
         // Live 3D Duel Circle Stage
         AndroidView(
             factory = { ctx ->
                 GLSurfaceView(ctx).apply {
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                     setEGLContextClientVersion(2)
                     setRenderer(SpiralWorldRenderer(worldState))
                     renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
@@ -333,8 +564,8 @@ fun DuelCombatScreen(
                     itemsIndexed(duel.enemies) { idx, enemy ->
                         val targetHighlight = enemy.isAlive &&
                             duel.phase == DuelPhase.PLANNING &&
-                            selectingOffensive
-                        val isEnemyFlashing = enemyTargetImpact && latestFx != null && latestFx.fromPlayer && !latestFx.isHeal &&
+                            (selectingOffensive || (activeInputSource != InputSource.TOUCH && idx == selectedEnemyTargetIdx))
+                        val isEnemyFlashing = enemyTargetImpact && latestFx.fromPlayer && !latestFx.isHeal &&
                             (latestFx.spellKind == SpellKind.AOE_DAMAGE || idx == latestFx.targetSlot)
                         CombatantPlate(
                             combatant = enemy,
@@ -343,6 +574,7 @@ fun DuelCombatScreen(
                             compact = true,
                             onClick = {
                                 if (duel.phase == DuelPhase.PLANNING && enemy.isAlive) {
+                                    selectedEnemyTargetIdx = idx
                                     val wcId = selectedWillCastId
                                     if (wcId != null) {
                                         if (!selectingSupport) selectedWillCastId = null
@@ -379,6 +611,21 @@ fun DuelCombatScreen(
                 }
 
                 OutlinedButton(
+                    onClick = onOpenSettings,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("duel_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = "Open Settings",
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                OutlinedButton(
                     onClick = { onExitDuel(true) },
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -387,7 +634,7 @@ fun DuelCombatScreen(
                         .testTag("flee_duel_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.DirectionsRun,
+                        imageVector = Icons.AutoMirrored.Filled.DirectionsRun,
                         contentDescription = "Flee Duel",
                         modifier = Modifier.size(15.dp)
                     )
@@ -480,7 +727,7 @@ fun DuelCombatScreen(
                 ) {
                     itemsIndexed(duel.teammates) { _, tm ->
                         val isMe = tm.userId == duel.player.id
-                        val isHit = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal &&
+                        val isHit = playerTargetImpact && !latestFx.fromPlayer && !latestFx.isHeal &&
                             (latestFx.spellKind == SpellKind.AOE_DAMAGE || tm.slotIndex == latestFx.targetSlot)
                         val isAllyTargetHighlight = duel.phase == DuelPhase.PLANNING && tm.combatant.isAlive && selectingSupport
                         val borderColor = when {
@@ -564,7 +811,7 @@ fun DuelCombatScreen(
                 val selectedIdx = duel.selectedHandIndex
                 if (duel.phase == DuelPhase.WAITING_TEAMMATES) {
                     val secSuffix = duel.turnSecondsRemaining?.let { " • Auto-pass ${it}s" } ?: ""
-                    val hasOtherTeammates = duel.teammates.count { it.userId != duel.player.id } >= 1
+                    val hasOtherWizards = duel.hasOtherPlayersInBattle
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.background.copy(alpha = 0.86f),
@@ -573,25 +820,45 @@ fun DuelCombatScreen(
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.HourglassTop,
-                                contentDescription = "Waiting for teammates",
+                                contentDescription = "Waiting for other wizards",
                                 tint = ManaCyan,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = (duel.waitingSummary ?: "Spell locked! Waiting for teammates...") + secSuffix,
+                                text = (duel.waitingSummary ?: "Spell locked! Waiting for other wizards...") + secSuffix,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
-                            if (duel.hostId == duel.player.id && hasOtherTeammates) {
+                            if (hasOtherWizards) {
+                                OutlinedButton(
+                                    onClick = onCancelSubmittedSpell,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("cancel_chosen_spell_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Cancel Chosen Spell",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Cancel Spell", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            if (duel.hostId == duel.player.id && hasOtherWizards) {
                                 Button(
                                     onClick = onForceResolveRound,
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier
-                                        .heightIn(min = 38.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("force_resolve_round_button")
                                 ) {
                                     Icon(
@@ -787,7 +1054,7 @@ fun DuelCombatScreen(
                         CombatantPlate(
                             combatant = duel.player,
                             isTargetedHighlight = duel.phase == DuelPhase.PLANNING && duel.player.isAlive && selectingSupport,
-                            isHitFlashing = playerTargetImpact && latestFx != null && !latestFx.fromPlayer && !latestFx.isHeal,
+                            isHitFlashing = playerTargetImpact && !latestFx.fromPlayer && !latestFx.isHeal,
                             onClick = {
                                 if (duel.phase == DuelPhase.PLANNING) {
                                     val wcId = selectedWillCastId

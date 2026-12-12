@@ -1,10 +1,12 @@
 package com.example.ui
 
 import android.opengl.GLSurfaceView
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.SportsKabaddi
 import androidx.compose.material.icons.filled.SwitchAccount
@@ -90,10 +93,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -101,7 +110,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.ArcaneAudioManager
+import com.example.input.GameActionEvent
+import com.example.input.GameInputManager
+import com.example.input.InputSource
 import com.example.model.CastleItem
 import com.example.model.CoopDuelBattle
 import com.example.model.EnemyTemplate
@@ -121,6 +134,8 @@ import com.example.model.WizardAppearance
 import com.example.model.WizardSave
 import com.example.model.WorldData
 import com.example.model.WorldNpc
+import com.example.settings.GameSettingsManager
+import com.example.settings.TouchControlsMode
 import com.example.ui.theme.AstralGold
 import com.example.ui.theme.HealthCrimson
 import com.example.ui.theme.LifeEmerald
@@ -181,7 +196,18 @@ fun WorldExplorationScreen(
     onTeleportToFriend: (PublicWizard) -> Unit = {},
     onSyncWorldPresence: (Boolean) -> Unit = {},
     isAudioMuted: Boolean = false,
-    onToggleAudioMute: () -> Unit = {}
+    onToggleAudioMute: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    isExternalModalOpen: Boolean = false,
+    onUpdateCustomization: (
+        wizardId: String,
+        wizardName: String,
+        appearance: WizardAppearance,
+        cosmeticHatId: String,
+        cosmeticRobeId: String,
+        cosmeticWandId: String,
+        petNames: Map<String, String>
+    ) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
     var currentZone by remember { mutableStateOf(worldState.zone) }
     var nearby by remember { mutableStateOf<NearbyInteraction?>(null) }
@@ -195,11 +221,88 @@ fun WorldExplorationScreen(
     var showCastlePvpDialog by remember { mutableStateOf(false) }
     var showFriendsDialog by remember { mutableStateOf(false) }
     var showWardrobe by remember { mutableStateOf(false) }
+    var wardrobeInitialTab by remember { mutableStateOf(CustomizerStudioTab.STYLE) }
     var showSpellTrainer by remember { mutableStateOf(false) }
     var trainerSchool by remember(wizard.magicSchool) { mutableStateOf(wizard.magicSchool) }
     var shopSlotFilter by remember { mutableStateOf<GearSlot?>(null) }
     var shopItemSpellsOnly by remember { mutableStateOf(false) }
-    var draftAppearance by remember(wizard.appearance) { mutableStateOf(wizard.appearance) }
+
+    val gameSettings by GameSettingsManager.settings.collectAsStateWithLifecycle()
+    val activeInputSource by GameInputManager.activeInputSource.collectAsStateWithLifecycle()
+    var touchMoveX by remember { mutableFloatStateOf(0f) }
+    var touchMoveY by remember { mutableFloatStateOf(0f) }
+    var touchLookX by remember { mutableFloatStateOf(0f) }
+    var touchLookY by remember { mutableFloatStateOf(0f) }
+    val worldFocusRequester = remember { FocusRequester() }
+
+    val hasAnyModalOpen = activeNpc != null ||
+        showBazaarShop ||
+        showHousingDialog ||
+        showSpiralDoor ||
+        showOpenBattlesDialog ||
+        showGauntletsDialog ||
+        showCastlePvpDialog ||
+        showFriendsDialog ||
+        showWardrobe ||
+        showSpellTrainer ||
+        showTutorial ||
+        isExternalModalOpen
+    val latestModalOpen by rememberUpdatedState(hasAnyModalOpen)
+    val latestNearby by rememberUpdatedState(nearby)
+    val latestCurrentZone by rememberUpdatedState(currentZone)
+
+    LaunchedEffect(hasAnyModalOpen) {
+        if (hasAnyModalOpen) {
+            GameInputManager.clearHeldKeys()
+        } else {
+            runCatching { worldFocusRequester.requestFocus() }
+        }
+    }
+
+    fun triggerNearbyInteraction(target: NearbyInteraction) {
+        when (target) {
+            is NearbyInteraction.TalkNpc -> {
+                worldState.triggerWorldAction(WorldActionAnim.GREET_NPC, 0.9f)
+                if (target.npc.opensHousing) {
+                    ArcaneAudioManager.playDialogueSpeech(
+                        target.npc.school,
+                        target.npc.dialogue
+                    )
+                    showHousingDialog = true
+                } else {
+                    activeNpc = target.npc
+                }
+            }
+            is NearbyInteraction.EnterDuel -> onStartDuel(target.spawn.enemy)
+            is NearbyInteraction.TravelPortal -> {
+                worldState.triggerWorldAction(WorldActionAnim.CHANNEL_PORTAL, 0.9f)
+                worldState.visitingEstateOwnerId = ""
+                worldState.teleportToZone(
+                    target.portal.targetZone,
+                    target.portal.spawnX,
+                    target.portal.spawnZ
+                )
+                currentZone = target.portal.targetZone
+                onZoneChanged(currentZone)
+            }
+            is NearbyInteraction.InteractFurniture -> {
+                when (target.furniture.shape) {
+                    FurnitureShape.THRONE -> worldState.toggleThroneSeat(
+                        slotIndex = target.slotIndex,
+                        fx = target.x,
+                        fz = target.z,
+                        faceYaw = target.faceYaw
+                    )
+                    FurnitureShape.BRAZIER -> worldState.toggleBrazier(target.slotIndex)
+                    FurnitureShape.FOUNTAIN -> onInteractEstateBuff(target.furniture.name, true)
+                    FurnitureShape.ALCHEMY_TABLE -> onInteractEstateBuff(target.furniture.name, false)
+                    FurnitureShape.TRAINING_DUMMY -> onStartTrainingDummyDuel()
+                    else -> worldState.triggerWorldAction(WorldActionAnim.GREET_NPC, 0.8f)
+                }
+            }
+            NearbyInteraction.EnterCastlePvp -> showCastlePvpDialog = true
+        }
+    }
 
     val allFriendships = remember(friendshipsState) {
         (friendshipsState as? UiState.Success)?.data.orEmpty()
@@ -242,7 +345,27 @@ fun WorldExplorationScreen(
 
     DisposableEffect(Unit) {
         onSyncWorldPresence(true)
-        onDispose { onSyncWorldPresence(true) }
+        onDispose {
+            GameInputManager.clearHeldKeys()
+            onSyncWorldPresence(true)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        GameInputManager.actions.collect { action ->
+            if (latestModalOpen) return@collect
+            when (action) {
+                GameActionEvent.Interact -> latestNearby?.let { triggerNearbyInteraction(it) }
+                GameActionEvent.QuickDuel -> {
+                    val firstEnemy = WorldData.getZoneContent(latestCurrentZone).enemies.firstOrNull()
+                    if (firstEnemy != null) onStartDuel(firstEnemy.enemy) else showHousingDialog = true
+                }
+                GameActionEvent.OpenAstralGate -> showSpiralDoor = true
+                GameActionEvent.OpenSpellbook -> onOpenSpellbook()
+                GameActionEvent.OpenSocial -> onOpenSocialHub()
+                else -> Unit
+            }
+        }
     }
 
     // 60Hz game movement, collision & directional quest tracker loop
@@ -252,6 +375,36 @@ fun WorldExplorationScreen(
             val now = System.nanoTime()
             val dt = (now - lastTime) / 1_000_000_000f
             lastTime = now
+            val cfg = GameSettingsManager.current
+            if (latestModalOpen) {
+                worldState.moveInputX = 0f
+                worldState.moveInputY = 0f
+                worldState.lookInputX = 0f
+                worldState.lookInputY = 0f
+            } else {
+                val (mx, my) = GameInputManager.combineDirectionalAxes(
+                    touchX = touchMoveX,
+                    touchY = touchMoveY,
+                    kbdX = GameInputManager.kbdMoveX,
+                    kbdY = GameInputManager.kbdMoveY,
+                    padX = GameInputManager.padMoveX,
+                    padY = GameInputManager.padMoveY
+                )
+                worldState.moveInputX = mx
+                worldState.moveInputY = my
+
+                val (lx, ly) = GameInputManager.combineDirectionalAxes(
+                    touchX = touchLookX,
+                    touchY = touchLookY,
+                    kbdX = GameInputManager.kbdLookYaw,
+                    kbdY = 0f,
+                    padX = GameInputManager.padLookX,
+                    padY = GameInputManager.padLookY
+                )
+                val yMult = if (cfg.invertCameraY) -1f else 1f
+                worldState.lookInputX = lx * cfg.cameraSensitivity
+                worldState.lookInputY = ly * cfg.cameraSensitivity * yMult
+            }
             if (!worldState.duelMode) {
                 val interaction = worldState.stepSimulation(dt) { wisp ->
                     onCollectWisp(wisp.isHealth)
@@ -318,22 +471,97 @@ fun WorldExplorationScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 3D OpenGL ES World View + Touch Camera Orbit
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(worldFocusRequester)
+            .focusable()
+            .onKeyEvent { ev ->
+                if (hasAnyModalOpen) {
+                    if (showTutorial &&
+                        tutorialAlreadyCompleted &&
+                        ev.type == KeyEventType.KeyDown &&
+                        ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_ESCAPE
+                    ) {
+                        onDismissTutorialOptional()
+                        return@onKeyEvent true
+                    }
+                    return@onKeyEvent false
+                }
+                val isDown = ev.type == KeyEventType.KeyDown
+                val isUp = ev.type == KeyEventType.KeyUp
+                if (!isDown && !isUp) return@onKeyEvent false
+                val kc = ev.nativeKeyEvent.keyCode
+                if (GameInputManager.onKeyboardMovementKey(kc, isDown)) {
+                    return@onKeyEvent true
+                }
+                if (!isDown || ev.nativeKeyEvent.repeatCount > 0) return@onKeyEvent false
+                when (kc) {
+                    AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.KEYCODE_ENTER -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        nearby?.let { triggerNearbyInteraction(it) }
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_R -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        val firstEnemy = WorldData.getZoneContent(currentZone).enemies.firstOrNull()
+                        if (firstEnemy != null) onStartDuel(firstEnemy.enemy) else showHousingDialog = true
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_M -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        showSpiralDoor = true
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_B -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        onOpenSpellbook()
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_H -> {
+                        GameInputManager.markKeyboardMouseActive()
+                        onOpenSocialHub()
+                        true
+                    }
+                    else -> false
+                }
+            }
+    ) {
+        // 3D OpenGL ES World View + Touch / Mouse Camera Orbit & Wheel Pitch
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        worldState.cameraYaw = (worldState.cameraYaw - dragAmount.x * 0.35f) % 360f
-                        worldState.cameraPitch = (worldState.cameraPitch + dragAmount.y * 0.2f).coerceIn(14f, 48f)
+                        val cfg = GameSettingsManager.current
+                        val yMult = if (cfg.invertCameraY) -1f else 1f
+                        worldState.cameraYaw = (worldState.cameraYaw - dragAmount.x * 0.35f * cfg.cameraSensitivity) % 360f
+                        worldState.cameraPitch = (worldState.cameraPitch + dragAmount.y * 0.2f * cfg.cameraSensitivity * yMult).coerceIn(14f, 48f)
+                    }
+                }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type == PointerEventType.Scroll) {
+                                val scrollY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                if (scrollY != 0f) {
+                                    GameInputManager.markKeyboardMouseActive()
+                                    val cfg = GameSettingsManager.current
+                                    val yMult = if (cfg.invertCameraY) -1f else 1f
+                                    worldState.cameraPitch = (worldState.cameraPitch + scrollY * 2.8f * cfg.cameraSensitivity * yMult).coerceIn(14f, 48f)
+                                }
+                            }
+                        }
                     }
                 }
         ) {
             AndroidView(
                 factory = { ctx ->
                     GLSurfaceView(ctx).apply {
+                        isFocusable = false
+                        isFocusableInTouchMode = false
                         setEGLContextClientVersion(2)
                         setRenderer(SpiralWorldRenderer(worldState))
                         renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
@@ -554,6 +782,26 @@ fun WorldExplorationScreen(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.background.copy(alpha = 0.84f),
+                        border = BorderStroke(1.dp, ManaCyan.copy(alpha = 0.7f))
+                    ) {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("world_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = "Open Settings",
+                                tint = ManaCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.84f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         IconButton(
@@ -688,7 +936,7 @@ fun WorldExplorationScreen(
                             tint = MaterialTheme.colorScheme.tertiary,
                             bg = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f),
                             onClick = {
-                                draftAppearance = wizard.appearance
+                                wardrobeInitialTab = CustomizerStudioTab.STYLE
                                 showWardrobe = true
                             },
                             modifier = Modifier.testTag("customize_look_button")
@@ -727,50 +975,7 @@ fun WorldExplorationScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Button(
-                        onClick = {
-                            when (currentNearby) {
-                                is NearbyInteraction.TalkNpc -> {
-                                    worldState.triggerWorldAction(WorldActionAnim.GREET_NPC, 0.9f)
-                                    if (currentNearby.npc.opensHousing) {
-                                        ArcaneAudioManager.playDialogueSpeech(
-                                            currentNearby.npc.school,
-                                            currentNearby.npc.dialogue
-                                        )
-                                        showHousingDialog = true
-                                    } else {
-                                        activeNpc = currentNearby.npc
-                                    }
-                                }
-                                is NearbyInteraction.EnterDuel -> onStartDuel(currentNearby.spawn.enemy)
-                                is NearbyInteraction.TravelPortal -> {
-                                    worldState.triggerWorldAction(WorldActionAnim.CHANNEL_PORTAL, 0.9f)
-                                    worldState.visitingEstateOwnerId = ""
-                                    worldState.teleportToZone(
-                                        currentNearby.portal.targetZone,
-                                        currentNearby.portal.spawnX,
-                                        currentNearby.portal.spawnZ
-                                    )
-                                    currentZone = currentNearby.portal.targetZone
-                                    onZoneChanged(currentZone)
-                                }
-                                is NearbyInteraction.InteractFurniture -> {
-                                    when (currentNearby.furniture.shape) {
-                                        FurnitureShape.THRONE -> worldState.toggleThroneSeat(
-                                            slotIndex = currentNearby.slotIndex,
-                                            fx = currentNearby.x,
-                                            fz = currentNearby.z,
-                                            faceYaw = currentNearby.faceYaw
-                                        )
-                                        FurnitureShape.BRAZIER -> worldState.toggleBrazier(currentNearby.slotIndex)
-                                        FurnitureShape.FOUNTAIN -> onInteractEstateBuff(currentNearby.furniture.name, true)
-                                        FurnitureShape.ALCHEMY_TABLE -> onInteractEstateBuff(currentNearby.furniture.name, false)
-                                        FurnitureShape.TRAINING_DUMMY -> onStartTrainingDummyDuel()
-                                        else -> worldState.triggerWorldAction(WorldActionAnim.GREET_NPC, 0.8f)
-                                    }
-                                }
-                                NearbyInteraction.EnterCastlePvp -> showCastlePvpDialog = true
-                            }
-                        },
+                        onClick = { triggerNearbyInteraction(currentNearby) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = when (currentNearby) {
                                 is NearbyInteraction.EnterDuel -> HealthCrimson
@@ -829,20 +1034,45 @@ fun WorldExplorationScreen(
                 }
             }
 
+            val showTouchJoysticks = when (gameSettings.touchControlsMode) {
+                TouchControlsMode.ALWAYS -> true
+                TouchControlsMode.HIDE -> false
+                TouchControlsMode.AUTO -> activeInputSource == InputSource.TOUCH
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                VirtualThumbstick(
-                    label = "MOVE",
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    testTag = "move_joystick",
-                    onMove = { dx, dy ->
-                        worldState.moveInputX = dx
-                        worldState.moveInputY = dy
+                if (showTouchJoysticks) {
+                    VirtualThumbstick(
+                        label = "MOVE",
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        testTag = "move_joystick",
+                        onMove = { dx, dy ->
+                            touchMoveX = dx
+                            touchMoveY = dy
+                        }
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                        modifier = Modifier.testTag("input_hint_pill")
+                    ) {
+                        Text(
+                            text = if (activeInputSource == InputSource.GAMEPAD) {
+                                "L-Stick Move • R-Stick Look • A Interact • X Duel • Start Settings"
+                            } else {
+                                "WASD Move • Mouse/Q-E Look • F Interact • M Gate • Esc Settings"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
                     }
-                )
+                }
 
                 // Compact floating 3-mode nav dock in bottom center for unobstructed 3D landscape play
                 Surface(
@@ -974,15 +1204,17 @@ fun WorldExplorationScreen(
                         }
                     }
 
-                    VirtualThumbstick(
-                        label = "LOOK",
-                        accentColor = ManaCyan,
-                        testTag = "look_joystick",
-                        onMove = { dx, dy ->
-                            worldState.lookInputX = dx
-                            worldState.lookInputY = dy
-                        }
-                    )
+                    if (showTouchJoysticks) {
+                        VirtualThumbstick(
+                            label = "LOOK",
+                            accentColor = ManaCyan,
+                            testTag = "look_joystick",
+                            onMove = { dx, dy ->
+                                touchLookX = dx
+                                touchLookY = dy
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -1222,57 +1454,17 @@ fun WorldExplorationScreen(
         }
     }
 
-    // Wardrobe / Wizard Appearance Customizer Dialog (Spacious landscape two-column)
+    // Wizard Studio Dialog (Identity, Hair/Style, Gear Look Stitching & Dye, Pet Naming & Dye)
     if (showWardrobe) {
-        ArcaneLandscapeDialog(
-            title = "Wizard Wardrobe",
-            onDismissRequest = { showWardrobe = false },
-            footer = {
-                TextButton(
-                    onClick = { showWardrobe = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Cancel") }
-                Button(
-                    onClick = {
-                        onUpdateAppearance(draftAppearance)
-                        showWardrobe = false
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("save_appearance_button")
-                ) { Text("Save Look") }
+        WizardCustomizationStudioDialog(
+            wizard = wizard,
+            initialTab = wardrobeInitialTab,
+            onDismiss = { showWardrobe = false },
+            onSave = { name, app, hatId, robeId, wandId, petNames ->
+                onUpdateCustomization(wizard.id, name, app, hatId, robeId, wandId, petNames)
+                showWardrobe = false
             }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                WizardPreview3DCard(
-                    school = wizard.magicSchool,
-                    appearance = draftAppearance,
-                    hatId = wizard.equippedHatId,
-                    robeId = wizard.equippedRobeId,
-                    wandId = wizard.equippedWandId,
-                    petId = wizard.equippedPetId,
-                    modifier = Modifier
-                        .weight(0.42f)
-                        .fillMaxSize()
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(0.58f)
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    WizardCustomizerPanel(
-                        school = wizard.magicSchool,
-                        appearance = draftAppearance,
-                        onAppearanceChange = { draftAppearance = it },
-                        showPreviewCard = false
-                    )
-                }
-            }
-        }
+        )
     }
 
     // Astral World Gate Teleporter (Multi-column realm grid)
@@ -1618,7 +1810,11 @@ fun WorldExplorationScreen(
                             }
                             if (sellableGear.isNotEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Text("Spare Gear (${sellableGear.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        text = "Spare Gear (${sellableGear.size}) — Selling keeps gear appearances unlocked in Look Studio",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                                 gridItems(sellableGear, key = { "sell_g_${it.id}" }) { gear ->
                                     SellRowCard(
@@ -2235,6 +2431,7 @@ private fun VirtualThumbstick(
                     }
                 ) { change, dragAmount ->
                     change.consume()
+                    GameInputManager.markTouchActive()
                     val candidate = knobOffset + dragAmount
                     val dist = hypot(candidate.x, candidate.y)
                     val clamped = if (dist > maxRadiusPx) {

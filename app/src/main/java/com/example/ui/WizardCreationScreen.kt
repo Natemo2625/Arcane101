@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.MagicSchool
 import com.example.model.SpellCatalog
 import com.example.model.WizardAppearance
+import com.example.model.WizardNameGenerator
 
 @Composable
 fun WizardCreationScreen(
@@ -177,16 +179,43 @@ fun WizardCreationScreen(
                     }
                 }
 
-                OutlinedTextField(
-                    value = wizardName,
-                    onValueChange = { if (it.length <= 24) wizardName = it },
-                    label = { Text("Wizard Name (2-24 characters)") },
-                    singleLine = true,
-                    isError = !nameValid,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("wizard_name_input")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = wizardName,
+                        onValueChange = { if (it.length <= 24) wizardName = it },
+                        label = { Text("Wizard Name (2-24 characters)") },
+                        singleLine = true,
+                        isError = !nameValid,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("wizard_name_input")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            wizardName = WizardNameGenerator.randomWizardName(
+                                isFemale = appearance.isFemale,
+                                excluding = wizardName
+                            )
+                        },
+                        enabled = !isBusy,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("random_wizard_name_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Casino,
+                            contentDescription = "Generate Random Wizard Name",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Random")
+                    }
+                }
 
                 if (requiresDeletionCodeSetup) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

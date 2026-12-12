@@ -126,6 +126,8 @@ class WizardViewModel(
     private var lastHandledRoundSeq: Long = 0L
     private var lastResolvedHostRound: Long = 0L
     private var pendingLocalCastIndex: Int? = null
+    private var pendingLocalWillCastId: String? = null
+    private var pendingLocalWillCastPrevCooldown: Int? = null
     private var latestCoopBattle: CoopDuelBattle? = null
     private var lastPresenceSyncMs: Long = 0L
     private var lastSyncedZoneName: String = ""
@@ -249,9 +251,9 @@ class WizardViewModel(
                     worldState.playerName = active.wizardName.ifBlank { "Wizard" }
                     worldState.playerSchool = active.magicSchool
                     worldState.playerAppearance = active.appearance
-                    worldState.equippedHatId = active.equippedHatId.ifBlank { "hat_apprentice" }
-                    worldState.equippedRobeId = active.equippedRobeId.ifBlank { "robe_apprentice" }
-                    worldState.equippedWandId = active.equippedWandId.ifBlank { "wand_ember" }
+                    worldState.equippedHatId = active.visualHatId
+                    worldState.equippedRobeId = active.visualRobeId
+                    worldState.equippedWandId = active.visualWandId
                     worldState.equippedPetId = active.equippedPetId.ifBlank { "pet_imp" }
                     worldState.equippedCastleId = active.equippedCastleId.ifBlank { "castle_dorm" }
                     worldState.placedFurnitureIds = active.placedFurnitureIds
@@ -269,6 +271,7 @@ class WizardViewModel(
     private val _activeDuel = MutableStateFlow<DuelState?>(null)
     val activeDuel: StateFlow<DuelState?> = _activeDuel.asStateFlow()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     val openBattlesState: StateFlow<UiState<List<CoopDuelBattle>>> = reloadTrigger
         .flatMapLatest { coopRepository.observeOpenBattles() }
         .map<List<CoopDuelBattle>, UiState<List<CoopDuelBattle>>> { UiState.Success(it) }
@@ -389,7 +392,7 @@ class WizardViewModel(
 
         withContext(NonCancellable) {
             withTimeoutOrNull(2_500L) {
-                if (shouldLeaveActive && battleId != null) {
+                if (shouldLeaveActive) {
                     coopRepository.leaveOrCancelBattle(battleId, wizardName)
                 }
                 coopRepository.leaveOrCancelAllActiveBattlesForUser(wizardName)
@@ -679,27 +682,164 @@ class WizardViewModel(
 
     fun updateAppearance(appearance: WizardAppearance) {
         val save = (wizardState.value as? UiState.Success)?.data ?: return
+        updateWizardCustomization(
+            targetWizardId = save.id,
+            wizardName = save.wizardName,
+            appearance = appearance,
+            cosmeticHatId = save.cosmeticHatId,
+            cosmeticRobeId = save.cosmeticRobeId,
+            cosmeticWandId = save.cosmeticWandId,
+            petNames = save.petNames
+        )
+    }
+
+    fun updateWizardCustomization(
+        targetWizardId: String? = null,
+        wizardName: String,
+        appearance: WizardAppearance,
+        cosmeticHatId: String,
+        cosmeticRobeId: String,
+        cosmeticWandId: String,
+        petNames: Map<String, String>
+    ) {
+        val allWizards = (wizardsState.value as? UiState.Success)?.data.orEmpty()
+        val activeSave = (wizardState.value as? UiState.Success)?.data
+        val target = if (!targetWizardId.isNullOrBlank()) {
+            allWizards.firstOrNull { it.id == targetWizardId }
+        } else {
+            activeSave
+        } ?: return
+
+        val cleanName = wizardName.trim()
+        if (cleanName.length !in 2..24) {
+            _bannerMessage.value = "Wizard name must be 2 to 24 characters."
+            return
+        }
+
+        val discovered = target.effectiveDiscoveredGearIds
+        val discoveredSet = discovered.toSet()
+        val validHat = cosmeticHatId.trim().takeIf {
+            it.isNotEmpty() && discoveredSet.contains(it) && SpellCatalog.getGear(it).slot == GearSlot.HAT
+        }.orEmpty()
+        val validRobe = cosmeticRobeId.trim().takeIf {
+            it.isNotEmpty() && discoveredSet.contains(it) && SpellCatalog.getGear(it).slot == GearSlot.ROBE
+        }.orEmpty()
+        val validWand = cosmeticWandId.trim().takeIf {
+            it.isNotEmpty() && discoveredSet.contains(it) && SpellCatalog.getGear(it).slot == GearSlot.WAND
+        }.orEmpty()
+
+        val sanitizedAppearance = appearance.copy(
+            skinToneIndex = appearance.skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex),
+            hairStyleIndex = appearance.hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex),
+            hairColorIndex = appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex),
+            hatStyleIndex = appearance.hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex),
+            robeTrimColorIndex = appearance.robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex),
+            hatColorIndex = appearance.hatColorIndex.takeIf { it in WizardAppearanceCatalog.gearDyeColors.indices } ?: -1,
+            robeColorIndex = appearance.robeColorIndex.takeIf { it in WizardAppearanceCatalog.gearDyeColors.indices } ?: -1,
+            wandColorIndex = appearance.wandColorIndex.takeIf { it in WizardAppearanceCatalog.gearDyeColors.indices } ?: -1,
+            petColorIndex = appearance.petColorIndex.takeIf { it in WizardAppearanceCatalog.gearDyeColors.indices } ?: -1
+        )
+
+        val sanitizedPetNames = petNames.entries
+            .mapNotNull { (k, v) ->
+                val key = k.trim()
+                val valClean = v.trim().take(20)
+                if (key.isBlank() || valClean.isBlank()) null else key to valClean
+            }
+            .take(40)
+            .toMap()
+
+        val activePetId = target.equippedPetId.ifBlank { "pet_imp" }
+        val activePetDisplayName = sanitizedPetNames[activePetId]?.takeIf { it.isNotBlank() }
+            ?: SpellCatalog.getGear(activePetId).name
+
+        val fields = mutableMapOf<String, Any>(
+            "wizardName" to cleanName,
+            "skinToneIndex" to sanitizedAppearance.skinToneIndex.toLong(),
+            "hairStyleIndex" to sanitizedAppearance.hairStyleIndex.toLong(),
+            "hairColorIndex" to sanitizedAppearance.hairColorIndex.toLong(),
+            "hatStyleIndex" to sanitizedAppearance.hatStyleIndex.toLong(),
+            "robeTrimColorIndex" to sanitizedAppearance.robeTrimColorIndex.toLong(),
+            "hatColorIndex" to sanitizedAppearance.hatColorIndex.toLong(),
+            "robeColorIndex" to sanitizedAppearance.robeColorIndex.toLong(),
+            "wandColorIndex" to sanitizedAppearance.wandColorIndex.toLong(),
+            "petColorIndex" to sanitizedAppearance.petColorIndex.toLong(),
+            "isFemale" to sanitizedAppearance.isFemale,
+            "cosmeticHatId" to validHat,
+            "cosmeticRobeId" to validRobe,
+            "cosmeticWandId" to validWand,
+            "petNames" to sanitizedPetNames,
+            "discoveredGearIds" to discovered
+        )
+
+        val isUpdatingActive = (activeSave?.id == target.id)
+        val publicPatch = if (isUpdatingActive && !_isInWizardSelect.value && !_isCreatingWizard.value) {
+            mapOf(
+                "wizardName" to cleanName,
+                "skinToneIndex" to sanitizedAppearance.skinToneIndex.toLong(),
+                "hairStyleIndex" to sanitizedAppearance.hairStyleIndex.toLong(),
+                "hairColorIndex" to sanitizedAppearance.hairColorIndex.toLong(),
+                "hatStyleIndex" to sanitizedAppearance.hatStyleIndex.toLong(),
+                "robeTrimColorIndex" to sanitizedAppearance.robeTrimColorIndex.toLong(),
+                "hatColorIndex" to sanitizedAppearance.hatColorIndex.toLong(),
+                "robeColorIndex" to sanitizedAppearance.robeColorIndex.toLong(),
+                "wandColorIndex" to sanitizedAppearance.wandColorIndex.toLong(),
+                "petColorIndex" to sanitizedAppearance.petColorIndex.toLong(),
+                "isFemale" to sanitizedAppearance.isFemale,
+                "cosmeticHatId" to validHat,
+                "cosmeticRobeId" to validRobe,
+                "cosmeticWandId" to validWand,
+                "equippedPetName" to activePetDisplayName.take(32)
+            )
+        } else null
+
         viewModelScope.launch {
             _isBusy.value = true
             val res = repository.updateWizardFields(
                 userId = currentUserId,
-                wizardId = save.id,
-                fields = mapOf(
-                    "skinToneIndex" to appearance.skinToneIndex.coerceIn(0, WizardAppearanceCatalog.skinTones.lastIndex).toLong(),
-                    "hairStyleIndex" to appearance.hairStyleIndex.coerceIn(0, WizardAppearanceCatalog.hairStyles.lastIndex).toLong(),
-                    "hairColorIndex" to appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex).toLong(),
-                    "hatStyleIndex" to appearance.hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex).toLong(),
-                    "robeTrimColorIndex" to appearance.robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex).toLong(),
-                    "isFemale" to appearance.isFemale
-                )
+                wizardId = target.id,
+                fields = fields,
+                publicPatch = publicPatch
             )
             _isBusy.value = false
             res.onSuccess {
-                worldState.playerAppearance = appearance
-                syncWorldPresence(force = true)
-                _bannerMessage.value = "Wizard appearance updated!"
+                if (isUpdatingActive) {
+                    worldState.playerName = cleanName
+                    worldState.playerAppearance = sanitizedAppearance
+                    worldState.equippedHatId = validHat.ifBlank { target.equippedHatId }.ifBlank { "hat_apprentice" }
+                    worldState.equippedRobeId = validRobe.ifBlank { target.equippedRobeId }.ifBlank { "robe_apprentice" }
+                    worldState.equippedWandId = validWand.ifBlank { target.equippedWandId }.ifBlank { "wand_ember" }
+                    if (!_isInWizardSelect.value && !_isCreatingWizard.value) {
+                        syncWorldPresence(force = true)
+                    }
+                }
+                _bannerMessage.value = "Updated look for $cleanName!"
             }.onFailure { err ->
-                _bannerMessage.value = err.localizedMessage ?: "Failed to update appearance."
+                _bannerMessage.value = err.localizedMessage ?: "Failed to update customization."
+            }
+        }
+    }
+
+    fun renamePet(petId: String, newName: String) {
+        val save = (wizardState.value as? UiState.Success)?.data ?: return
+        val cleanKey = petId.trim().ifBlank { return }
+        val cleanVal = newName.trim().take(20)
+        val updatedNames = save.petNames.toMutableMap().apply {
+            if (cleanVal.isBlank()) remove(cleanKey) else put(cleanKey, cleanVal)
+        }.takeIf { it.size <= 40 } ?: return
+        val activePetId = save.equippedPetId.ifBlank { "pet_imp" }
+        val publicPatch = if (cleanKey == activePetId && !_isInWizardSelect.value) {
+            mapOf("equippedPetName" to (cleanVal.ifBlank { SpellCatalog.getGear(activePetId).name }).take(32))
+        } else null
+        viewModelScope.launch {
+            repository.updateWizardFields(
+                userId = currentUserId,
+                wizardId = save.id,
+                fields = mapOf("petNames" to updatedNames),
+                publicPatch = publicPatch
+            ).onSuccess {
+                val display = cleanVal.ifBlank { SpellCatalog.getGear(cleanKey).name }
+                _bannerMessage.value = "Pet renamed to $display!"
             }
         }
     }
@@ -790,9 +930,9 @@ class WizardViewModel(
                     targetYaw = w.posYaw.toFloat(),
                     targetWalkSpeed = w.walkSpeed.toFloat().coerceIn(0f, 1.5f),
                     appearance = w.appearance,
-                    equippedHatId = w.equippedHatId.ifBlank { "hat_apprentice" },
-                    equippedRobeId = w.equippedRobeId.ifBlank { "robe_apprentice" },
-                    equippedWandId = w.equippedWandId.ifBlank { "wand_ember" },
+                    equippedHatId = w.visualHatId,
+                    equippedRobeId = w.visualRobeId,
+                    equippedWandId = w.visualWandId,
                     equippedPetId = w.equippedPetId.ifBlank { "pet_imp" }
                 )
             }
@@ -1094,7 +1234,11 @@ class WizardViewModel(
                         equippedWandId = slot.equippedWandId,
                         equippedPetId = slot.equippedPetId,
                         teamIndex = slot.teamIndex,
-                        equippedBadgeId = slot.equippedBadgeId
+                        equippedBadgeId = slot.equippedBadgeId,
+                        cosmeticHatId = slot.cosmeticHatId,
+                        cosmeticRobeId = slot.cosmeticRobeId,
+                        cosmeticWandId = slot.cosmeticWandId,
+                        equippedPetName = slot.equippedPetName.ifBlank { SpellCatalog.getGear(slot.equippedPetId).name }
                     )
                 }
                 val teammatesUi = if (joined.isPvp) allSlotsUi.filter { it.teamIndex == myTeam } else allSlotsUi
@@ -1173,6 +1317,8 @@ class WizardViewModel(
         lastHandledRoundSeq = 0L
         lastResolvedHostRound = 0L
         pendingLocalCastIndex = null
+        pendingLocalWillCastId = null
+        pendingLocalWillCastPrevCooldown = null
         latestCoopBattle = null
     }
 
@@ -1203,6 +1349,8 @@ class WizardViewModel(
                         lastHandledRoundSeq = battle.lastRoundSeq
                         timedOutForcedRound = -1L
                         pendingLocalCastIndex = null
+                        pendingLocalWillCastId = null
+                        pendingLocalWillCastPrevCooldown = null
                     }
 
                     // Don't interrupt ongoing cast animations while teammates join or lock moves
@@ -1219,9 +1367,9 @@ class WizardViewModel(
                                 appearance = slot.appearance,
                                 slotIndex = slot.slotIndex,
                                 isAlive = existingAliveByUid[slot.userId] ?: (slot.hp > 0),
-                                equippedHatId = slot.equippedHatId,
-                                equippedRobeId = slot.equippedRobeId,
-                                equippedWandId = slot.equippedWandId,
+                                equippedHatId = slot.visualHatId,
+                                equippedRobeId = slot.visualRobeId,
+                                equippedWandId = slot.visualWandId,
                                 equippedPetId = slot.equippedPetId,
                                 teamIndex = slot.teamIndex
                             )
@@ -1299,9 +1447,9 @@ class WizardViewModel(
                 appearance = it.appearance,
                 slotIndex = if (opposingWizards.isNotEmpty()) idx else it.slotIndex,
                 isAlive = it.combatant.isAlive,
-                equippedHatId = it.equippedHatId,
-                equippedRobeId = it.equippedRobeId,
-                equippedWandId = it.equippedWandId,
+                equippedHatId = it.visualHatId,
+                equippedRobeId = it.visualRobeId,
+                equippedWandId = it.visualWandId,
                 equippedPetId = it.equippedPetId,
                 teamIndex = it.teamIndex
             )
@@ -1314,9 +1462,9 @@ class WizardViewModel(
                 appearance = it.appearance,
                 slotIndex = idx,
                 isAlive = it.combatant.isAlive,
-                equippedHatId = it.equippedHatId,
-                equippedRobeId = it.equippedRobeId,
-                equippedWandId = it.equippedWandId,
+                equippedHatId = it.visualHatId,
+                equippedRobeId = it.visualRobeId,
+                equippedWandId = it.visualWandId,
                 equippedPetId = it.equippedPetId,
                 teamIndex = it.teamIndex
             )
@@ -1509,6 +1657,8 @@ class WizardViewModel(
 
         timedOutForcedRound = targetRound
         pendingLocalCastIndex = null
+        pendingLocalWillCastId = null
+        pendingLocalWillCastPrevCooldown = null
 
         if (remoteBattle == null) {
             executeLocalSoloTurn(
@@ -1636,7 +1786,11 @@ class WizardViewModel(
                 equippedWandId = slot.equippedWandId,
                 equippedPetId = slot.equippedPetId,
                 teamIndex = slot.teamIndex,
-                equippedBadgeId = slot.equippedBadgeId
+                equippedBadgeId = slot.equippedBadgeId,
+                cosmeticHatId = slot.cosmeticHatId,
+                cosmeticRobeId = slot.cosmeticRobeId,
+                cosmeticWandId = slot.cosmeticWandId,
+                equippedPetName = slot.equippedPetName.ifBlank { SpellCatalog.getGear(slot.equippedPetId).name }
             )
         }
         val teammatesUi = if (battle.isPvp) allSlotsUi.filter { it.teamIndex == myTeam } else allSlotsUi
@@ -1692,6 +1846,8 @@ class WizardViewModel(
             // Consume the card we locked this round into discardPile
             val castIdx = pendingLocalCastIndex
             pendingLocalCastIndex = null
+            pendingLocalWillCastId = null
+            pendingLocalWillCastPrevCooldown = null
             var nextHand = baseDuel.hand
             var nextDiscard = baseDuel.discardPile
             if (castIdx != null && castIdx in nextHand.indices) {
@@ -1714,7 +1870,8 @@ class WizardViewModel(
             )
             _activeDuel.value = current
 
-            // Step through each cast/enemy animation sequentially; reveal HP changes only when the spell hits
+            // Step through each cast/enemy animation sequentially; reveal HP changes when the spell hits,
+            // while deducting pips immediately when a wizard successfully casts
             val myTeam = battle.players[currentUserId]?.teamIndex ?: current.myTeamIndex
             val allyUidSet = current.teammates.map { it.userId }.toSet()
             for (ev in battle.lastRoundEvents) {
@@ -1750,9 +1907,59 @@ class WizardViewModel(
                     summaryText = ev.summaryText
                 )
 
-                // Emit pre-impact cast state first (HPs & alive status remain intact during cast travel)
+                val hasImmediatePipUpdate = !ev.fizzled &&
+                    ev.casterRegularPipsAfter >= 0 &&
+                    ev.casterPowerPipsAfter >= 0 &&
+                    ev.casterUid.isNotBlank()
+                val immediatePlayer = if (hasImmediatePipUpdate && ev.casterUid == currentUserId) {
+                    current.player.copy(
+                        regularPips = ev.casterRegularPipsAfter,
+                        powerPips = ev.casterPowerPipsAfter
+                    )
+                } else {
+                    current.player
+                }
+                val immediateTeammates = if (hasImmediatePipUpdate) {
+                    current.teammates.map { tm ->
+                        if (tm.userId == ev.casterUid) {
+                            tm.copy(
+                                combatant = tm.combatant.copy(
+                                    regularPips = ev.casterRegularPipsAfter,
+                                    powerPips = ev.casterPowerPipsAfter
+                                )
+                            )
+                        } else tm
+                    }
+                } else {
+                    current.teammates
+                }
+                val immediateOpp = if (hasImmediatePipUpdate) {
+                    current.opposingWizards.map { opp ->
+                        if (opp.userId == ev.casterUid) {
+                            opp.copy(
+                                combatant = opp.combatant.copy(
+                                    regularPips = ev.casterRegularPipsAfter,
+                                    powerPips = ev.casterPowerPipsAfter
+                                )
+                            )
+                        } else opp
+                    }
+                } else {
+                    current.opposingWizards
+                }
+                val immediateEnemies = if (battle.isPvp && hasImmediatePipUpdate) {
+                    immediateOpp.map { it.combatant.copy(isPlayer = false) }
+                } else {
+                    current.enemies
+                }
+
+                // Emit pre-impact cast state first (deducting pips immediately on cast while keeping HPs intact until hit)
                 current = current.copy(
                     phase = DuelPhase.ANIMATING,
+                    player = immediatePlayer,
+                    teammates = immediateTeammates,
+                    opposingWizards = immediateOpp,
+                    enemies = immediateEnemies,
                     lastFx = fx,
                     combatLog = (listOf(ev.summaryText) + current.combatLog).take(12)
                 )
@@ -1833,7 +2040,11 @@ class WizardViewModel(
                     equippedWandId = slot.equippedWandId,
                     equippedPetId = slot.equippedPetId,
                     teamIndex = slot.teamIndex,
-                    equippedBadgeId = slot.equippedBadgeId
+                    equippedBadgeId = slot.equippedBadgeId,
+                    cosmeticHatId = slot.cosmeticHatId,
+                    cosmeticRobeId = slot.cosmeticRobeId,
+                    cosmeticWandId = slot.cosmeticWandId,
+                    equippedPetName = slot.equippedPetName.ifBlank { SpellCatalog.getGear(slot.equippedPetId).name }
                 )
             }
             val finalTeammates = if (latest.isPvp) allFinalSlots.filter { it.teamIndex == latestTeam } else allFinalSlots
@@ -2134,7 +2345,7 @@ class WizardViewModel(
             val battleId = initial.battleId
             if (battleId != null && coopSyncEnabled) {
                 val liveBattle = latestCoopBattle
-                val hasPendingTeammates = if (liveBattle != null && liveBattle.id == battleId) {
+                val hasPendingOthers = if (liveBattle != null && liveBattle.id == battleId) {
                     val activeSlots = liveBattle.orderedPlayers
                     activeSlots.count { it.userId != currentUserId } >= 1 &&
                         activeSlots.any { s ->
@@ -2143,21 +2354,24 @@ class WizardViewModel(
                                 liveBattle.pendingActions[s.userId]?.round != liveBattle.round
                         }
                 } else {
-                    initial.teammates.any {
+                    (initial.teammates + initial.opposingWizards).any {
                         it.userId != currentUserId && it.combatant.isAlive && !it.hasSubmittedAction
                     }
                 }
-                val waitPhase = if (hasPendingTeammates) DuelPhase.WAITING_TEAMMATES else DuelPhase.ANIMATING
+                val waitPhase = if (hasPendingOthers) DuelPhase.WAITING_TEAMMATES else DuelPhase.ANIMATING
                 val updatedSlots = initial.willCastSlots.map {
                     if (it.id == slot.id) it.copy(remainingCooldown = slot.cooldownRounds + 1) else it
                 }
+                pendingLocalCastIndex = null
+                pendingLocalWillCastId = slot.id
+                pendingLocalWillCastPrevCooldown = slot.remainingCooldown
                 _activeDuel.value = initial.copy(
                     phase = waitPhase,
                     willCastSlots = updatedSlots,
                     selectedHandIndex = null,
                     discardMode = false,
-                    waitingSummary = if (hasPendingTeammates) {
-                        "Locked ${slot.label} • Waiting for teammates..."
+                    waitingSummary = if (hasPendingOthers) {
+                        "Locked ${slot.label} • Waiting for other wizards..."
                     } else null
                 )
                 val res = coopRepository.submitAction(
@@ -2170,6 +2384,8 @@ class WizardViewModel(
                     targetAllyUid = resolvedAllyUid
                 )
                 if (res.isSuccess) return@launch
+                pendingLocalWillCastId = null
+                pendingLocalWillCastPrevCooldown = null
                 coopSyncEnabled = false
             }
 
@@ -2179,6 +2395,62 @@ class WizardViewModel(
                 targetEnemyIndex = resolvedEnemyIdx,
                 willCastId = slot.id
             )
+        }
+    }
+
+    fun cancelSubmittedSpell() {
+        val current = _activeDuel.value ?: return
+        if (current.phase != DuelPhase.WAITING_TEAMMATES) return
+        if (!current.hasOtherPlayersInBattle) return
+        val battleId = current.battleId ?: return
+
+        val restoredSlots = pendingLocalWillCastId?.let { wcId ->
+            val prevCd = pendingLocalWillCastPrevCooldown ?: 0
+            current.willCastSlots.map { if (it.id == wcId) it.copy(remainingCooldown = prevCd) else it }
+        } ?: current.willCastSlots
+
+        val savedCastIdx = pendingLocalCastIndex
+        val savedWillCastId = pendingLocalWillCastId
+        val savedWillCastCd = pendingLocalWillCastPrevCooldown
+        val prevPhase = current.phase
+        val prevSummary = current.waitingSummary
+
+        pendingLocalCastIndex = null
+        pendingLocalWillCastId = null
+        pendingLocalWillCastPrevCooldown = null
+
+        _activeDuel.value = current.copy(
+            phase = DuelPhase.PLANNING,
+            willCastSlots = restoredSlots,
+            selectedHandIndex = null,
+            discardMode = false,
+            waitingSummary = null
+        )
+
+        viewModelScope.launch {
+            val res = coopRepository.cancelSubmittedAction(battleId, current.round.toLong())
+            val cancelled = res.getOrDefault(false)
+            if (!cancelled) {
+                val nowDuel = _activeDuel.value
+                if (nowDuel != null &&
+                    nowDuel.battleId == battleId &&
+                    nowDuel.round == current.round &&
+                    nowDuel.phase == DuelPhase.PLANNING
+                ) {
+                    pendingLocalCastIndex = savedCastIdx
+                    pendingLocalWillCastId = savedWillCastId
+                    pendingLocalWillCastPrevCooldown = savedWillCastCd
+                    _activeDuel.value = nowDuel.copy(
+                        phase = prevPhase,
+                        willCastSlots = current.willCastSlots,
+                        waitingSummary = prevSummary
+                    )
+                }
+                _bannerMessage.value = res.exceptionOrNull()?.localizedMessage
+                    ?: "Round already locked in — cannot cancel this turn."
+            } else {
+                _bannerMessage.value = "Spell cancelled! Choose your next move."
+            }
         }
     }
 
@@ -2196,8 +2468,10 @@ class WizardViewModel(
             if (battleId != null && coopSyncEnabled) {
                 val chosenCard = handIndex?.let { initial.hand.getOrNull(it) }
                 pendingLocalCastIndex = handIndex
+                pendingLocalWillCastId = null
+                pendingLocalWillCastPrevCooldown = null
                 val liveBattle = latestCoopBattle
-                val hasPendingTeammates = if (liveBattle != null && liveBattle.id == battleId) {
+                val hasPendingOthers = if (liveBattle != null && liveBattle.id == battleId) {
                     val activeSlots = liveBattle.orderedPlayers
                     activeSlots.count { it.userId != currentUserId } >= 1 &&
                         activeSlots.any { slot ->
@@ -2206,17 +2480,17 @@ class WizardViewModel(
                                 liveBattle.pendingActions[slot.userId]?.round != liveBattle.round
                         }
                 } else {
-                    initial.teammates.any {
+                    (initial.teammates + initial.opposingWizards).any {
                         it.userId != currentUserId && it.combatant.isAlive && !it.hasSubmittedAction
                     }
                 }
-                val waitPhase = if (hasPendingTeammates) DuelPhase.WAITING_TEAMMATES else DuelPhase.ANIMATING
+                val waitPhase = if (hasPendingOthers) DuelPhase.WAITING_TEAMMATES else DuelPhase.ANIMATING
                 _activeDuel.value = initial.copy(
                     phase = waitPhase,
                     selectedHandIndex = null,
                     discardMode = false,
-                    waitingSummary = if (hasPendingTeammates) {
-                        "Locked ${chosenCard?.name ?: "Pass"} • Waiting for teammates..."
+                    waitingSummary = if (hasPendingOthers) {
+                        "Locked ${chosenCard?.name ?: "Pass"} • Waiting for other wizards..."
                     } else null
                 )
                 val res = coopRepository.submitAction(
@@ -2267,9 +2541,23 @@ class WizardViewModel(
                 afterPlayer
             }
 
-            // Show cast & hand consumption first, keeping HPs untouched until spell hits
+            // Show cast, pip deduction (when cast succeeds), & hand consumption first, keeping HPs untouched until spell hits
             val preImpactPlayer = current.copy(
                 phase = DuelPhase.ANIMATING,
+                player = current.player.copy(
+                    regularPips = postPlayerStep.player.regularPips,
+                    powerPips = postPlayerStep.player.powerPips
+                ),
+                teammates = current.teammates.mapIndexed { idx, tm ->
+                    if (idx == 0) {
+                        tm.copy(
+                            combatant = tm.combatant.copy(
+                                regularPips = postPlayerStep.player.regularPips,
+                                powerPips = postPlayerStep.player.powerPips
+                            )
+                        )
+                    } else tm
+                },
                 hand = postPlayerStep.hand,
                 discardPile = postPlayerStep.discardPile,
                 willCastSlots = postPlayerStep.willCastSlots,
@@ -2731,6 +3019,11 @@ class WizardViewModel(
         val finalHp = (duel.player.hp.toLong().coerceAtLeast(80L)).coerceAtMost(boundedMaxHp)
         val finalMana = (save.currentMana - 6L).coerceIn(15L, boundedMaxMana)
 
+        val nextDiscoveredGear = (save.effectiveDiscoveredGearIds + nextOwnedGear)
+            .filter { it.isNotBlank() && it != "pin_none" }
+            .distinct()
+            .take(200)
+
         val updateFields = if (serverVerified != null) {
             buildMap<String, Any> {
                 put("currentHp", finalHp)
@@ -2745,6 +3038,9 @@ class WizardViewModel(
                 }
                 if (nextOwnedGear.distinct() != save.ownedGearIds.distinct()) {
                     put("ownedGearIds", nextOwnedGear.distinct().take(150))
+                }
+                if (nextDiscoveredGear != save.discoveredGearIds.distinct()) {
+                    put("discoveredGearIds", nextDiscoveredGear)
                 }
                 if (nextLearned != save.learnedSpellIds) put("learnedSpellIds", nextLearned)
                 if (completedThisTurn.isNotEmpty()) put("completedQuestIds", nextQuests)
@@ -2772,6 +3068,7 @@ class WizardViewModel(
                 put("treasureCards", nextTreasure)
                 put("completedQuestIds", nextQuests)
                 put("ownedGearIds", nextOwnedGear.distinct().take(150))
+                put("discoveredGearIds", nextDiscoveredGear)
                 put("ownedFurnitureIds", nextFurniture.take(60))
                 put("ownedCastleIds", nextCastles.distinct().take(20))
                 put("petAffinities", nextAffinities)
@@ -2822,7 +3119,7 @@ class WizardViewModel(
         worldState.duelMode = false
         _activeDuel.value = null
 
-        if (shouldLeaveRemote && battleId != null) {
+        if (shouldLeaveRemote) {
             viewModelScope.launch {
                 coopRepository.leaveOrCancelBattle(battleId, save?.wizardName ?: "Wizard")
             }
@@ -2983,8 +3280,21 @@ class WizardViewModel(
             val nextPet = (if (gear.slot == GearSlot.PET) gear.id else save.equippedPetId).ifBlank { "pet_imp" }
             val nextPin = (if (gear.slot == GearSlot.PIN) gear.id else save.equippedPinId).ifBlank { "pin_none" }
             val nextOwned = (listOf(gear.id) + ownedSet).distinct().take(150)
+            val nextDiscovered = (save.effectiveDiscoveredGearIds + nextOwned)
+                .filter { it.isNotBlank() && it != "pin_none" }
+                .distinct()
+                .take(200)
 
             val stats = recomputeWizardStats(save, nextHat, nextRobe, nextWand, nextPet, nextPin)
+            val publicGearPatch = buildMap<String, Any> {
+                if (gear.slot == GearSlot.HAT) put("equippedHatId", nextHat)
+                if (gear.slot == GearSlot.ROBE) put("equippedRobeId", nextRobe)
+                if (gear.slot == GearSlot.WAND) put("equippedWandId", nextWand)
+                if (gear.slot == GearSlot.PET) {
+                    put("equippedPetId", nextPet)
+                    put("equippedPetName", save.petDisplayName(nextPet).take(32))
+                }
+            }.takeIf { it.isNotEmpty() }
             val fields = if (serverPurchased) {
                 mapOf(
                     "equippedHatId" to nextHat,
@@ -3008,6 +3318,7 @@ class WizardViewModel(
                     "equippedPetId" to nextPet,
                     "equippedPinId" to nextPin,
                     "ownedGearIds" to nextOwned,
+                    "discoveredGearIds" to nextDiscovered,
                     "maxHp" to stats.maxHp,
                     "currentHp" to stats.maxHp,
                     "maxMana" to stats.maxMana,
@@ -3017,7 +3328,7 @@ class WizardViewModel(
                 )
             }
 
-            val res = repository.updateWizardFields(currentUserId, save.id, fields)
+            val res = repository.updateWizardFields(currentUserId, save.id, fields, publicPatch = publicGearPatch)
             res.onSuccess {
                 syncWorldPresence(force = true)
                 _bannerMessage.value = "Equipped ${gear.name}!"
@@ -3170,6 +3481,10 @@ class WizardViewModel(
         }
         val nextOwned = save.ownedGearIds.toMutableList()
         if (!nextOwned.remove(gearId)) return
+        val preservedDiscovered = (save.effectiveDiscoveredGearIds + gearId)
+            .filter { it.isNotBlank() && it != "pin_none" }
+            .distinct()
+            .take(200)
         val gain = gear.sellValue.toLong()
         viewModelScope.launch {
             repository.updateWizardFields(
@@ -3177,7 +3492,8 @@ class WizardViewModel(
                 save.id,
                 mapOf(
                     "gold" to (save.gold + gain).coerceAtMost(10_000_000L),
-                    "ownedGearIds" to nextOwned
+                    "ownedGearIds" to nextOwned,
+                    "discoveredGearIds" to preservedDiscovered
                 )
             ).onSuccess {
                 _bannerMessage.value = "Sold ${gear.name} for +$gain Gold!"
@@ -3345,6 +3661,10 @@ class WizardViewModel(
         val nextGear = save.ownedGearIds.toMutableList().apply {
             if (!contains(output.id)) add(0, output.id)
         }.distinct().take(150)
+        val nextDiscovered = (save.effectiveDiscoveredGearIds + output.id)
+            .filter { it.isNotBlank() && it != "pin_none" }
+            .distinct()
+            .take(200)
         val nextBadges = save.unlockedBadgeIds.toMutableList()
         var nextEquippedBadge = save.equippedBadgeId
         if (output.id.startsWith("pin_sovereign") && !nextBadges.contains("badge_sovereign_crafter") && nextBadges.size < 30) {
@@ -3359,6 +3679,7 @@ class WizardViewModel(
                     "gold" to (save.gold - recipe.goldCost).coerceAtLeast(0L),
                     "reagents" to nextReagents,
                     "ownedGearIds" to nextGear,
+                    "discoveredGearIds" to nextDiscovered,
                     "unlockedBadgeIds" to nextBadges,
                     "equippedBadgeId" to nextEquippedBadge
                 )

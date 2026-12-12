@@ -178,16 +178,18 @@ class SocialRepository(
             require(cleanText.isNotEmpty() && cleanText.length <= 240) { "Message must be 1 to 240 characters." }
             val docRef = db.collection("commons_messages").document()
             path = docRef.path
-            val payload = mapOf(
-                "authorId" to uid,
-                "wizardName" to wizard.wizardName,
-                "school" to wizard.school,
-                "level" to wizard.level,
-                "channel" to "commons",
-                "text" to cleanText,
-                "emoteTag" to emoteTag?.take(32),
-                "createdAt" to FieldValue.serverTimestamp()
-            ).filterValues { it != null } as Map<String, Any>
+            val payload = buildMap<String, Any> {
+                put("authorId", uid)
+                put("wizardName", wizard.wizardName)
+                put("school", wizard.school)
+                put("level", wizard.level)
+                put("channel", "commons")
+                put("text", cleanText)
+                if (emoteTag != null) {
+                    put("emoteTag", emoteTag.take(32))
+                }
+                put("createdAt", FieldValue.serverTimestamp())
+            }
             docRef.set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -622,6 +624,10 @@ class SocialRepository(
                     givenGear.forEach { remove(it) }
                     receivedGear.forEach { if (!contains(it) && size < 150) add(it) }
                 }
+                val nextDiscovered = (me.effectiveDiscoveredGearIds + receivedGear)
+                    .filter { it.isNotBlank() && it != "pin_none" }
+                    .distinct()
+                    .take(200)
                 val nextGold = (me.gold - givenGold + receivedGold).coerceAtLeast(0L)
                 batch.update(
                     wizardSlotRef(uid, me.id),
@@ -629,6 +635,7 @@ class SocialRepository(
                         "gold" to nextGold,
                         "treasureCards" to nextCards,
                         "ownedGearIds" to nextGear,
+                        "discoveredGearIds" to nextDiscovered,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -692,8 +699,15 @@ class SocialRepository(
 
                 @Suppress("UNCHECKED_CAST")
                 val curGear = (wSnap.get("ownedGearIds") as? List<String>).orEmpty().toMutableList()
+                val preTradeGear = curGear.toList()
                 givenGear.forEach { curGear.remove(it) }
                 receivedGear.forEach { if (!curGear.contains(it) && curGear.size < 150) curGear.add(it) }
+                @Suppress("UNCHECKED_CAST")
+                val curDiscovered = (wSnap.get("discoveredGearIds") as? List<String>).orEmpty()
+                val nextDiscovered = (curDiscovered + preTradeGear + receivedGear)
+                    .filter { it.isNotBlank() && it != "pin_none" }
+                    .distinct()
+                    .take(200)
 
                 val curGold = wSnap.getLong("gold") ?: 0L
                 val nextGold = (curGold - givenGold + receivedGold).coerceAtLeast(0L)
@@ -711,6 +725,7 @@ class SocialRepository(
                         "gold" to nextGold,
                         "treasureCards" to curTcs,
                         "ownedGearIds" to curGear,
+                        "discoveredGearIds" to nextDiscovered,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )

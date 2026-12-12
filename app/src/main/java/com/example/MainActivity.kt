@@ -3,6 +3,9 @@ package com.example
 import android.app.Activity
 import android.os.Bundle
 import android.util.Log
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -14,6 +17,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -47,6 +53,7 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -59,9 +66,13 @@ import com.example.audio.ArcaneAudioManager
 import com.example.data.CoopBattleRepository
 import com.example.data.SocialRepository
 import com.example.data.WizardRepository
+import com.example.input.GameActionEvent
+import com.example.input.GameInputManager
 import com.example.model.SpiralZone
+import com.example.settings.GameSettingsManager
 import com.example.ui.AuthScreen
 import com.example.ui.DuelCombatScreen
+import com.example.ui.SettingsDialog
 import com.example.ui.SocialHubScreen
 import com.example.ui.SpellbookScreen
 import com.example.ui.WizardCreationScreen
@@ -92,6 +103,8 @@ private enum class GameTab {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        GameSettingsManager.init(applicationContext)
+        GameInputManager.init(applicationContext)
         ArcaneAudioManager.init(applicationContext)
         configureAppCheck(this, intent)
         enableEdgeToEdge()
@@ -100,6 +113,37 @@ class MainActivity : ComponentActivity() {
                 AppContent()
             }
         }
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (GameInputManager.onGenericMotionEvent(ev)) {
+            return true
+        }
+        if ((ev.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE &&
+            (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE || ev.actionMasked == MotionEvent.ACTION_SCROLL)
+        ) {
+            GameInputManager.markKeyboardMouseActive()
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (GameInputManager.handleGamepadKeyEvent(event)) {
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE && event.repeatCount == 0) {
+            GameInputManager.markKeyboardMouseActive()
+            GameInputManager.emitAction(GameActionEvent.ToggleSettings)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (GameInputManager.handleGamepadKeyEvent(event)) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 }
 
@@ -276,9 +320,19 @@ private fun AuthenticatedGameHost(
     val petHatchSessionsState by socialViewModel.petHatchSessions.collectAsStateWithLifecycle()
     val socialFeedback by socialViewModel.feedback.collectAsStateWithLifecycle()
     val isAudioMuted by ArcaneAudioManager.isMuted.collectAsStateWithLifecycle()
+    val gameSettings by GameSettingsManager.settings.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(GameTab.WORLD) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        GameInputManager.actions.collect { action ->
+            if (action == GameActionEvent.ToggleSettings) {
+                showSettingsDialog = !showSettingsDialog
+            }
+        }
+    }
 
     LaunchedEffect(accountDeletedSignOut) {
         if (accountDeletedSignOut) {
@@ -331,6 +385,23 @@ private fun AuthenticatedGameHost(
     }
 
     Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { ev ->
+                val native = ev.nativeKeyEvent
+                if (GameInputManager.handleGamepadKeyEvent(native)) {
+                    true
+                } else if (ev.type == KeyEventType.KeyDown &&
+                    native.keyCode == KeyEvent.KEYCODE_ESCAPE &&
+                    native.repeatCount == 0
+                ) {
+                    GameInputManager.markKeyboardMouseActive()
+                    GameInputManager.emitAction(GameActionEvent.ToggleSettings)
+                    true
+                } else {
+                    false
+                }
+            },
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { _ ->
@@ -429,7 +500,19 @@ private fun AuthenticatedGameHost(
                         onRequestFullDeletion = { code -> wizardViewModel.requestFullDataDeletion(code) },
                         onCancelFullDeletion = { wizardViewModel.cancelFullDataDeletion() },
                         onExecuteExpiredDeletion = { wizardViewModel.executeExpiredDeletionNow() },
-                        onSignOut = onRequestSignOut
+                        onSignOut = onRequestSignOut,
+                        onOpenSettings = { showSettingsDialog = true },
+                        onUpdateCustomization = { targetId, name, app, hatId, robeId, wandId, petNames ->
+                            wizardViewModel.updateWizardCustomization(
+                                targetWizardId = targetId,
+                                wizardName = name,
+                                appearance = app,
+                                cosmeticHatId = hatId,
+                                cosmeticRobeId = robeId,
+                                cosmeticWandId = wandId,
+                                petNames = petNames
+                            )
+                        }
                     )
                 } else {
                     val duel = activeDuel
@@ -446,12 +529,15 @@ private fun AuthenticatedGameHost(
                             onToggleDiscard = { wizardViewModel.toggleDiscardMode() },
                             onDrawTreasureCard = { wizardViewModel.drawTreasureCardInDuel() },
                             onPassTurn = { wizardViewModel.passDuelTurn() },
+                            onCancelSubmittedSpell = { wizardViewModel.cancelSubmittedSpell() },
                             onForceResolveRound = { wizardViewModel.forceResolveCoopRoundNow() },
                             onAdvanceGauntletRoom = { wizardViewModel.advanceGauntletNextRoom() },
                             onEquipGear = { gear -> wizardViewModel.buyAndEquipGear(gear) },
                             onExitDuel = { fled -> wizardViewModel.exitDuel(fled) },
                             isAudioMuted = isAudioMuted,
-                            onToggleAudioMute = { ArcaneAudioManager.toggleMute() }
+                            onToggleAudioMute = { ArcaneAudioManager.toggleMute() },
+                            onOpenSettings = { showSettingsDialog = true },
+                            isSettingsOpen = showSettingsDialog
                         )
                     } else {
                         when (currentTab) {
@@ -497,7 +583,20 @@ private fun AuthenticatedGameHost(
                                 onTeleportToFriend = { target -> wizardViewModel.teleportToFriend(target) },
                                 onSyncWorldPresence = { force -> wizardViewModel.syncWorldPresence(force) },
                                 isAudioMuted = isAudioMuted,
-                                onToggleAudioMute = { ArcaneAudioManager.toggleMute() }
+                                onToggleAudioMute = { ArcaneAudioManager.toggleMute() },
+                                onOpenSettings = { showSettingsDialog = true },
+                                isExternalModalOpen = showSettingsDialog,
+                                onUpdateCustomization = { targetId, name, app, hatId, robeId, wandId, petNames ->
+                                    wizardViewModel.updateWizardCustomization(
+                                        targetWizardId = targetId,
+                                        wizardName = name,
+                                        appearance = app,
+                                        cosmeticHatId = hatId,
+                                        cosmeticRobeId = robeId,
+                                        cosmeticWandId = wandId,
+                                        petNames = petNames
+                                    )
+                                }
                             )
 
                             GameTab.SPELLBOOK -> SpellbookScreen(
@@ -519,7 +618,18 @@ private fun AuthenticatedGameHost(
                                 onCraftRecipe = { recipeId -> wizardViewModel.craftRecipe(recipeId) },
                                 onEquipBadge = { badgeId -> wizardViewModel.equipCosmeticBadge(badgeId) },
                                 onBackToWorld = { currentTab = GameTab.WORLD },
-                                onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB }
+                                onOpenSocialHub = { currentTab = GameTab.SOCIAL_HUB },
+                                onUpdateCustomization = { targetId, name, app, hatId, robeId, wandId, petNames ->
+                                    wizardViewModel.updateWizardCustomization(
+                                        targetWizardId = targetId,
+                                        wizardName = name,
+                                        appearance = app,
+                                        cosmeticHatId = hatId,
+                                        cosmeticRobeId = robeId,
+                                        cosmeticWandId = wandId,
+                                        petNames = petNames
+                                    )
+                                }
                             )
 
                             GameTab.SOCIAL_HUB -> SocialHubScreen(
@@ -573,6 +683,13 @@ private fun AuthenticatedGameHost(
         }
     }
 
+    if (showSettingsDialog) {
+        SettingsDialog(
+            settings = gameSettings,
+            onDismiss = { showSettingsDialog = false }
+        )
+    }
+
     if (requiresDeletionReauth) {
         AlertDialog(
             onDismissRequest = {},
@@ -614,6 +731,8 @@ private fun AuthenticatedGameHost(
                                 } else {
                                     wizardViewModel.showBanner("Unexpected Google credential response.")
                                 }
+                            } catch (_: NoCredentialException) {
+                                wizardViewModel.showBanner("No Google credentials available on this device.")
                             } catch (e: Exception) {
                                 wizardViewModel.showBanner(e.localizedMessage ?: "Google verification cancelled.")
                             }

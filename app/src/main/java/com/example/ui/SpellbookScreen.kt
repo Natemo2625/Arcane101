@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
@@ -72,6 +73,7 @@ import com.example.model.GearSlot
 import com.example.model.MagicSchool
 import com.example.model.SpellCatalog
 import com.example.model.SpellDef
+import com.example.model.WizardAppearance
 import com.example.model.WizardSave
 import com.example.ui.theme.AstralGold
 import com.example.ui.theme.LifeEmerald
@@ -98,13 +100,23 @@ fun SpellbookScreen(
     onCraftRecipe: (String) -> Unit = {},
     onEquipBadge: (String) -> Unit = {},
     onBackToWorld: () -> Unit,
-    onOpenSocialHub: () -> Unit
+    onOpenSocialHub: () -> Unit,
+    onUpdateCustomization: (
+        wizardId: String,
+        wizardName: String,
+        appearance: WizardAppearance,
+        cosmeticHatId: String,
+        cosmeticRobeId: String,
+        cosmeticWandId: String,
+        petNames: Map<String, String>
+    ) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
     BackHandler { onBackToWorld() }
     var selectedTab by remember { mutableIntStateOf(0) }
     var trainerSchool by remember(wizard.magicSchool) { mutableStateOf(wizard.magicSchool) }
     var gearSlotFilter by remember { mutableStateOf<GearSlot?>(null) }
     var gearItemSpellsOnly by remember { mutableStateOf(false) }
+    var studioInitialTab by remember { mutableStateOf<CustomizerStudioTab?>(null) }
 
     val tabs = listOf(
         "Deck (${wizard.deckSpellIds.size}/40)",
@@ -159,9 +171,20 @@ fun SpellbookScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
+                            onClick = { studioInitialTab = CustomizerStudioTab.STYLE },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("spellbook_look_button")
+                        ) {
+                            Icon(Icons.Filled.Checkroom, contentDescription = "Wizard Studio", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Look", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
                             onClick = onBackToWorld,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.heightIn(min = 42.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Filled.Explore, contentDescription = "Explore 3D", modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
@@ -170,7 +193,7 @@ fun SpellbookScreen(
                         OutlinedButton(
                             onClick = onOpenSocialHub,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.heightIn(min = 42.dp)
+                            modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Filled.Groups, contentDescription = "Social Hub", modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
@@ -424,6 +447,32 @@ fun SpellbookScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ManaCyan
                                 )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Visual Look: ${SpellCatalog.getGear(wizard.visualHatId).name} • ${SpellCatalog.getGear(wizard.visualRobeId).name}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    OutlinedButton(
+                                        onClick = { studioInitialTab = CustomizerStudioTab.GEAR_DYE },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("open_gear_stitch_button")
+                                    ) {
+                                        Icon(Icons.Filled.Checkroom, contentDescription = "Change Gear Look and Dye", modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Gear Look & Dye", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
                             }
                         }
                     }
@@ -724,8 +773,14 @@ fun SpellbookScreen(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val displayPetName = wizard.petDisplayName(petId)
+                                val petHeading = if (displayPetName != petGear.name) {
+                                    "Companion Pet: $displayPetName (${petGear.name})"
+                                } else {
+                                    "Companion Pet: ${petGear.name}"
+                                }
                                 Text(
-                                    text = "Companion Pet: ${petGear.name}",
+                                    text = petHeading,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = petGear.school.accentColor
@@ -752,13 +807,13 @@ fun SpellbookScreen(
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Button(
                                         onClick = onFeedPetSnack,
                                         enabled = petAff < SpellCatalog.MAX_PET_AFFINITY && wizard.gold >= SpellCatalog.PET_SNACK_GOLD_COST,
                                         modifier = Modifier
-                                            .heightIn(min = 44.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("feed_pet_snack_button")
                                     ) {
                                         Text(
@@ -767,9 +822,17 @@ fun SpellbookScreen(
                                         )
                                     }
                                     OutlinedButton(
+                                        onClick = { studioInitialTab = CustomizerStudioTab.PET },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("customize_pet_button")
+                                    ) {
+                                        Text("Name & Dye Pet")
+                                    }
+                                    OutlinedButton(
                                         onClick = onOpenSocialHub,
                                         modifier = Modifier
-                                            .heightIn(min = 44.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("go_pet_hatchery_button")
                                     ) {
                                         Text("Hatchery")
@@ -950,6 +1013,19 @@ fun SpellbookScreen(
                 }
             }
         }
+    }
+
+    val openTab = studioInitialTab
+    if (openTab != null) {
+        WizardCustomizationStudioDialog(
+            wizard = wizard,
+            initialTab = openTab,
+            onDismiss = { studioInitialTab = null },
+            onSave = { name, app, hatId, robeId, wandId, petNames ->
+                onUpdateCustomization(wizard.id, name, app, hatId, robeId, wandId, petNames)
+                studioInitialTab = null
+            }
+        )
     }
 }
 

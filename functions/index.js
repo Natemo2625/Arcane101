@@ -206,6 +206,16 @@ exports.claimDuelRewards = onCall({ enforceAppCheck: true }, async (request) => 
       nextGear.unshift(gearDropId);
     }
 
+    const nextDiscovered = Array.from(new Set([
+      ...(Array.isArray(w.discoveredGearIds) ? w.discoveredGearIds : []),
+      ...(Array.isArray(w.ownedGearIds) ? w.ownedGearIds : []),
+      w.equippedHatId,
+      w.equippedRobeId,
+      w.equippedWandId,
+      w.equippedPetId,
+      ...(gearDropId && typeof gearDropId === "string" ? [gearDropId] : []),
+    ].filter((id) => typeof id === "string" && id.length > 0 && id !== "pin_none"))).slice(0, 200);
+
     const nextFurn = Array.isArray(w.ownedFurnitureIds) ? [...w.ownedFurnitureIds] : [];
     if (furnitureDropId && typeof furnitureDropId === "string" && nextFurn.length < 60) {
       nextFurn.push(furnitureDropId);
@@ -226,6 +236,7 @@ exports.claimDuelRewards = onCall({ enforceAppCheck: true }, async (request) => 
       wins: (Number(w.wins) || 0) + 1,
       treasureCards: nextTcs,
       ownedGearIds: nextGear,
+      discoveredGearIds: nextDiscovered,
       ownedFurnitureIds: nextFurn,
       ownedCastleIds: nextCastles,
       updatedAt: FieldValue.serverTimestamp(),
@@ -291,9 +302,22 @@ exports.purchaseCatalogItem = onCall({ enforceAppCheck: true }, async (request) 
     if (!alreadyOwned) {
       list.unshift(itemId);
     }
+    const extraFields = {};
+    if (category === "gear") {
+      extraFields.discoveredGearIds = Array.from(new Set([
+        ...(Array.isArray(w.discoveredGearIds) ? w.discoveredGearIds : []),
+        ...(Array.isArray(w.ownedGearIds) ? w.ownedGearIds : []),
+        w.equippedHatId,
+        w.equippedRobeId,
+        w.equippedWandId,
+        w.equippedPetId,
+        itemId,
+      ].filter((id) => typeof id === "string" && id.length > 0 && id !== "pin_none"))).slice(0, 200);
+    }
     tx.update(wRef, {
       gold: curGold - effectiveCost,
       [fieldName]: list,
+      ...extraFields,
       updatedAt: FieldValue.serverTimestamp(),
     });
     return { gold: curGold - effectiveCost, costPaid: effectiveCost };
@@ -395,17 +419,37 @@ exports.completeGearTrade = onCall({ enforceAppCheck: true }, async (request) =>
     const finalPTcs = [...pNextTcs, ...iCardsOffered].slice(0, 50);
     const finalIGear = [...iNextGear, ...pGearOffered].slice(0, 150);
     const finalPGear = [...pNextGear, ...iGearOffered].slice(0, 150);
+    const finalIDiscovered = Array.from(new Set([
+      ...(Array.isArray(iw.discoveredGearIds) ? iw.discoveredGearIds : []),
+      ...(Array.isArray(iw.ownedGearIds) ? iw.ownedGearIds : []),
+      iw.equippedHatId,
+      iw.equippedRobeId,
+      iw.equippedWandId,
+      iw.equippedPetId,
+      ...pGearOffered,
+    ].filter((id) => typeof id === "string" && id.length > 0 && id !== "pin_none"))).slice(0, 200);
+    const finalPDiscovered = Array.from(new Set([
+      ...(Array.isArray(pw.discoveredGearIds) ? pw.discoveredGearIds : []),
+      ...(Array.isArray(pw.ownedGearIds) ? pw.ownedGearIds : []),
+      pw.equippedHatId,
+      pw.equippedRobeId,
+      pw.equippedWandId,
+      pw.equippedPetId,
+      ...iGearOffered,
+    ].filter((id) => typeof id === "string" && id.length > 0 && id !== "pin_none"))).slice(0, 200);
 
     tx.update(iRef, {
       gold: Math.min(10000000, (Number(iw.gold) || 0) - iGold + pGold),
       treasureCards: finalITcs,
       ownedGearIds: finalIGear,
+      discoveredGearIds: finalIDiscovered,
       updatedAt: FieldValue.serverTimestamp(),
     });
     tx.update(pRef, {
       gold: Math.min(10000000, (Number(pw.gold) || 0) - pGold + iGold),
       treasureCards: finalPTcs,
       ownedGearIds: finalPGear,
+      discoveredGearIds: finalPDiscovered,
       updatedAt: FieldValue.serverTimestamp(),
     });
     tx.update(tradeRef, {

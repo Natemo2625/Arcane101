@@ -3,9 +3,11 @@ package com.example.world3d
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.os.SystemClock
 import com.example.model.MagicSchool
 import com.example.model.SpellKind
 import com.example.model.WorldData
+import com.example.settings.GameSettingsManager
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
@@ -62,6 +64,14 @@ class SpiralWorldRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        val frameStartUptime = SystemClock.uptimeMillis()
+        val gfx = GameSettingsManager.current
+        ctx.applyGraphicsSettings(
+            shaderQuality = gfx.shaderQuality,
+            shadows = gfx.shadowsEnabled,
+            horizon = gfx.horizonDetail
+        )
+
         val nowMs = System.currentTimeMillis()
         val dt = ((nowMs - lastFrameMs) / 1000f).coerceIn(0.001f, 0.05f)
         lastFrameMs = nowMs
@@ -71,6 +81,19 @@ class SpiralWorldRenderer(
             state.previewMode -> renderCharacterPreview(elapsed)
             state.duelMode -> renderDuelArena(elapsed, dt)
             else -> renderWorldExploration(elapsed, dt)
+        }
+
+        val targetFps = gfx.targetFps
+        if (targetFps in 24..55) {
+            val targetFrameMs = 1000L / targetFps
+            val renderElapsed = SystemClock.uptimeMillis() - frameStartUptime
+            val remaining = targetFrameMs - renderElapsed
+            if (remaining > 2L) {
+                try {
+                    Thread.sleep(remaining.coerceAtMost(35L))
+                } catch (_: InterruptedException) {
+                }
+            }
         }
     }
 
@@ -133,7 +156,15 @@ class SpiralWorldRenderer(
             equippedRobeId = state.previewRobeId,
             equippedWandId = state.previewWandId
         )
-        HumanAvatar3D.drawCompanionPet(ctx, 0f, 0f, spinYaw, state.previewPetId, t)
+        HumanAvatar3D.drawCompanionPet(
+            ctx = ctx,
+            playerX = 0f,
+            playerZ = 0f,
+            playerYaw = spinYaw,
+            petId = state.previewPetId,
+            t = t,
+            dyeColor = state.previewAppearance.petDyeColor
+        )
         state.projectedNameplates = emptyList()
     }
 
@@ -336,7 +367,8 @@ class SpiralWorldRenderer(
             castReact = petCheer,
             petXOverride = state.petX,
             petZOverride = state.petZ,
-            petYawOverride = state.petYaw
+            petYawOverride = state.petYaw,
+            dyeColor = state.playerAppearance.petDyeColor
         )
         for (rp in state.remotePlayers) {
             val rpBob = sin(t * 2.5f + rp.renderX) * 0.02f
@@ -374,7 +406,8 @@ class SpiralWorldRenderer(
                 t = t,
                 petXOverride = rp.petX,
                 petZOverride = rp.petZ,
-                petYawOverride = rp.petYaw
+                petYawOverride = rp.petYaw,
+                dyeColor = rp.appearance.petDyeColor
             )
             val dSq = (rp.renderX - state.playerX) * (rp.renderX - state.playerX) + (rp.renderZ - state.playerZ) * (rp.renderZ - state.playerZ)
             if (dSq <= 26f * 26f) {
@@ -511,7 +544,9 @@ class SpiralWorldRenderer(
         GLES20.glUniform3f(ctx.uFogColorLoc, bgR, bgG, bgB)
 
         // Arcane Colosseum Distant Horizon & Multi-Tiered Carved Stone Duel Dais
-        ctx.drawMesh(ctx.mountainRingMesh, 0f, -1.5f, 0f, 52f, 12f, 52f, r = bgR * 0.9f, g = bgG * 0.9f, b = bgB * 0.9f, mat = MaterialPreset.STONE)
+        if (ctx.horizonDetail >= 1) {
+            ctx.drawMesh(ctx.mountainRingMesh, 0f, -1.5f, 0f, 52f, 12f, 52f, r = bgR * 0.9f, g = bgG * 0.9f, b = bgB * 0.9f, mat = MaterialPreset.STONE)
+        }
         ctx.drawMesh(ctx.groundDiscMesh, 0f, -0.18f, 0f, 9.6f, 0.18f, 9.6f, r = 0.14f, g = 0.13f, b = 0.24f, mat = MaterialPreset.STONE)
         ctx.drawMesh(ctx.groundDiscMesh, 0f, -0.05f, 0f, 7.8f, 0.14f, 7.8f, r = 0.20f, g = 0.18f, b = 0.32f, mat = MaterialPreset.MARBLE, secR = 0.12f, secG = 0.11f, secB = 0.22f)
         ctx.drawMesh(ctx.ringMesh, 0f, 0.035f, 0f, 6.4f, 0.45f, 6.4f, rotY = t * 14f, r = es.r, g = es.g, b = es.b, emissive = 0.58f, mat = MaterialPreset.MAGIC_CRYSTAL)
@@ -672,7 +707,8 @@ class SpiralWorldRenderer(
                 t = t,
                 castReact = if (isCasting && !state.duelAnimFizzled) casterPose else 0f,
                 isAlive = wiz.isAlive,
-                isPetCasting = isPetCasting && !state.duelAnimFizzled
+                isPetCasting = isPetCasting && !state.duelAnimFizzled,
+                dyeColor = wiz.appearance.petDyeColor
             )
             projectToScreen(wx, 2.38f, wz)?.let { (sx, sy) ->
                 duelPlates.add(
@@ -740,7 +776,8 @@ class SpiralWorldRenderer(
                     t = t,
                     castReact = if (isOppCasting && !state.duelAnimFizzled) casterPose else 0f,
                     isAlive = opp.isAlive,
-                    isPetCasting = isOppPetCasting && !state.duelAnimFizzled
+                    isPetCasting = isOppPetCasting && !state.duelAnimFizzled,
+                    dyeColor = opp.appearance.petDyeColor
                 )
                 if (opp.isAlive) {
                     projectToScreen(ex, 2.38f, ez)?.let { (sx, sy) ->

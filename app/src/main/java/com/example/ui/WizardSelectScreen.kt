@@ -27,9 +27,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.WizardRepository
 import com.example.model.AccountSettings
 import com.example.model.SpellCatalog
+import com.example.model.WizardAppearance
 import com.example.model.WizardSave
 import kotlinx.coroutines.delay
 
@@ -76,9 +79,20 @@ fun WizardSelectScreen(
     onRequestFullDeletion: (String?) -> Unit,
     onCancelFullDeletion: () -> Unit,
     onExecuteExpiredDeletion: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onOpenSettings: () -> Unit = {},
+    onUpdateCustomization: (
+        wizardId: String,
+        wizardName: String,
+        appearance: WizardAppearance,
+        cosmeticHatId: String,
+        cosmeticRobeId: String,
+        cosmeticWandId: String,
+        petNames: Map<String, String>
+    ) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
     var wizardToDelete by remember { mutableStateOf<WizardSave?>(null) }
+    var customizingWizardId by remember { mutableStateOf<String?>(null) }
     var showFullDeletionDialog by remember { mutableStateOf(false) }
     var enteredSecurityCode by remember { mutableStateOf("") }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -153,6 +167,18 @@ fun WizardSelectScreen(
                             Icon(Icons.Filled.Add, contentDescription = "New Wizard", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("New Wizard")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("select_settings_button")
+                        ) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Settings", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Settings")
                         }
                         OutlinedButton(
                             onClick = onSignOut,
@@ -369,9 +395,9 @@ fun WizardSelectScreen(
                     WizardPreview3DCard(
                         school = school,
                         appearance = selectedWizard.appearance,
-                        hatId = selectedWizard.equippedHatId,
-                        robeId = selectedWizard.equippedRobeId,
-                        wandId = selectedWizard.equippedWandId,
+                        hatId = selectedWizard.visualHatId,
+                        robeId = selectedWizard.visualRobeId,
+                        wandId = selectedWizard.visualWandId,
                         petId = selectedWizard.equippedPetId,
                         badgeText = "${selectedWizard.wizardName} • Lvl ${selectedWizard.level} ${school.title}",
                         modifier = Modifier
@@ -402,24 +428,46 @@ fun WizardSelectScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Wand: ${wand.name} • Pin: ${pin.name}",
+                                text = "Wand: ${wand.name} • Pet: ${selectedWizard.petDisplayName()} • Pin: ${pin.name}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(4.dp))
-                            Button(
-                                onClick = { onPlayWizard(selectedWizard) },
-                                enabled = !isBusy,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("enter_world_primary_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Filled.AutoAwesome, contentDescription = "Enter World", modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Enter Astral Reach as ${selectedWizard.wizardName}")
+                                OutlinedButton(
+                                    onClick = { customizingWizardId = selectedWizard.id },
+                                    enabled = !isBusy,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("customize_selected_wizard_button")
+                                ) {
+                                    Icon(Icons.Filled.Checkroom, contentDescription = "Customize ${selectedWizard.wizardName}", modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Customize")
+                                }
+                                Button(
+                                    onClick = { onPlayWizard(selectedWizard) },
+                                    enabled = !isBusy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("enter_world_primary_button")
+                                ) {
+                                    Icon(Icons.Filled.AutoAwesome, contentDescription = "Enter World", modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Enter Starfall Plaza",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -535,5 +583,19 @@ fun WizardSelectScreen(
                 }
             }
         }
+    }
+
+    val customizingWizard = customizingWizardId?.let { id -> wizards.firstOrNull { it.id == id } }
+    if (customizingWizard != null) {
+        WizardCustomizationStudioDialog(
+            wizard = customizingWizard,
+            initialTab = CustomizerStudioTab.STYLE,
+            isBusy = isBusy,
+            onDismiss = { customizingWizardId = null },
+            onSave = { name, app, hatId, robeId, wandId, petNames ->
+                onUpdateCustomization(customizingWizard.id, name, app, hatId, robeId, wandId, petNames)
+                customizingWizardId = null
+            }
+        )
     }
 }

@@ -142,7 +142,11 @@ object CombatEngine {
                     equippedWandId = wand.id,
                     equippedPetId = pet.id,
                     teamIndex = 0,
-                    equippedBadgeId = wizard.equippedBadgeId
+                    equippedBadgeId = wizard.equippedBadgeId,
+                    cosmeticHatId = wizard.cosmeticHatId,
+                    cosmeticRobeId = wizard.cosmeticRobeId,
+                    cosmeticWandId = wizard.cosmeticWandId,
+                    equippedPetName = wizard.petDisplayName()
                 )
             ),
             enemies = listOf(enemy),
@@ -1019,6 +1023,7 @@ object CombatEngine {
                     "${casterNow.name} cast ${spell.name} on ${updatedTarget.name} (+$healAmt HP)!"
                 }
                 logEntries.add(summary)
+                val postCastPips = combatantByUid[slot.userId] ?: spentCaster
                 roundEvents.add(
                     CoopRoundEvent(
                         fromPlayer = true,
@@ -1037,7 +1042,9 @@ object CombatEngine {
                         summaryText = summary,
                         enemyHpAfter = primaryEnemyHp(),
                         enemyHpsAfter = snapshotEnemyHps(),
-                        playerHpsAfter = snapshotHps()
+                        playerHpsAfter = snapshotHps(),
+                        casterRegularPipsAfter = postCastPips.regularPips,
+                        casterPowerPipsAfter = postCastPips.powerPips
                     )
                 )
             } else if (spell.kind == SpellKind.BLADE) {
@@ -1071,6 +1078,7 @@ object CombatEngine {
                     targetSlotIdx = targetSlot.slotIndex
                 }
                 logEntries.add(summary)
+                val postCastPips = combatantByUid[slot.userId] ?: spentCaster
                 roundEvents.add(
                     CoopRoundEvent(
                         fromPlayer = true,
@@ -1089,7 +1097,9 @@ object CombatEngine {
                         summaryText = summary,
                         enemyHpAfter = primaryEnemyHp(),
                         enemyHpsAfter = snapshotEnemyHps(),
-                        playerHpsAfter = snapshotHps()
+                        playerHpsAfter = snapshotHps(),
+                        casterRegularPipsAfter = postCastPips.regularPips,
+                        casterPowerPipsAfter = postCastPips.powerPips
                     )
                 )
             } else if (spell.kind == SpellKind.SHIELD) {
@@ -1109,6 +1119,7 @@ object CombatEngine {
                     "$tag${casterNow.name} shielded ${targetC.name} with ${spell.name} (-${spell.modifierPercent}%)!"
                 }
                 logEntries.add(summary)
+                val postCastPips = combatantByUid[slot.userId] ?: spentCaster
                 roundEvents.add(
                     CoopRoundEvent(
                         fromPlayer = true,
@@ -1127,7 +1138,9 @@ object CombatEngine {
                         summaryText = summary,
                         enemyHpAfter = primaryEnemyHp(),
                         enemyHpsAfter = snapshotEnemyHps(),
-                        playerHpsAfter = snapshotHps()
+                        playerHpsAfter = snapshotHps(),
+                        casterRegularPipsAfter = postCastPips.regularPips,
+                        casterPowerPipsAfter = postCastPips.powerPips
                     )
                 )
             } else {
@@ -1161,7 +1174,9 @@ object CombatEngine {
                         summaryText = summary,
                         enemyHpAfter = primaryEnemyHp(),
                         enemyHpsAfter = snapshotEnemyHps(),
-                        playerHpsAfter = snapshotHps()
+                        playerHpsAfter = snapshotHps(),
+                        casterRegularPipsAfter = nextCaster.regularPips,
+                        casterPowerPipsAfter = nextCaster.powerPips
                     )
                 )
             }
@@ -1187,7 +1202,7 @@ object CombatEngine {
                 continue
             }
 
-            val spell = SpellCatalog.getSpell(action!!.spellId)
+            val spell = SpellCatalog.getSpell(action.spellId)
             val slotTrait = if (slot.hatchedMayCastId.isNotBlank() || slot.hatchedWillCastId.isNotBlank()) {
                 HatchedPetTrait(
                     mayCastSpellId = slot.hatchedMayCastId,
@@ -1627,6 +1642,7 @@ object CombatEngine {
                     combatantByUid[targetSlot.userId] = updated
                     val summary = "$tag${casterNow.name} cast ${spell.name} on ${updated.name} (+$healAmt HP)!"
                     logEntries.add(summary)
+                    val postCastPips = combatantByUid[slot.userId] ?: spentCaster
                     roundEvents.add(
                         CoopRoundEvent(
                             fromPlayer = (myTeam == 0),
@@ -1644,7 +1660,9 @@ object CombatEngine {
                             isHeal = true,
                             summaryText = summary,
                             enemyHpAfter = 100,
-                            playerHpsAfter = snapshotHps()
+                            playerHpsAfter = snapshotHps(),
+                            casterRegularPipsAfter = postCastPips.regularPips,
+                            casterPowerPipsAfter = postCastPips.powerPips
                         )
                     )
                 }
@@ -1678,6 +1696,7 @@ object CombatEngine {
                         targetSlotIdx = targetSlot.slotIndex
                     }
                     logEntries.add(summary)
+                    val postCastPips = combatantByUid[slot.userId] ?: spentCaster
                     roundEvents.add(
                         CoopRoundEvent(
                             fromPlayer = (myTeam == 0),
@@ -1695,7 +1714,9 @@ object CombatEngine {
                             isHeal = false,
                             summaryText = summary,
                             enemyHpAfter = 100,
-                            playerHpsAfter = snapshotHps()
+                            playerHpsAfter = snapshotHps(),
+                            casterRegularPipsAfter = postCastPips.regularPips,
+                            casterPowerPipsAfter = postCastPips.powerPips
                         )
                     )
                 }
@@ -1716,6 +1737,7 @@ object CombatEngine {
                         "$tag${casterNow.name} shielded ${targetC.name} with ${spell.name} (-${spell.modifierPercent}%)!"
                     }
                     logEntries.add(summary)
+                    val postCastPips = combatantByUid[slot.userId] ?: spentCaster
                     roundEvents.add(
                         CoopRoundEvent(
                             fromPlayer = (myTeam == 0),
@@ -1733,7 +1755,9 @@ object CombatEngine {
                             isHeal = false,
                             summaryText = summary,
                             enemyHpAfter = 100,
-                            playerHpsAfter = snapshotHps()
+                            playerHpsAfter = snapshotHps(),
+                            casterRegularPipsAfter = postCastPips.regularPips,
+                            casterPowerPipsAfter = postCastPips.powerPips
                         )
                     )
                 }
@@ -1755,6 +1779,7 @@ object CombatEngine {
                     }
                     val summary = "$tag${casterNow.name} cast ${spell.name} on ${oppC.name}!"
                     logEntries.add(summary)
+                    val postCastPips = combatantByUid[slot.userId] ?: spentCaster
                     roundEvents.add(
                         CoopRoundEvent(
                             fromPlayer = (myTeam == 0),
@@ -1772,7 +1797,9 @@ object CombatEngine {
                             isHeal = false,
                             summaryText = summary,
                             enemyHpAfter = 100,
-                            playerHpsAfter = snapshotHps()
+                            playerHpsAfter = snapshotHps(),
+                            casterRegularPipsAfter = postCastPips.regularPips,
+                            casterPowerPipsAfter = postCastPips.powerPips
                         )
                     )
                 }
@@ -1854,7 +1881,9 @@ object CombatEngine {
                             isHeal = false,
                             summaryText = summary,
                             enemyHpAfter = 100,
-                            playerHpsAfter = snapshotHps()
+                            playerHpsAfter = snapshotHps(),
+                            casterRegularPipsAfter = afterCaster.regularPips,
+                            casterPowerPipsAfter = afterCaster.powerPips
                         )
                     )
                 }
@@ -1875,7 +1904,7 @@ object CombatEngine {
                 )
                 continue
             }
-            val spell = SpellCatalog.getSpell(action!!.spellId)
+            val spell = SpellCatalog.getSpell(action.spellId)
             if (isCast && casterNow.availablePipsFor(spell.school) < spell.pipCost) {
                 logEntries.add("${casterNow.name} lacked Pips for ${spell.name}.")
                 continue

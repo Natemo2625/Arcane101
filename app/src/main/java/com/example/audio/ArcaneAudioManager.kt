@@ -9,10 +9,14 @@ import android.util.Log
 import com.example.model.MagicSchool
 import com.example.model.SpellKind
 import com.example.model.SpiralZone
+import com.example.settings.GameSettingsManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -20,6 +24,11 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.tanh
+
+enum class AudioChannel {
+    SPELL_SFX,
+    DIALOGUE
+}
 
 object ArcaneAudioManager {
     private const val SAMPLE_RATE = 22050
@@ -39,6 +48,7 @@ object ArcaneAudioManager {
         val durationSamples: Int,
         val amplitude: Float,
         val timbre: SynthTimbre,
+        val channel: AudioChannel = AudioChannel.DIALOGUE,
         val noiseMix: Float = 0f,
         val attack: Float = 0.08f,
         val release: Float = 0.32f
@@ -52,12 +62,14 @@ object ArcaneAudioManager {
         val durationSamples: Int,
         val amplitude: Float,
         val timbre: SynthTimbre,
+        val channel: AudioChannel = AudioChannel.DIALOGUE,
         val noiseMix: Float = 0f,
         val attack: Float = 0.08f,
         val release: Float = 0.32f
     )
 
-    private val lock = Object()
+    private val lock = ReentrantLock()
+    private val wakeCondition = lock.newCondition()
     private var initialized = false
     private var prefs: SharedPreferences? = null
     private var workerThread: Thread? = null
@@ -82,9 +94,13 @@ object ArcaneAudioManager {
             if (initialized) return
             initialized = true
             val appCtx = context.applicationContext
+            GameSettingsManager.init(appCtx)
             val sp = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             prefs = sp
-            _isMuted.value = sp.getBoolean(KEY_MUTED, false)
+            _isMuted.value = GameSettingsManager.current.masterMuted
+            GameSettingsManager.registerAudioMuteCallback { muted ->
+                syncMutedState(muted)
+            }
             startAudioLoop()
         }
     }
@@ -94,13 +110,18 @@ object ArcaneAudioManager {
     }
 
     fun setMuted(muted: Boolean) {
+        GameSettingsManager.setMasterMuted(muted)
+        syncMutedState(muted)
+    }
+
+    private fun syncMutedState(muted: Boolean) {
         _isMuted.value = muted
         prefs?.edit()?.putBoolean(KEY_MUTED, muted)?.apply()
         if (muted) {
             pendingGrains.clear()
         }
-        synchronized(lock) {
-            lock.notifyAll()
+        lock.withLock {
+            wakeCondition.signalAll()
         }
     }
 
@@ -109,8 +130,8 @@ object ArcaneAudioManager {
         if (!inForeground) {
             pendingGrains.clear()
         }
-        synchronized(lock) {
-            lock.notifyAll()
+        lock.withLock {
+            wakeCondition.signalAll()
         }
     }
 
@@ -177,7 +198,8 @@ object ArcaneAudioManager {
                     delaySamples = cursorSamples,
                     durationSamples = durSamples,
                     amplitude = 0.24f,
-                    timbre = timbre
+                    timbre = timbre,
+                    channel = AudioChannel.DIALOGUE
                 )
             )
             cursorSamples += gapSamples
@@ -195,7 +217,8 @@ object ArcaneAudioManager {
                 delaySamples = 0,
                 durationSamples = (SAMPLE_RATE * 65) / 1000,
                 amplitude = 0.20f,
-                timbre = SynthTimbre.BELL
+                timbre = SynthTimbre.BELL,
+                channel = AudioChannel.DIALOGUE
             )
         )
         pendingGrains.add(
@@ -205,9 +228,24 @@ object ArcaneAudioManager {
                 delaySamples = (SAMPLE_RATE * 45) / 1000,
                 durationSamples = (SAMPLE_RATE * 95) / 1000,
                 amplitude = 0.22f,
-                timbre = SynthTimbre.HARP
+                timbre = SynthTimbre.HARP,
+                channel = AudioChannel.DIALOGUE
             )
         )
+    }
+
+    fun playSampleSfx(school: MagicSchool = MagicSchool.FIRE) {
+        playSpellCastSound(
+            spellId = "fire_cat",
+            school = school,
+            spellKind = SpellKind.DAMAGE,
+            pipCost = 3,
+            fizzled = false
+        )
+    }
+
+    fun playSampleDialogue(school: MagicSchool = MagicSchool.BALANCE) {
+        playDialogueSpeech(school = school, text = "Greetings young wizard!", isMentor = false)
     }
 
     private fun queueGrain(
@@ -219,7 +257,8 @@ object ArcaneAudioManager {
         timbre: SynthTimbre,
         noiseMix: Float = 0f,
         attack: Float = 0.06f,
-        release: Float = 0.35f
+        release: Float = 0.35f,
+        channel: AudioChannel = AudioChannel.SPELL_SFX
     ) {
         pendingGrains.add(
             DialogueGrain(
@@ -229,6 +268,7 @@ object ArcaneAudioManager {
                 durationSamples = ((SAMPLE_RATE * durationMs) / 1000).coerceAtLeast(180),
                 amplitude = amplitude.coerceIn(0.02f, 0.45f),
                 timbre = timbre,
+                channel = channel,
                 noiseMix = noiseMix.coerceIn(0f, 0.95f),
                 attack = attack.coerceIn(0.01f, 0.45f),
                 release = release.coerceIn(0.05f, 0.85f)
@@ -472,9 +512,9 @@ object ArcaneAudioManager {
                         activeVoices.clear()
                         delayedGrains.clear()
                         crossfadeGain = 0f
-                        synchronized(lock) {
+                        lock.withLock {
                             while (_isMuted.value || !appInForeground) {
-                                lock.wait(400L)
+                                wakeCondition.await(400L, TimeUnit.MILLISECONDS)
                             }
                         }
                         continue
@@ -617,8 +657,10 @@ object ArcaneAudioManager {
                             }
                         }
 
+                        val cfg = GameSettingsManager.current
+                        val masterVol = if (cfg.masterMuted) 0f else cfg.masterVolume
                         val bgmMix = (melSample + arpSample + padSample + bassSample + percSample) *
-                            crossfadeGain * 0.32f
+                            crossfadeGain * 0.32f * masterVol * cfg.musicVolume
 
                         // 6. Dialogue Speech / Chime Mixer
                         if (delayedGrains.isNotEmpty()) {
@@ -633,6 +675,7 @@ object ArcaneAudioManager {
                                             durationSamples = g.durationSamples,
                                             amplitude = g.amplitude,
                                             timbre = g.timbre,
+                                            channel = g.channel,
                                             noiseMix = g.noiseMix,
                                             attack = g.attack,
                                             release = g.release
@@ -662,7 +705,12 @@ object ArcaneAudioManager {
                                 val sample = if (v.noiseMix > 0f) {
                                     tone * (1f - v.noiseMix) + white * v.noiseMix
                                 } else tone
-                                sfxMix += sample * env * v.amplitude
+                                val channelVol = if (v.channel == AudioChannel.SPELL_SFX) {
+                                    cfg.spellSfxVolume
+                                } else {
+                                    cfg.dialogueVolume
+                                }
+                                sfxMix += sample * env * v.amplitude * masterVol * channelVol
                                 v.ageSamples++
                             }
                         }

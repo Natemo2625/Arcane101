@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
 
@@ -36,9 +38,34 @@ class WizardRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
+    private val presenceWriteMutex = Mutex()
+
     private fun requireUserId(): String {
         return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    }
+
+    private fun safePublicWizardName(raw: String): String {
+        val cleaned = raw.trim().take(24)
+        return if (cleaned.length >= 2) cleaned else "Wizard"
+    }
+
+    private fun hasValidAccountSettingsBase(snap: DocumentSnapshot, uid: String): Boolean {
+        return snap.exists() &&
+            snap.getString("userId") == uid &&
+            snap.getTimestamp("createdAt") != null &&
+            snap.getBoolean("requiresDeletionCode") != null &&
+            snap.getString("deletionCodeHash") != null &&
+            snap.getString("activeWizardId") != null
+    }
+
+    private fun hasValidPublicWizardBase(snap: DocumentSnapshot, uid: String): Boolean {
+        return snap.exists() &&
+            snap.getString("userId") == uid &&
+            snap.getTimestamp("createdAt") != null &&
+            snap.getString("currentZone") != null &&
+            snap.getString("statusText") != null &&
+            snap.getBoolean("lookingForSocial") != null
     }
 
     private fun accountSettingsRef(uid: String) =
@@ -147,34 +174,73 @@ class WizardRepository(
     }
 
     suspend fun selectActiveWizard(userId: String, wizard: WizardSave): Result<Unit> {
-        val path = "users/$userId/account/settings"
+        var path = "users/$userId/account/settings"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Refusing cross-user write." }
-            val settingsRef = accountSettingsRef(uid)
-            val settingsSnap = settingsRef.get().await()
-            val batch = db.batch()
-            if (settingsSnap.exists()) {
-                batch.update(
-                    settingsRef,
-                    mapOf(
-                        "activeWizardId" to wizard.id,
-                        "updatedAt" to FieldValue.serverTimestamp()
+            presenceWriteMutex.withLock {
+                val settingsRef = accountSettingsRef(uid)
+                val settingsSnap = settingsRef.get().await()
+                val pubRef = db.collection("public_wizards").document(uid)
+                val pubSnap = pubRef.get().await()
+
+                val settingsCanUpdate = hasValidAccountSettingsBase(settingsSnap, uid)
+                if (settingsSnap.exists() && !settingsCanUpdate) {
+                    val savedTutorial = settingsSnap.getBoolean("tutorialCompleted") ?: false
+                    val savedRequiresCode = settingsSnap.getBoolean("requiresDeletionCode") ?: false
+                    val savedCodeHash = settingsSnap.getString("deletionCodeHash") ?: ""
+                    val savedReqMs = (settingsSnap.get("deletionRequestedAtMs") as? Number)?.toLong()
+                    val savedSchedMs = (settingsSnap.get("deletionScheduledForMs") as? Number)?.toLong()
+                    settingsRef.delete().await()
+                    settingsRef.set(
+                        AccountSettings(
+                            userId = uid,
+                            requiresDeletionCode = savedRequiresCode,
+                            deletionCodeHash = savedCodeHash.take(128),
+                            deletionRequestedAtMs = savedReqMs,
+                            deletionScheduledForMs = savedSchedMs,
+                            activeWizardId = wizard.id.take(64),
+                            tutorialCompleted = savedTutorial
+                        ).toCreateMap()
+                    ).await()
+                }
+
+                val pubCanUpdate = hasValidPublicWizardBase(pubSnap, uid)
+                if (pubSnap.exists() && !pubCanUpdate) {
+                    path = "public_wizards/$uid"
+                    pubRef.delete().await()
+                }
+
+                val batch = db.batch()
+                if (settingsCanUpdate) {
+                    batch.update(
+                        settingsRef,
+                        mapOf(
+                            "activeWizardId" to wizard.id.take(64),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
+                } else if (!settingsSnap.exists()) {
+                    batch.set(
+                        settingsRef,
+                        AccountSettings(
+                            userId = uid,
+                            requiresDeletionCode = false,
+                            deletionCodeHash = "",
+                            activeWizardId = wizard.id.take(64)
+                        ).toCreateMap()
+                    )
+                }
+                path = "public_wizards/$uid"
+                writePublicWizardDoc(
+                    batch = batch,
+                    uid = uid,
+                    wizard = wizard,
+                    exists = pubCanUpdate,
+                    zoneName = "Starfall Plaza"
                 )
-            } else {
-                batch.set(
-                    settingsRef,
-                    AccountSettings(
-                        userId = uid,
-                        requiresDeletionCode = false,
-                        deletionCodeHash = "",
-                        activeWizardId = wizard.id
-                    ).toCreateMap()
-                )
+                batch.commit().await()
             }
-            syncPublicWizardInBatch(batch, uid, wizard, zoneName = "Starfall Plaza")
-            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -240,6 +306,7 @@ class WizardRepository(
                 treasureCards = SpellCatalog.starterTreasureCardsFor(school),
                 completedQuestIds = emptyList(),
                 ownedGearIds = listOf("hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp", "pin_none"),
+                discoveredGearIds = listOf("hat_apprentice", "robe_apprentice", "wand_ember", "pet_imp"),
                 ownedCastleIds = listOf("castle_dorm"),
                 ownedFurnitureIds = listOf("furn_rug"),
                 placedFurnitureIds = listOf("furn_rug"),
@@ -248,6 +315,10 @@ class WizardRepository(
                 hairColorIndex = appearance.hairColorIndex.coerceIn(0, WizardAppearanceCatalog.hairColors.lastIndex).toLong(),
                 hatStyleIndex = appearance.hatStyleIndex.coerceIn(0, WizardAppearanceCatalog.hatStyles.lastIndex).toLong(),
                 robeTrimColorIndex = appearance.robeTrimColorIndex.coerceIn(0, WizardAppearanceCatalog.robeTrimColors.lastIndex).toLong(),
+                hatColorIndex = (appearance.hatColorIndex.takeIf { it in WizardAppearanceCatalog.gearDyeColors.indices } ?: -1).toLong(),
+                robeColorIndex = (appearance.robeColorIndex.takeIf { it in WizardAppearanceCatalog.gearDyeColors.indices } ?: -1).toLong(),
+                wandColorIndex = (appearance.wandColorIndex.takeIf { it in WizardAppearanceCatalog.gearDyeColors.indices } ?: -1).toLong(),
+                petColorIndex = (appearance.petColorIndex.takeIf { it in WizardAppearanceCatalog.gearDyeColors.indices } ?: -1).toLong(),
                 isFemale = appearance.isFemale
             )
 
@@ -396,7 +467,7 @@ class WizardRepository(
         fields: Map<String, Any>,
         publicPatch: Map<String, Any>? = null
     ): Result<Unit> {
-        val path = "users/$userId/wizards/$wizardId"
+        var path = "users/$userId/wizards/$wizardId"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Refusing cross-user write." }
@@ -413,16 +484,19 @@ class WizardRepository(
                 .update(safePayload).await()
 
             if (!publicPatch.isNullOrEmpty()) {
+                path = "public_wizards/$uid"
                 val safePublic = publicPatch.toMutableMap().apply {
                     remove("id")
                     remove("userId")
                     remove("createdAt")
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
-                val pubRef = db.collection("public_wizards").document(uid)
-                val pubSnap = pubRef.get().await()
-                if (pubSnap.exists()) {
-                    pubRef.update(safePublic).await()
+                presenceWriteMutex.withLock {
+                    val pubRef = db.collection("public_wizards").document(uid)
+                    val pubSnap = pubRef.get().await()
+                    if (pubSnap.exists() && hasValidPublicWizardBase(pubSnap, uid)) {
+                        pubRef.update(safePublic).await()
+                    }
                 }
             }
             Result.success(Unit)
@@ -478,35 +552,61 @@ class WizardRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Refusing cross-user write." }
-            val pubRef = db.collection("public_wizards").document(uid)
-            if (pubRef.get().await().exists()) {
-                val safeZone = currentZone.trim().take(40).ifBlank { "Starfall Plaza" }
-                pubRef.update(
-                    mapOf(
-                        "wizardName" to wizard.wizardName,
-                        "school" to wizard.school,
-                        "level" to wizard.level,
+            presenceWriteMutex.withLock {
+                val pubRef = db.collection("public_wizards").document(uid)
+                val pubSnap = pubRef.get().await()
+                if (pubSnap.exists()) {
+                    val safeZone = currentZone.trim().take(40).ifBlank { "Starfall Plaza" }
+                    val safeX = if (posX.isFinite()) posX.toDouble().coerceIn(-39.5, 39.5) else 0.0
+                    val safeZ = if (posZ.isFinite()) posZ.toDouble().coerceIn(-39.5, 39.5) else 3.8
+                    val safeYaw = if (posYaw.isFinite()) (((posYaw % 360f) + 360f) % 360f).toDouble() else 180.0
+                    val safeWalk = if (walkSpeed.isFinite()) walkSpeed.toDouble().coerceIn(0.0, 2.0) else 0.0
+                    val presenceFields = mapOf(
+                        "wizardName" to safePublicWizardName(wizard.wizardName),
+                        "school" to wizard.magicSchool.name,
+                        "level" to wizard.level.coerceIn(1L, 100L),
+                        "wins" to wizard.wins.coerceIn(0L, 1_000_000L),
                         "statusText" to "Exploring $safeZone".take(100),
                         "currentZone" to safeZone,
                         "lookingForSocial" to true,
+                        "featuredTcCount" to wizard.treasureCards.size.toLong().coerceIn(0L, 50L),
                         "estateOwnerId" to estateOwnerId.take(128),
-                        "posX" to posX.toDouble().coerceIn(-39.5, 39.5),
-                        "posZ" to posZ.toDouble().coerceIn(-39.5, 39.5),
-                        "posYaw" to (((posYaw % 360f) + 360f) % 360f).toDouble(),
-                        "walkSpeed" to walkSpeed.toDouble().coerceIn(0.0, 2.0),
+                        "posX" to safeX,
+                        "posZ" to safeZ,
+                        "posYaw" to safeYaw,
+                        "walkSpeed" to safeWalk,
                         "equippedHatId" to wizard.equippedHatId.ifBlank { "hat_apprentice" }.take(64),
                         "equippedRobeId" to wizard.equippedRobeId.ifBlank { "robe_apprentice" }.take(64),
                         "equippedWandId" to wizard.equippedWandId.ifBlank { "wand_ember" }.take(64),
                         "equippedPetId" to wizard.equippedPetId.ifBlank { "pet_imp" }.take(64),
+                        "cosmeticHatId" to wizard.cosmeticHatId.take(64),
+                        "cosmeticRobeId" to wizard.cosmeticRobeId.take(64),
+                        "cosmeticWandId" to wizard.cosmeticWandId.take(64),
                         "skinToneIndex" to wizard.skinToneIndex.coerceIn(0L, 10L),
                         "hairStyleIndex" to wizard.hairStyleIndex.coerceIn(0L, 10L),
                         "hairColorIndex" to wizard.hairColorIndex.coerceIn(0L, 10L),
                         "hatStyleIndex" to wizard.hatStyleIndex.coerceIn(0L, 10L),
                         "robeTrimColorIndex" to wizard.robeTrimColorIndex.coerceIn(0L, 10L),
+                        "hatColorIndex" to wizard.hatColorIndex.coerceIn(-1L, 15L),
+                        "robeColorIndex" to wizard.robeColorIndex.coerceIn(-1L, 15L),
+                        "wandColorIndex" to wizard.wandColorIndex.coerceIn(-1L, 15L),
+                        "petColorIndex" to wizard.petColorIndex.coerceIn(-1L, 15L),
+                        "equippedPetName" to wizard.petDisplayName().take(32),
                         "isFemale" to wizard.isFemale,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
+                    if (hasValidPublicWizardBase(pubSnap, uid)) {
+                        pubRef.update(presenceFields).await()
+                    } else {
+                        pubRef.delete().await()
+                        pubRef.set(
+                            presenceFields + mapOf(
+                                "userId" to uid,
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -617,25 +717,37 @@ class WizardRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
-            val ref = accountSettingsRef(uid)
-            val snap = ref.get().await()
-            if (snap.exists()) {
-                ref.update(
-                    mapOf(
-                        "tutorialCompleted" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                ref.set(
-                    AccountSettings(
-                        userId = uid,
-                        requiresDeletionCode = false,
-                        deletionCodeHash = "",
-                        activeWizardId = "slot_1",
-                        tutorialCompleted = true
-                    ).toCreateMap()
-                ).await()
+            presenceWriteMutex.withLock {
+                val ref = accountSettingsRef(uid)
+                val snap = ref.get().await()
+                if (hasValidAccountSettingsBase(snap, uid)) {
+                    ref.update(
+                        mapOf(
+                            "tutorialCompleted" to true,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    val savedRequiresCode = snap.getBoolean("requiresDeletionCode") ?: false
+                    val savedCodeHash = snap.getString("deletionCodeHash") ?: ""
+                    val savedActiveId = snap.getString("activeWizardId")?.takeIf { it.isNotBlank() } ?: "slot_1"
+                    val savedReqMs = (snap.get("deletionRequestedAtMs") as? Number)?.toLong()
+                    val savedSchedMs = (snap.get("deletionScheduledForMs") as? Number)?.toLong()
+                    if (snap.exists()) {
+                        ref.delete().await()
+                    }
+                    ref.set(
+                        AccountSettings(
+                            userId = uid,
+                            requiresDeletionCode = savedRequiresCode,
+                            deletionCodeHash = savedCodeHash.take(128),
+                            deletionRequestedAtMs = savedReqMs,
+                            deletionScheduledForMs = savedSchedMs,
+                            activeWizardId = savedActiveId.take(64),
+                            tutorialCompleted = true
+                        ).toCreateMap()
+                    ).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -772,23 +884,32 @@ class WizardRepository(
         lookingForSocial: Boolean = true
     ) {
         val ref = db.collection("public_wizards").document(uid)
+        val safeZone = zoneName.trim().take(40).ifBlank { "Starfall Plaza" }
         val visualFields = mapOf(
-            "wizardName" to wizard.wizardName,
-            "school" to wizard.school,
-            "level" to wizard.level,
-            "wins" to wizard.wins,
-            "statusText" to "Exploring $zoneName",
-            "featuredTcCount" to wizard.treasureCards.size.toLong(),
+            "wizardName" to safePublicWizardName(wizard.wizardName),
+            "school" to wizard.magicSchool.name,
+            "level" to wizard.level.coerceIn(1L, 100L),
+            "wins" to wizard.wins.coerceIn(0L, 1_000_000L),
+            "statusText" to "Exploring $safeZone".take(100),
+            "featuredTcCount" to wizard.treasureCards.size.toLong().coerceIn(0L, 50L),
             "lookingForSocial" to lookingForSocial,
             "equippedHatId" to wizard.equippedHatId.ifBlank { "hat_apprentice" }.take(64),
             "equippedRobeId" to wizard.equippedRobeId.ifBlank { "robe_apprentice" }.take(64),
             "equippedWandId" to wizard.equippedWandId.ifBlank { "wand_ember" }.take(64),
             "equippedPetId" to wizard.equippedPetId.ifBlank { "pet_imp" }.take(64),
+            "cosmeticHatId" to wizard.cosmeticHatId.take(64),
+            "cosmeticRobeId" to wizard.cosmeticRobeId.take(64),
+            "cosmeticWandId" to wizard.cosmeticWandId.take(64),
             "skinToneIndex" to wizard.skinToneIndex.coerceIn(0L, 10L),
             "hairStyleIndex" to wizard.hairStyleIndex.coerceIn(0L, 10L),
             "hairColorIndex" to wizard.hairColorIndex.coerceIn(0L, 10L),
             "hatStyleIndex" to wizard.hatStyleIndex.coerceIn(0L, 10L),
             "robeTrimColorIndex" to wizard.robeTrimColorIndex.coerceIn(0L, 10L),
+            "hatColorIndex" to wizard.hatColorIndex.coerceIn(-1L, 15L),
+            "robeColorIndex" to wizard.robeColorIndex.coerceIn(-1L, 15L),
+            "wandColorIndex" to wizard.wandColorIndex.coerceIn(-1L, 15L),
+            "petColorIndex" to wizard.petColorIndex.coerceIn(-1L, 15L),
+            "equippedPetName" to wizard.petDisplayName().take(32),
             "isFemale" to wizard.isFemale
         )
         if (exists) {
@@ -801,7 +922,7 @@ class WizardRepository(
                 ref,
                 visualFields + mapOf(
                     "userId" to uid,
-                    "currentZone" to zoneName,
+                    "currentZone" to safeZone,
                     "posX" to 0.0,
                     "posZ" to 3.8,
                     "posYaw" to 180.0,

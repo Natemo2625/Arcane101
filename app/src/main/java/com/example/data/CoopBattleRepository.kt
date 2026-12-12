@@ -291,6 +291,43 @@ class CoopBattleRepository(
         }
     }
 
+    suspend fun cancelSubmittedAction(
+        battleId: String,
+        expectedRound: Long
+    ): Result<Boolean> {
+        val path = "duel_battles/$battleId"
+        return try {
+            val uid = requireUserId()
+            val ref = battleRef(battleId)
+            val cancelled = db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                val battle = CoopDuelBattle.fromSnapshot(snap) ?: return@runTransaction false
+                if (battle.status != "active" || battle.round != expectedRound) {
+                    return@runTransaction false
+                }
+                if (!battle.participantIds.contains(uid) || battle.participantIds.size <= 1) {
+                    return@runTransaction false
+                }
+                if (!battle.pendingActions.containsKey(uid)) {
+                    return@runTransaction false
+                }
+                tx.update(
+                    ref,
+                    mapOf(
+                        "pendingActions.$uid" to FieldValue.delete(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                true
+            }.await()
+            Result.success(cancelled)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun publishResolvedRound(
         battleId: String,
         expectedRound: Long,

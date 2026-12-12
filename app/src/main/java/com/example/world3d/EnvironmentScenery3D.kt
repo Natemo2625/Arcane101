@@ -63,40 +63,44 @@ object EnvironmentScenery3D {
                 zone.skyBottom.third * 0.55f + zone.groundSecondary.third * 0.45f
             )
         }
-        ctx.drawMesh(
-            ctx.mountainRingMesh,
-            0f, -1.0f, 0f,
-            sx = 74f, sy = 18f, sz = 74f,
-            r = mColor.first, g = mColor.second, b = mColor.third,
-            mat = MaterialPreset.STONE
-        )
-
-        // Floating distant Spiral islands & celestial spires on the outer horizon
-        for (i in 0 until 6) {
-            val ang = (2.0 * PI * i / 6.0 + 0.35).toFloat()
-            val dist = 54f + (i % 2) * 8f
-            val ix = cos(ang) * dist
-            val iz = sin(ang) * dist
-            val iy = 7.5f + (i % 3) * 2.5f + sin(t * 0.7f + i) * 0.35f
+        if (ctx.horizonDetail >= 1) {
             ctx.drawMesh(
-                ctx.coneMesh, ix, iy - 1.6f, iz,
-                4.2f, 3.6f, 4.2f, rotX = 180f, rotY = i * 40f,
-                r = mColor.first * 0.9f, g = mColor.second * 0.9f, b = mColor.third * 0.9f,
+                ctx.mountainRingMesh,
+                0f, -1.0f, 0f,
+                sx = 74f, sy = 18f, sz = 74f,
+                r = mColor.first, g = mColor.second, b = mColor.third,
                 mat = MaterialPreset.STONE
             )
-            ctx.drawMesh(
-                ctx.rockMesh, ix, iy + 0.3f, iz,
-                4.6f, 0.9f, 4.6f, rotY = i * 35f,
-                r = zone.groundPrimary.first, g = zone.groundPrimary.second, b = zone.groundPrimary.third,
-                mat = MaterialPreset.GRASS_GROUND
-            )
-            if (zone == SpiralZone.SUNKEN_SANCTUM || zone == SpiralZone.ASTRAL_NEXUS) {
+        }
+
+        // Floating distant Spiral islands & celestial spires on the outer horizon (Ultra / Detail 2)
+        if (ctx.horizonDetail >= 2) {
+            for (i in 0 until 6) {
+                val ang = (2.0 * PI * i / 6.0 + 0.35).toFloat()
+                val dist = 54f + (i % 2) * 8f
+                val ix = cos(ang) * dist
+                val iz = sin(ang) * dist
+                val iy = 7.5f + (i % 3) * 2.5f + sin(t * 0.7f + i) * 0.35f
                 ctx.drawMesh(
-                    ctx.diamondMesh, ix, iy + 2.6f, iz,
-                    0.8f, 1.8f, 0.8f, rotY = t * 25f + i * 30f,
-                    r = 0.45f, g = 0.88f, b = 1.0f, emissive = 0.75f,
-                    mat = MaterialPreset.MAGIC_CRYSTAL
+                    ctx.coneMesh, ix, iy - 1.6f, iz,
+                    4.2f, 3.6f, 4.2f, rotX = 180f, rotY = i * 40f,
+                    r = mColor.first * 0.9f, g = mColor.second * 0.9f, b = mColor.third * 0.9f,
+                    mat = MaterialPreset.STONE
                 )
+                ctx.drawMesh(
+                    ctx.rockMesh, ix, iy + 0.3f, iz,
+                    4.6f, 0.9f, 4.6f, rotY = i * 35f,
+                    r = zone.groundPrimary.first, g = zone.groundPrimary.second, b = zone.groundPrimary.third,
+                    mat = MaterialPreset.GRASS_GROUND
+                )
+                if (zone == SpiralZone.SUNKEN_SANCTUM || zone == SpiralZone.ASTRAL_NEXUS) {
+                    ctx.drawMesh(
+                        ctx.diamondMesh, ix, iy + 2.6f, iz,
+                        0.8f, 1.8f, 0.8f, rotY = t * 25f + i * 30f,
+                        r = 0.45f, g = 0.88f, b = 1.0f, emissive = 0.75f,
+                        mat = MaterialPreset.MAGIC_CRYSTAL
+                    )
+                }
             }
         }
     }
@@ -122,17 +126,20 @@ object EnvironmentScenery3D {
             mat = groundMat, secR = g2.first, secG = g2.second, secB = g2.third
         )
         // Outer elevated terrain rim mounds to frame the playable world naturally
-        for (i in 0 until 16) {
-            val ang = (2.0 * PI * i / 16.0).toFloat()
-            val rx = cos(ang) * 38f
-            val rz = sin(ang) * 38f
-            ctx.drawMesh(
-                ctx.rockMesh, rx, 0.4f, rz,
-                6.2f + (i % 3) * 1.4f, 1.6f + (i % 2) * 0.8f, 5.4f,
-                rotY = (i * 22.5f),
-                r = g2.first * 0.92f, g = g2.second * 0.92f, b = g2.third * 0.92f,
-                mat = groundMat, secR = g1.first, secG = g1.second, secB = g1.third
-            )
+        if (ctx.horizonDetail >= 1) {
+            val step = if (ctx.horizonDetail >= 2) 1 else 2
+            for (i in 0 until 16 step step) {
+                val ang = (2.0 * PI * i / 16.0).toFloat()
+                val rx = cos(ang) * 38f
+                val rz = sin(ang) * 38f
+                ctx.drawMesh(
+                    ctx.rockMesh, rx, 0.4f, rz,
+                    6.2f + (i % 3) * 1.4f, 1.6f + (i % 2) * 0.8f, 5.4f,
+                    rotY = (i * 22.5f),
+                    r = g2.first * 0.92f, g = g2.second * 0.92f, b = g2.third * 0.92f,
+                    mat = groundMat, secR = g1.first, secG = g1.second, secB = g1.third
+                )
+            }
         }
 
         // Cobblestone & dressed flagstone crossroads
@@ -245,13 +252,21 @@ object EnvironmentScenery3D {
         }
 
         // 2. Pathway Lantern Posts along main crossroads (gives depth and warm pools of light)
-        for ((lx, lz) in lanternSpots) {
-            ctx.drawMesh(ctx.cylinderMesh, lx, 1.1f, lz, 0.08f, 2.2f, 0.08f, r = 0.18f, g = 0.18f, b = 0.22f, mat = MaterialPreset.METAL_STEEL)
-            ctx.drawMesh(ctx.diamondMesh, lx, 2.28f, lz, 0.16f, 0.24f, 0.16f, r = 1.0f, g = 0.84f, b = 0.34f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL)
+        if (ctx.horizonDetail >= 1) {
+            for ((lx, lz) in lanternSpots) {
+                ctx.drawMesh(ctx.cylinderMesh, lx, 1.1f, lz, 0.08f, 2.2f, 0.08f, r = 0.18f, g = 0.18f, b = 0.22f, mat = MaterialPreset.METAL_STEEL)
+                ctx.drawMesh(ctx.diamondMesh, lx, 2.28f, lz, 0.16f, 0.24f, 0.16f, r = 1.0f, g = 0.84f, b = 0.34f, emissive = 0.92f, mat = MaterialPreset.MAGIC_CRYSTAL)
+            }
         }
 
         // 3. Natural Biome Clusters (Gnarled Trees, Grass Tufts, Boulders, Ponds, Gears, Crystals)
+        val clusterStride = when (ctx.horizonDetail) {
+            0 -> 3
+            1 -> 2
+            else -> 1
+        }
         for ((idx, pos) in biomeCorners.withIndex()) {
+            if (idx % clusterStride != 0) continue
             val (px, pz) = pos
             val rot = idx * 43f
             when (zone) {
